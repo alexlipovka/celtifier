@@ -1,0 +1,197 @@
+import { useEffect } from "react";
+import type { EditorContext, EditorTool, EditorToolController } from "../editor/index.ts";
+
+export interface ShortcutTargetLike {
+  readonly tagName?: string;
+  readonly isContentEditable?: boolean;
+  getAttribute?: (name: string) => string | null;
+}
+
+export interface ShortcutKeyboardEvent {
+  readonly key: string;
+  readonly code: string;
+  readonly ctrlKey: boolean;
+  readonly metaKey: boolean;
+  readonly altKey: boolean;
+  readonly shiftKey: boolean;
+  readonly repeat: boolean;
+  readonly target: unknown;
+  preventDefault(): void;
+}
+
+export interface KeyboardShortcutActions {
+  readonly fitToView: () => void;
+  readonly toolController: Pick<EditorToolController, "onKeyDown" | "cancelActiveTool"> | null;
+}
+
+const EDITABLE_TAG_NAMES = new Set(["INPUT", "TEXTAREA", "SELECT"]);
+
+const SINGLE_KEY_TOOL_MAP: Readonly<Record<string, EditorTool>> = {
+  v: "select",
+  d: "draw",
+  b: "breakline",
+  x: "deleteFace",
+  h: "pan",
+};
+
+/** Return true if keyboard focus is inside an editable form field or contentEditable region. */
+export function isEditableTarget(target: unknown): boolean {
+  if (typeof target !== "object" || target === null) {
+    return false;
+  }
+  const el = target as ShortcutTargetLike;
+  const tagName = typeof el.tagName === "string" ? el.tagName.toUpperCase() : "";
+  if (EDITABLE_TAG_NAMES.has(tagName)) {
+    return true;
+  }
+  if (el.isContentEditable === true) {
+    return true;
+  }
+  const ceAttr = typeof el.getAttribute === "function" ? el.getAttribute("contenteditable") : null;
+  if (ceAttr !== null && ceAttr !== "false") {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Switch the active editor tool, cancelling any in-progress interaction when changing tools
+ * and clearing `hoveredStrandId` whenever switching away from `"select"`.
+ */
+export function selectEditorTool(
+  ctx: EditorContext,
+  tool: EditorTool,
+  toolController?: Pick<EditorToolController, "cancelActiveTool"> | null,
+): void {
+  const ui = ctx.ui.getState();
+  const prevTool = ui.activeTool;
+
+  if (prevTool !== tool && toolController) {
+    toolController.cancelActiveTool();
+  }
+  if (tool !== "select" && ctx.transient.getState().hoveredStrandId !== null) {
+    ctx.transient.getState().setHover({ hoveredStrandId: null });
+  }
+  ui.setActiveTool(tool);
+}
+
+/** Route global editor keyboard shortcuts on keydown, returning true if handled. */
+export function handleEditorKeyDown(
+  event: ShortcutKeyboardEvent,
+  ctx: EditorContext,
+  actions: KeyboardShortcutActions,
+): boolean {
+  if (isEditableTarget(event.target)) {
+    return false;
+  }
+
+  const lowerKey = event.key.toLowerCase();
+  const hasPrimaryModifier = event.ctrlKey || event.metaKey;
+
+  if (hasPrimaryModifier && !event.altKey) {
+    if (lowerKey === "z") {
+      event.preventDefault();
+      if (event.shiftKey) {
+        ctx.doc.getState().redo();
+      } else {
+        ctx.doc.getState().undo();
+      }
+      return true;
+    }
+    if (lowerKey === "y" && !event.shiftKey) {
+      event.preventDefault();
+      ctx.doc.getState().redo();
+      return true;
+    }
+    return false;
+  }
+
+  if (event.altKey) {
+    return false;
+  }
+
+  if (event.code === "Space" || event.key === " ") {
+    event.preventDefault();
+    if (!event.repeat) {
+      ctx.transient.getState().setSpacePanning(true);
+    }
+    return true;
+  }
+
+  if (event.key === "Escape" || event.key === "Backspace" || event.key === "Enter") {
+    const ui = ctx.ui.getState();
+    if (event.key === "Backspace" || (event.key === "Enter" && ui.activeTool === "draw")) {
+      event.preventDefault();
+    }
+    if (event.key === "Enter" && ui.activeTool !== "draw") {
+      return false;
+    }
+    actions.toolController?.onKeyDown(event.key);
+    return true;
+  }
+
+  if (event.shiftKey) {
+    return false;
+  }
+
+  const mappedTool = SINGLE_KEY_TOOL_MAP[lowerKey];
+  if (mappedTool !== undefined) {
+    selectEditorTool(ctx, mappedTool, actions.toolController);
+    return true;
+  }
+
+  if (lowerKey === "m") {
+    ctx.ui.getState().toggleShowMeshOverlay();
+    return true;
+  }
+  if (lowerKey === "g") {
+    ctx.ui.getState().toggleShowGrid();
+    return true;
+  }
+  if (lowerKey === "f") {
+    actions.fitToView();
+    return true;
+  }
+
+  return false;
+}
+
+/** Handle global keyup events (releases temporary spacebar panning). */
+export function handleEditorKeyUp(event: ShortcutKeyboardEvent, ctx: EditorContext): boolean {
+  if (event.code === "Space" || event.key === " ") {
+    if (ctx.transient.getState().spacePanning) {
+      ctx.transient.getState().setSpacePanning(false);
+    }
+    return true;
+  }
+  return false;
+}
+
+/** Attach global window keyboard shortcuts for tools, overlays, undo/redo, fit, and spacebar pan. */
+export function useKeyboardShortcuts(
+  ctx: EditorContext,
+  getActions: () => KeyboardShortcutActions,
+): void {
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent): void => {
+      handleEditorKeyDown(e, ctx, getActions());
+    };
+    const onKeyUp = (e: KeyboardEvent): void => {
+      handleEditorKeyUp(e, ctx);
+    };
+    const onBlur = (): void => {
+      if (ctx.transient.getState().spacePanning) {
+        ctx.transient.getState().setSpacePanning(false);
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [ctx, getActions]);
+}

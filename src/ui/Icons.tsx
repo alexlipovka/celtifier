@@ -1,0 +1,227 @@
+import type { SVGProps } from "react";
+import type { ThemePreference } from "../editor/index.ts";
+
+type IconProps = SVGProps<SVGSVGElement>;
+
+function SvgIcon({ children, ...rest }: IconProps) {
+  return (
+    <svg
+      width="15"
+      height="15"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      {...rest}
+    >
+      {children}
+    </svg>
+  );
+}
+
+export function SelectIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M5 3l14 9-6.5 1.8L9 20z" />
+    </SvgIcon>
+  );
+}
+
+export function DrawIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <polygon points="5 7 15 4 20 14 9 19" />
+      <circle cx="5" cy="7" r="1.5" fill="currentColor" />
+      <circle cx="15" cy="4" r="1.5" fill="currentColor" />
+      <circle cx="20" cy="14" r="1.5" fill="currentColor" />
+      <circle cx="9" cy="19" r="1.5" fill="currentColor" />
+    </SvgIcon>
+  );
+}
+
+export function BreaklineIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M4 20L20 4" />
+      <path d="M5 5l5 5" />
+      <path d="M14 14l5 5" />
+    </SvgIcon>
+  );
+}
+
+export function DeleteFaceIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M20 20H8l-5-5 10-10 8 8-5 7" />
+      <path d="M9 11l6 6" />
+    </SvgIcon>
+  );
+}
+
+export function PanIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M12 2v20" />
+      <path d="M2 12h20" />
+      <path d="M9 5l3-3 3 3" />
+      <path d="M9 19l3 3 3-3" />
+      <path d="M5 9l-3 3 3 3" />
+      <path d="M19 9l3 3-3 3" />
+    </SvgIcon>
+  );
+}
+
+export function UndoIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M9 14L4 9l5-5" />
+      <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+    </SvgIcon>
+  );
+}
+
+export function RedoIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M15 14l5-5-5-5" />
+      <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
+    </SvgIcon>
+  );
+}
+
+export function FitIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M4 9V5a1 1 0 0 1 1-1h4" />
+      <path d="M15 4h4a1 1 0 0 1 1 1v4" />
+      <path d="M20 15v4a1 1 0 0 1-1 1h-4" />
+      <path d="M9 20H5a1 1 0 0 1-1-1v-4" />
+      <rect x="8" y="8" width="8" height="8" rx="1" />
+    </SvgIcon>
+  );
+}
+
+export function ThemeSystemIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <rect x="3" y="4" width="18" height="12" rx="2" />
+      <path d="M8 20h8" />
+      <path d="M12 16v4" />
+    </SvgIcon>
+  );
+}
+
+export function ThemeLightIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2" />
+      <path d="M12 20v2" />
+      <path d="M4.93 4.93l1.41 1.41" />
+      <path d="M17.66 17.66l1.41 1.41" />
+      <path d="M2 12h2" />
+      <path d="M20 12h2" />
+      <path d="M6.34 17.66l-1.41 1.41" />
+      <path d="M19.07 4.93l-1.41 1.41" />
+    </SvgIcon>
+  );
+}
+
+export function ThemeDarkIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+    </SvgIcon>
+  );
+}
+
+export function ThemeIcon({ preference, ...props }: IconProps & { readonly preference: ThemePreference }) {
+  switch (preference) {
+    case "system":
+      return <ThemeSystemIcon {...props} />;
+    case "light":
+      return <ThemeLightIcon {...props} />;
+    case "dark":
+      return <ThemeDarkIcon {...props} />;
+  }
+}
+
+export function SaveIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M12 3v12" />
+      <path d="M7 10l5 5 5-5" />
+      <path d="M5 19h14" />
+    </SvgIcon>
+  );
+}
+
+export function LoadIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M12 15V3" />
+      <path d="M7 8l5-5 5 5" />
+      <path d="M5 19h14" />
+    </SvgIcon>
+  );
+}
+
+export function ExportSvgIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+      <path d="M14 3v5h5" />
+      <path d="M9.5 15.5l2-3 2 2 1.5-1.5 1.5 2.5" />
+    </SvgIcon>
+  );
+}
+
+export function ResetIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+      <path d="M3 3v5h5" />
+    </SvgIcon>
+  );
+}
+
+export function InspectorToggleIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <line x1="4" y1="6" x2="20" y2="6" />
+      <line x1="4" y1="12" x2="20" y2="12" />
+      <line x1="4" y1="18" x2="20" y2="18" />
+      <circle cx="9" cy="6" r="2" fill="currentColor" />
+      <circle cx="15" cy="12" r="2" fill="currentColor" />
+      <circle cx="10" cy="18" r="2" fill="currentColor" />
+    </SvgIcon>
+  );
+}
+
+export function ChevronRightIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M9 18l6-6-6-6" />
+    </SvgIcon>
+  );
+}
+
+export function ChevronDownIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M6 9l6 6 6-6" />
+    </SvgIcon>
+  );
+}
+
+export function CloseIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M18 6L6 18" />
+      <path d="M6 6l12 12" />
+    </SvgIcon>
+  );
+}
