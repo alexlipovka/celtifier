@@ -87,13 +87,16 @@ function withUpdatedVertexPositions(project: ProjectData, moves: ReadonlyMap<str
 
 /**
  * Move several vertices; each pass retries the moves that failed, since a partner may only
- * become valid once another has moved. Throws the last error if no pass makes progress.
+ * become valid once another has moved. Returns the moves that never succeeded with the last error.
  */
-function applyVertexMoves(mesh: HalfEdgeMesh, moves: ReadonlyMap<string, Vec2>): void {
+function applyVertexMoves(
+  mesh: HalfEdgeMesh,
+  moves: ReadonlyMap<string, Vec2>,
+): { readonly failedIds: ReadonlySet<string>; readonly lastError: unknown } {
   let pending = [...moves];
+  let lastError: unknown = null;
   while (pending.length > 0) {
     const failed: typeof pending = [];
-    let lastError: unknown = null;
     for (const [id, pos] of pending) {
       try {
         mesh.moveVertex(id, pos);
@@ -103,10 +106,17 @@ function applyVertexMoves(mesh: HalfEdgeMesh, moves: ReadonlyMap<string, Vec2>):
       }
     }
     if (failed.length === pending.length) {
-      throw lastError;
+      break;
     }
     pending = failed;
   }
+  return { failedIds: new Set(pending.map(([id]) => id)), lastError };
+}
+
+function formatSkippedPartners(count: number): string {
+  return count === 1
+    ? "1 symmetric partner could not move"
+    : `${count} symmetric partners could not move`;
 }
 
 function findInteriorEdgeAt(
@@ -241,6 +251,7 @@ export class EditorToolController {
   private dragMesh: HalfEdgeMesh | null = null;
   /** The mesh at drag start: symmetric partners are matched against these positions. */
   private dragStartMesh: HalfEdgeMesh | null = null;
+  private dragSkippedPartners = 0;
   private pendingStrandClick: PendingStrandClick | null = null;
 
   constructor(ctx: EditorContext) {
@@ -533,6 +544,7 @@ export class EditorToolController {
       doc.beginTransaction();
       this.dragMesh = projectDataToMesh(doc.project);
       this.dragStartMesh = projectDataToMesh(doc.project);
+      this.dragSkippedPartners = 0;
       transient.setVertexDrag({
         vertexId: hitVertex.id,
         originalPos: { x: hitVertex.x, y: hitVertex.y },
@@ -590,23 +602,29 @@ export class EditorToolController {
       );
       const candidatePos = moves.get(drag.vertexId)!;
 
-      try {
-        applyVertexMoves(candidateMesh, moves);
-        transient.setVertexDrag({
-          ...drag,
-          lastValidPos: candidatePos,
-          invalidGhostPos: null,
-        });
-        ui.clearWarning();
-        doc.updateProjectLive(withUpdatedVertexPositions(doc.project, moves));
-      } catch (err) {
+      const { failedIds, lastError } = applyVertexMoves(candidateMesh, moves);
+      if (failedIds.has(drag.vertexId)) {
         this.dragMesh = projectDataToMesh(doc.project);
         transient.setVertexDrag({
           ...drag,
           invalidGhostPos: candidatePos,
         });
-        ui.setWarningMessage(err instanceof Error ? err.message : String(err));
+        ui.setWarningMessage(lastError instanceof Error ? lastError.message : String(lastError));
+        return;
       }
+      const appliedMoves = new Map([...moves].filter(([id]) => !failedIds.has(id)));
+      this.dragSkippedPartners = failedIds.size;
+      transient.setVertexDrag({
+        ...drag,
+        lastValidPos: candidatePos,
+        invalidGhostPos: null,
+      });
+      if (failedIds.size > 0) {
+        ui.setWarningMessage(formatSkippedPartners(failedIds.size));
+      } else {
+        ui.clearWarning();
+      }
+      doc.updateProjectLive(withUpdatedVertexPositions(doc.project, appliedMoves));
       return;
     }
 
@@ -662,9 +680,12 @@ export class EditorToolController {
       this.dragMesh = null;
       this.dragStartMesh = null;
       transient.setVertexDrag(null);
-      if (drag.invalidGhostPos === null) {
+      if (this.dragSkippedPartners > 0) {
+        ui.setWarningMessage(formatSkippedPartners(this.dragSkippedPartners));
+      } else if (drag.invalidGhostPos === null) {
         ui.clearWarning();
       }
+      this.dragSkippedPartners = 0;
       return;
     }
 

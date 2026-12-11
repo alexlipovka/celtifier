@@ -143,6 +143,28 @@ describe("symmetry replication in brushes", () => {
     expect(ctx.doc.getState().canUndo()).toBe(false);
   });
 
+  test("move vertex reports partners that could not move and leaves them in place", () => {
+    const { ctx, controller } = makeGridContext({ x: -100, y: -100 });
+    const vertexAt = (p: Vec2) => ctx.doc.getState().project.vertices.find((v) => v.x === p.x && v.y === p.y);
+    ctx.ui.getState().setGridSnapEnabled(false);
+    controller.onPointerDown({ x: 100, y: 0 });
+    controller.onPointerMove({ x: 100, y: -50 });
+    controller.onPointerUp({ x: 100, y: -50 });
+    ctx.ui.getState().setSymmetry({ mode: "d1", angleDeg: 90 });
+    const undoBefore = ctx.doc.temporal.getState().pastStates.length;
+
+    controller.onPointerDown({ x: -100, y: -100 });
+    controller.onPointerMove({ x: -100, y: -30 });
+    expect(ctx.ui.getState().warningMessage).toContain("1 symmetric partner could not move");
+    controller.onPointerUp({ x: -100, y: -30 });
+
+    expect(vertexAt({ x: -100, y: -30 })).toBeDefined();
+    expect(vertexAt({ x: 100, y: -100 })).toBeDefined();
+    expect(vertexAt({ x: 100, y: -30 })).toBeUndefined();
+    expect(ctx.ui.getState().warningMessage).toContain("1 symmetric partner could not move");
+    expect(ctx.doc.temporal.getState().pastStates.length).toBe(undoBefore + 1);
+  });
+
   test("symmetry off keeps single-target behaviour", () => {
     const { ctx, controller } = makeGridContext({ x: -100, y: -100 });
     ctx.ui.getState().setActiveTool("deleteFace");
