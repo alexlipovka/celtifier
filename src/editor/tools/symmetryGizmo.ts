@@ -35,15 +35,16 @@ export function hitTestSymmetryGizmo(
   config: SymmetryConfig,
   camera: CameraState,
   screenPt: Vec2,
+  pickRadiusPx = SYMMETRY_GIZMO_PICK_RADIUS_PX,
 ): SymmetryGizmoDragState["kind"] | null {
   const handles = getSymmetryGizmoHandles(config, camera);
   if (handles === null) {
     return null;
   }
-  if (dist(worldToScreen(handles.angleHandle, camera), screenPt) <= SYMMETRY_GIZMO_PICK_RADIUS_PX) {
+  if (dist(worldToScreen(handles.angleHandle, camera), screenPt) <= pickRadiusPx) {
     return "angle";
   }
-  if (dist(worldToScreen(handles.origin, camera), screenPt) <= SYMMETRY_GIZMO_PICK_RADIUS_PX) {
+  if (dist(worldToScreen(handles.origin, camera), screenPt) <= pickRadiusPx) {
     return "origin";
   }
   return null;

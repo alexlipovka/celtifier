@@ -4,19 +4,25 @@ import type { EditorContext } from "../index.ts";
 import { hitTestStrand } from "../pipeline.ts";
 import { withMesh, withProjectCornerOverride, withProjectEdgeState } from "../projectEdits.ts";
 import { normalizeZero } from "../transientStore.ts";
-import type { CameraState, DrawDraftPoint, HoverState } from "../transientStore.ts";
+import type { CameraState, DrawDraftPoint, HoverState, PointerKind } from "../transientStore.ts";
 import type { BreaklineMode, UiStoreState } from "../uiStore.ts";
 import { screenToWorld, worldToScreen } from "./coords.ts";
 import {
   applyCoonsStaging,
   cancelCoonsStaging,
+  COONS_HANDLE_PICK_RADIUS_PX,
   coonsPointerDown,
   coonsPointerMove,
   coonsPointerUp,
 } from "./coonsStaging.ts";
 import { applyExtrudeDraft, computeExtrudeDraft, findBoundaryEdgeAt } from "./extrude.ts";
 import { resolveSnap } from "./snap.ts";
-import { dragSymmetryAngle, dragSymmetryOrigin, hitTestSymmetryGizmo } from "./symmetryGizmo.ts";
+import {
+  dragSymmetryAngle,
+  dragSymmetryOrigin,
+  hitTestSymmetryGizmo,
+  SYMMETRY_GIZMO_PICK_RADIUS_PX,
+} from "./symmetryGizmo.ts";
 import {
   addSymmetricFaces,
   EXACT_WELD_TOLERANCE,
@@ -31,6 +37,7 @@ const VERTEX_PICK_RADIUS_PX = 12;
 const EDGE_PICK_RADIUS_PX = 12;
 const STRAND_PICK_RADIUS_PX = 10;
 export const CLICK_DRAG_THRESHOLD_PX = 4;
+const TOUCH_PICK_RADIUS_SCALE = 2;
 
 /** World-unit tolerance for symmetry welding and partner matching: the vertex snap radius at the current zoom. */
 export function getSymmetryTolerance(
@@ -50,12 +57,23 @@ export function getWeldTolerance(
 
 export interface PointerModifiers {
   readonly shiftKey?: boolean;
+  readonly pointerType?: PointerKind;
 }
 
 interface ToolPointerHandler {
   readonly down?: (screenPt: Vec2, worldPt: Vec2, modifiers: PointerModifiers) => void;
   readonly move: (screenPt: Vec2, worldPt: Vec2, modifiers: PointerModifiers) => void;
-  readonly up?: (screenPt: Vec2, worldPt: Vec2) => void;
+  readonly up?: (screenPt: Vec2, worldPt: Vec2, modifiers: PointerModifiers) => void;
+}
+
+/** Touch and pen have no hover: a press stands in for it and the release is the click. */
+function isDirectInput(modifiers: PointerModifiers): boolean {
+  return modifiers.pointerType === "touch" || modifiers.pointerType === "pen";
+}
+
+/** Widened for fingers only: a pen tip is as precise as a cursor. */
+function pickRadiusPx(basePx: number, modifiers: PointerModifiers): number {
+  return modifiers.pointerType === "touch" ? basePx * TOUCH_PICK_RADIUS_SCALE : basePx;
 }
 
 interface PendingStrandClick {
@@ -307,18 +325,22 @@ export class EditorToolController {
     this.activeHandler().move(screenPt, worldPt, modifiers);
   }
 
-  onPointerUp(screenPt: Vec2): void {
+  onPointerUp(screenPt: Vec2, modifiers: PointerModifiers = {}): void {
     const transient = this.ctx.transient.getState();
     const worldPt = screenToWorld(screenPt, transient.camera);
     transient.setPointer(screenPt, worldPt);
-    this.activeHandler().up?.(screenPt, worldPt);
+    this.activeHandler().up?.(screenPt, worldPt, modifiers);
+    if (isDirectInput(modifiers)) {
+      this.clearToolHover();
+    }
   }
 
   /** Pointer handlers of the active tool; a staged Coons Patch takes every pointer event. */
   private activeHandler(): ToolPointerHandler {
     if (this.ctx.transient.getState().coonsDraft !== null) {
       return {
-        down: (screenPt) => coonsPointerDown(this.ctx, screenPt),
+        down: (screenPt, _worldPt, modifiers) =>
+          coonsPointerDown(this.ctx, screenPt, pickRadiusPx(COONS_HANDLE_PICK_RADIUS_PX, modifiers)),
         move: (_screenPt, worldPt) => coonsPointerMove(this.ctx, worldPt),
         up: () => coonsPointerUp(this.ctx),
       };
@@ -327,23 +349,29 @@ export class EditorToolController {
     switch (tool) {
       case "select":
         return {
-          down: (screenPt, worldPt) => this.handleSelectDown(screenPt, worldPt),
+          down: (screenPt, worldPt, modifiers) => this.handleSelectDown(screenPt, worldPt, modifiers),
           move: (screenPt, worldPt, modifiers) => this.handleSelectMove(screenPt, worldPt, modifiers),
-          up: (screenPt, worldPt) => this.handleSelectUp(screenPt, worldPt),
+          up: (screenPt, worldPt, modifiers) => this.handleSelectUp(screenPt, worldPt, modifiers),
         };
       case "draw":
         return {
-          down: (screenPt, worldPt) => this.handleDrawDown(screenPt, worldPt),
+          down: (screenPt, worldPt, modifiers) =>
+            isDirectInput(modifiers) ? this.handleDrawMove(screenPt, worldPt) : this.handleDrawDown(screenPt, worldPt),
           move: (screenPt, worldPt) => {
             this.clearToolHover();
             this.handleDrawMove(screenPt, worldPt);
+          },
+          up: (screenPt, worldPt, modifiers) => {
+            if (isDirectInput(modifiers)) {
+              this.handleDrawDown(screenPt, worldPt);
+            }
           },
         };
       case "breakline":
       case "deleteFace":
         return {
-          down: (_screenPt, worldPt) => this.beginBrushStroke(tool, worldPt),
-          move: (_screenPt, worldPt) => this.moveBrushStroke(tool, worldPt),
+          down: (_screenPt, worldPt, modifiers) => this.beginBrushStroke(tool, worldPt, modifiers),
+          move: (_screenPt, worldPt, modifiers) => this.moveBrushStroke(tool, worldPt, modifiers),
           up: () => this.commitBrushStroke(tool),
         };
       case "extrude":
@@ -534,14 +562,19 @@ export class EditorToolController {
     this.updateDrawPreview(screenPt, worldPt, points);
   }
 
-  private handleSelectDown(screenPt: Vec2, worldPt: Vec2): void {
+  private handleSelectDown(screenPt: Vec2, worldPt: Vec2, modifiers: PointerModifiers): void {
     const doc = this.ctx.doc.getState();
     const ui = this.ctx.ui.getState();
     const transient = this.ctx.transient.getState();
     const derived = doc.getDerived();
 
     const symmetry = this.getSymmetry();
-    const gizmoKind = hitTestSymmetryGizmo(symmetry, transient.camera, screenPt);
+    const gizmoKind = hitTestSymmetryGizmo(
+      symmetry,
+      transient.camera,
+      screenPt,
+      pickRadiusPx(SYMMETRY_GIZMO_PICK_RADIUS_PX, modifiers),
+    );
     if (gizmoKind !== null) {
       this.pendingStrandClick = null;
       transient.setSymmetryGizmoDrag({
@@ -557,7 +590,7 @@ export class EditorToolController {
       derived.mesh,
       screenPt,
       transient.camera,
-      VERTEX_PICK_RADIUS_PX,
+      pickRadiusPx(VERTEX_PICK_RADIUS_PX, modifiers),
     );
 
     if (hitVertex !== null) {
@@ -586,6 +619,18 @@ export class EditorToolController {
       startScreen: { x: screenPt.x, y: screenPt.y },
       moved: false,
     };
+    if (isDirectInput(modifiers)) {
+      transient.setHover({
+        hoveredVertexId: null,
+        hoveredEdgeId: null,
+        hoveredFaceId: null,
+        hoveredStrandId: hitTestStrand(
+          derived.strandPolylines,
+          worldPt,
+          pickRadiusPx(STRAND_PICK_RADIUS_PX, modifiers) / transient.camera.zoom,
+        ),
+      });
+    }
   }
 
   private handleSelectMove(screenPt: Vec2, worldPt: Vec2, modifiers: PointerModifiers): void {
@@ -660,7 +705,7 @@ export class EditorToolController {
       derived.mesh,
       screenPt,
       transient.camera,
-      VERTEX_PICK_RADIUS_PX,
+      pickRadiusPx(VERTEX_PICK_RADIUS_PX, modifiers),
     );
     if (hitVertex !== null) {
       transient.setHover({
@@ -675,7 +720,7 @@ export class EditorToolController {
     const strandId = hitTestStrand(
       derived.strandPolylines,
       worldPt,
-      STRAND_PICK_RADIUS_PX / transient.camera.zoom,
+      pickRadiusPx(STRAND_PICK_RADIUS_PX, modifiers) / transient.camera.zoom,
     );
     transient.setHover({
       hoveredVertexId: null,
@@ -685,7 +730,7 @@ export class EditorToolController {
     });
   }
 
-  private handleSelectUp(_screenPt: Vec2, worldPt: Vec2): void {
+  private handleSelectUp(_screenPt: Vec2, worldPt: Vec2, modifiers: PointerModifiers): void {
     const doc = this.ctx.doc.getState();
     const ui = this.ctx.ui.getState();
     const transient = this.ctx.transient.getState();
@@ -717,7 +762,7 @@ export class EditorToolController {
       const strandId = hitTestStrand(
         derived.strandPolylines,
         worldPt,
-        STRAND_PICK_RADIUS_PX / transient.camera.zoom,
+        pickRadiusPx(STRAND_PICK_RADIUS_PX, modifiers) / transient.camera.zoom,
       );
       ui.setPinnedStrandId(strandId);
       ui.clearWarning();
@@ -747,10 +792,11 @@ export class EditorToolController {
     }
   }
 
-  private hoverExtrudeEdge(worldPt: Vec2): Edge | null {
+  private hoverExtrudeEdge(worldPt: Vec2, modifiers: PointerModifiers): Edge | null {
     const transient = this.ctx.transient.getState();
     const mesh = this.ctx.doc.getState().getDerived().mesh;
-    const edge = findBoundaryEdgeAt(mesh, worldPt, EDGE_PICK_RADIUS_PX / transient.camera.zoom);
+    const edgePickPx = pickRadiusPx(EDGE_PICK_RADIUS_PX, modifiers);
+    const edge = findBoundaryEdgeAt(mesh, worldPt, edgePickPx / transient.camera.zoom);
     transient.setHover({
       hoveredVertexId: null,
       hoveredEdgeId: edge?.id ?? null,
@@ -761,7 +807,7 @@ export class EditorToolController {
   }
 
   private handleExtrudeDown(worldPt: Vec2, modifiers: PointerModifiers): void {
-    const edge = this.hoverExtrudeEdge(worldPt);
+    const edge = this.hoverExtrudeEdge(worldPt, modifiers);
     if (edge !== null) {
       this.updateExtrudeDraft(edge.id, worldPt, worldPt, modifiers);
     }
@@ -773,7 +819,7 @@ export class EditorToolController {
       this.updateExtrudeDraft(draft.edgeId, draft.anchor, worldPt, modifiers);
       return;
     }
-    this.hoverExtrudeEdge(worldPt);
+    this.hoverExtrudeEdge(worldPt, modifiers);
   }
 
   private handleExtrudeUp(): void {
@@ -817,7 +863,7 @@ export class EditorToolController {
     return getSymmetryTolerance(this.ctx.ui.getState(), this.ctx.transient.getState().camera);
   }
 
-  private getBrushBehavior(kind: "breakline" | "deleteFace"): {
+  private getBrushBehavior(kind: "breakline" | "deleteFace", modifiers: PointerModifiers): {
     findTargetId: (mesh: HalfEdgeMesh, worldPt: Vec2, camera: CameraState) => string | null;
     toHoverPatch: (targetId: string | null) => HoverState;
     applyTarget: (
@@ -834,6 +880,7 @@ export class EditorToolController {
   } {
     const symmetry = this.getSymmetry();
     const tolerance = this.getSymmetryTolerance();
+    const edgePickPx = pickRadiusPx(EDGE_PICK_RADIUS_PX, modifiers);
     const edgeHover = (edgeId: string | null): HoverState => ({
       hoveredVertexId: null,
       hoveredEdgeId: edgeId,
@@ -844,7 +891,7 @@ export class EditorToolController {
     if (kind === "breakline" && this.ctx.ui.getState().breaklineMode === "corner") {
       return {
         findTargetId: (mesh, worldPt, camera) =>
-          findWallEdgeAt(mesh, worldPt, EDGE_PICK_RADIUS_PX / camera.zoom)?.id ?? null,
+          findWallEdgeAt(mesh, worldPt, edgePickPx / camera.zoom)?.id ?? null,
         toHoverPatch: edgeHover,
         applyTarget: (edgeId, _latched, mesh, project, ui) => {
           const style = ui.cornerBrushStyle === "default" ? null : ui.cornerBrushStyle;
@@ -864,7 +911,7 @@ export class EditorToolController {
     if (kind === "breakline") {
       return {
         findTargetId: (mesh, worldPt, camera) =>
-          findInteriorEdgeAt(mesh, worldPt, EDGE_PICK_RADIUS_PX / camera.zoom)?.id ?? null,
+          findInteriorEdgeAt(mesh, worldPt, edgePickPx / camera.zoom)?.id ?? null,
         toHoverPatch: edgeHover,
         applyTarget: (edgeId, latchedEdgeState, mesh, project, ui) => {
           const edge = mesh.getEdge(edgeId);
@@ -904,12 +951,12 @@ export class EditorToolController {
     };
   }
 
-  private beginBrushStroke(kind: "breakline" | "deleteFace", worldPt: Vec2): void {
+  private beginBrushStroke(kind: "breakline" | "deleteFace", worldPt: Vec2, modifiers: PointerModifiers): void {
     const doc = this.ctx.doc.getState();
     const ui = this.ctx.ui.getState();
     const transient = this.ctx.transient.getState();
     const derived = doc.getDerived();
-    const behavior = this.getBrushBehavior(kind);
+    const behavior = this.getBrushBehavior(kind, modifiers);
 
     doc.beginTransaction();
     const visitedIds = new Set<string>();
@@ -929,12 +976,12 @@ export class EditorToolController {
     ui.clearWarning();
   }
 
-  private moveBrushStroke(kind: "breakline" | "deleteFace", worldPt: Vec2): void {
+  private moveBrushStroke(kind: "breakline" | "deleteFace", worldPt: Vec2, modifiers: PointerModifiers): void {
     const doc = this.ctx.doc.getState();
     const ui = this.ctx.ui.getState();
     const transient = this.ctx.transient.getState();
     const derived = doc.getDerived();
-    const behavior = this.getBrushBehavior(kind);
+    const behavior = this.getBrushBehavior(kind, modifiers);
 
     const targetId = behavior.findTargetId(derived.mesh, worldPt, transient.camera);
     transient.setHover(behavior.toHoverPatch(targetId));

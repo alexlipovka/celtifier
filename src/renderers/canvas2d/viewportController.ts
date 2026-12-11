@@ -2,7 +2,7 @@ import type { Vec2 } from "../../core/index.ts";
 import type { EditorContext } from "../../editor/index.ts";
 import { screenToWorld } from "../../editor/tools/coords.ts";
 import { CLICK_DRAG_THRESHOLD_PX, type EditorToolController } from "../../editor/tools/toolController.ts";
-import type { CameraState } from "../../editor/transientStore.ts";
+import type { CameraState, PointerKind } from "../../editor/transientStore.ts";
 import {
   computeFitBounds,
   computeFitToViewCamera,
@@ -32,6 +32,10 @@ function normalizeWheelDeltaY(e: WheelEvent): number {
   return e.deltaY;
 }
 
+function toPointerKind(pointerType: string | undefined): PointerKind {
+  return pointerType === "touch" || pointerType === "pen" ? pointerType : "mouse";
+}
+
 function midpoint(a: Vec2, b: Vec2): Vec2 {
   return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
 }
@@ -52,7 +56,7 @@ export class ViewportController {
   private panPointerId: number | null = null;
   private lastPanPt: Vec2 | null = null;
   private activeToolPointerId: number | null = null;
-  private activeToolPointerType = "mouse";
+  private activeToolPointerType: PointerKind = "mouse";
   private pendingTouch: PendingTouch | null = null;
   /** Two-finger pan/zoom owns every pointer until all of them lift. */
   private pinching = false;
@@ -203,14 +207,14 @@ export class ViewportController {
       this.pendingTouch = { pointerId: e.pointerId, downPt: pt, shiftKey: e.shiftKey, timer };
       return;
     }
-    this.startTool(e.pointerId, e.pointerType ?? "mouse", pt, e.shiftKey);
+    this.startTool(e.pointerId, toPointerKind(e.pointerType), pt, e.shiftKey);
   };
 
-  private startTool(pointerId: number, pointerType: string, pt: Vec2, shiftKey: boolean): void {
+  private startTool(pointerId: number, pointerType: PointerKind, pt: Vec2, shiftKey: boolean): void {
     this.activeToolPointerId = pointerId;
     this.activeToolPointerType = pointerType;
     this.publishToolDrag();
-    this.tools.onPointerDown(pt, { shiftKey });
+    this.tools.onPointerDown(pt, { shiftKey, pointerType });
   }
 
   private publishToolDrag(): void {
@@ -305,7 +309,10 @@ export class ViewportController {
       return;
     }
 
-    this.tools.onPointerMove(pt, { shiftKey: e.shiftKey || this.modifierPointerIds.size > 0 });
+    this.tools.onPointerMove(pt, {
+      shiftKey: e.shiftKey || this.modifierPointerIds.size > 0,
+      pointerType: toPointerKind(e.pointerType),
+    });
   };
 
   private readonly handlePointerCancel = (e: PointerEvent): void => {
@@ -348,7 +355,7 @@ export class ViewportController {
     if (this.activeToolPointerId === e.pointerId) {
       this.activeToolPointerId = null;
       this.publishToolDrag();
-      this.tools.onPointerUp(pt);
+      this.tools.onPointerUp(pt, { pointerType: toPointerKind(e.pointerType) });
     }
   };
 }
