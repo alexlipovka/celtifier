@@ -47,6 +47,19 @@ describe("symmetry gizmo in Select", () => {
     expect(ctx.ui.getState().symmetry.angleDeg).toBeCloseTo(30);
   });
 
+  test("the snap-angle toggle snaps without Shift, and Shift then frees the angle", () => {
+    const { ctx, controller } = makeGizmoContext();
+    ctx.ui.getState().setSnapAngle(true);
+    const handle = getSymmetryGizmoHandles(ctx.ui.getState().symmetry, ctx.transient.getState().camera)!.angleHandle;
+    controller.onPointerDown(handle);
+    // ~33.7 degrees
+    controller.onPointerMove({ x: 60, y: 40 });
+    expect(ctx.ui.getState().symmetry.angleDeg).toBeCloseTo(30);
+    controller.onPointerMove({ x: 60, y: 40 }, { shiftKey: true });
+    expect(ctx.ui.getState().symmetry.angleDeg).toBeCloseTo(33.69, 1);
+    controller.onPointerUp({ x: 60, y: 40 });
+  });
+
   test("Escape restores the origin and angle", () => {
     const { ctx, controller } = makeGizmoContext();
     controller.onPointerDown({ x: 0, y: 0 });
