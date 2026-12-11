@@ -17,5 +17,7 @@ export type {
   ProjectVertex,
   VertexPair,
 } from "./json.ts";
+export { DEFAULT_STL_TARGET_WIDTH_MM, exportToBinaryStl } from "./stl.ts";
+export type { BinaryStlExportOptions } from "./stl.ts";
 export { exportToSvg } from "./svg.ts";
 export type { SvgExportOptions } from "./svg.ts";
