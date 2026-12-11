@@ -43,6 +43,7 @@ export function StatusPill({ ctx }: StatusPillProps) {
     const unsubTransient = ctx.transient.subscribe(syncTransientReadout);
     const unsubUi = ctx.ui.subscribe((state, prevState) => {
       if (
+        state.viewMode !== prevState.viewMode ||
         state.pinnedStrandId !== prevState.pinnedStrandId ||
         state.activeTool !== prevState.activeTool ||
         state.drawMode !== prevState.drawMode ||

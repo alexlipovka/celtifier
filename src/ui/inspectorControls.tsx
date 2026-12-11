@@ -131,7 +131,7 @@ interface SliderRowProps {
   readonly step: number;
   readonly decimals: number;
   readonly unit?: string;
-  readonly tx: SliderTransaction;
+  readonly tx?: SliderTransaction;
   readonly onChange: (value: number) => void;
 }
 
@@ -152,9 +152,9 @@ export function SliderRow({ label, value, min, max, step, decimals, unit, tx, on
         max={max}
         step={step}
         value={value}
-        onPointerDown={tx.start}
-        onPointerUp={tx.finish}
-        onBlur={tx.finish}
+        onPointerDown={tx?.start}
+        onPointerUp={tx?.finish}
+        onBlur={tx?.finish}
         onChange={(e) => {
           const parsed = parseNumberInput(e.target.value);
           if (parsed !== null) {

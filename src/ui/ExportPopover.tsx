@@ -1,25 +1,33 @@
 import { useState } from "react";
+import { useStore } from "zustand";
+import { DEFAULT_STL_TARGET_WIDTH_MM } from "../core/index.ts";
 import type {
   CornerJoin,
   FabricationSvgAppearance,
   FabricationSvgUnit,
 } from "../core/index.ts";
-import { exportProjectFabricationSvg, exportProjectSvg } from "../editor/index.ts";
+import {
+  exportProjectFabricationSvg,
+  exportProjectGlb,
+  exportProjectStl,
+  exportProjectSvg,
+} from "../editor/index.ts";
 import type { EditorContext } from "../editor/index.ts";
 import { NumberField, Segmented } from "./inspectorControls.tsx";
-import { downloadTextFile } from "./studioHelpers.ts";
+import { downloadBinaryFile, downloadTextFile } from "./studioHelpers.ts";
 
-export type ExportTabId = "visual" | "fabrication";
+export type ExportTabId = "visual" | "fabrication" | "mesh3d";
 
 export interface ExportTabDefinition {
   readonly id: ExportTabId;
   readonly label: string;
 }
 
-/** Extensible export tab bar; Phase 4.4 appends the 3D Mesh tab here. */
+/** Unified Export popover tabs. */
 export const EXPORT_TABS: readonly ExportTabDefinition[] = [
   { id: "visual", label: "Visual SVG" },
   { id: "fabrication", label: "Fabrication SVG" },
+  { id: "mesh3d", label: "3D Mesh (STL / GLB)" },
 ];
 
 const APPEARANCE_OPTIONS: readonly { readonly id: FabricationSvgAppearance; readonly label: string }[] = [
@@ -102,7 +110,16 @@ export function ExportPopover({ ctx, onClose }: ExportPopoverProps) {
   const [unit, setUnit] = useState<FabricationSvgUnit>("px");
   const [targetWidthText, setTargetWidthText] = useState("");
 
+  // 3D Mesh state
+  const [meshWidthText, setMeshWidthText] = useState(String(DEFAULT_STL_TARGET_WIDTH_MM));
+  const [exportingGlb, setExportingGlb] = useState(false);
+  const hasMeshGeometry = useStore(ctx.doc, (s) =>
+    s.getDerived().geometry.strands.some((strand) => strand.segments.length > 0),
+  );
+  const extrusion3d = useStore(ctx.ui, (s) => s.extrusion3d);
+
   const parsedTargetWidth = parseTargetWidthInput(targetWidthText);
+  const parsedMeshWidth = parseTargetWidthInput(meshWidthText);
 
   const handleDownloadVisualSvg = (): void => {
     const safePadding = Number.isFinite(visualPadding) && visualPadding >= 0 ? visualPadding : 16;
@@ -130,6 +147,37 @@ export function ExportPopover({ ctx, onClose }: ExportPopoverProps) {
     });
     downloadTextFile(resolveFabricationFilename(appearance), svg, "image/svg+xml;charset=utf-8");
     onClose();
+  };
+
+  const handleDownloadStl = (): void => {
+    if (!hasMeshGeometry || !parsedMeshWidth.valid || exportingGlb) {
+      return;
+    }
+    const stl = exportProjectStl(ctx, {
+      targetWidthMm: parsedMeshWidth.value ?? DEFAULT_STL_TARGET_WIDTH_MM,
+    });
+    downloadBinaryFile("celtifier-knot.stl", stl, "model/stl");
+    onClose();
+  };
+
+  const handleDownloadGlb = async (): Promise<void> => {
+    if (!hasMeshGeometry || !parsedMeshWidth.valid || exportingGlb) {
+      return;
+    }
+    setExportingGlb(true);
+    try {
+      const glb = await exportProjectGlb(ctx, {
+        targetWidthMm: parsedMeshWidth.value ?? DEFAULT_STL_TARGET_WIDTH_MM,
+      });
+      downloadBinaryFile("celtifier-knot.glb", glb, "model/gltf-binary");
+      onClose();
+    } catch (err) {
+      ctx.ui
+        .getState()
+        .setWarningMessage(err instanceof Error ? err.message : "Could not export GLB");
+    } finally {
+      setExportingGlb(false);
+    }
   };
 
   return (
@@ -283,6 +331,49 @@ export function ExportPopover({ ctx, onClose }: ExportPopoverProps) {
               onClick={handleDownloadFabricationSvg}
             >
               Download SVG
+            </button>
+          </div>
+        </>
+      )}
+
+      {activeTab === "mesh3d" && (
+        <>
+          <label className="studio-field-row">
+            <span className="studio-field-label">Target Width (mm)</span>
+            <input
+              type="number"
+              className="studio-input studio-input-sm"
+              min={1}
+              step="any"
+              placeholder={String(DEFAULT_STL_TARGET_WIDTH_MM)}
+              aria-invalid={!parsedMeshWidth.valid}
+              value={meshWidthText}
+              onChange={(e) => setMeshWidthText(e.target.value)}
+            />
+          </label>
+
+          <div className="studio-field-label">
+            {hasMeshGeometry
+              ? `Profile: ${extrusion3d.profile} · Baseplate: ${extrusion3d.baseplate}`
+              : "Add at least one face to export a 3D mesh."}
+          </div>
+
+          <div className="studio-popover-actions studio-popover-actions-2">
+            <button
+              type="button"
+              className="studio-btn studio-btn-primary"
+              disabled={!hasMeshGeometry || !parsedMeshWidth.valid || exportingGlb}
+              onClick={handleDownloadStl}
+            >
+              Download STL
+            </button>
+            <button
+              type="button"
+              className="studio-btn studio-btn-subtle"
+              disabled={!hasMeshGeometry || !parsedMeshWidth.valid || exportingGlb}
+              onClick={handleDownloadGlb}
+            >
+              {exportingGlb ? "Exporting…" : "Download GLB"}
             </button>
           </div>
         </>

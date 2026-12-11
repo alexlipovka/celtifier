@@ -24,6 +24,7 @@ import {
   AppearanceSection,
   COONS_PRESET_OPTIONS,
   CoonsStagingControls,
+  Extrusion3dSection,
   RibbonSection,
   SymmetrySection,
   TopologySection,
@@ -59,6 +60,7 @@ interface CoonsSetup {
 }
 
 export function Inspector({ ctx, fitToView }: InspectorProps) {
+  const viewMode = useStore(ctx.ui, (s) => s.viewMode);
   const inspectorOpen = useStore(ctx.ui, (s) => s.inspectorOpen);
   const vertexSnapEnabled = useStore(ctx.ui, (s) => s.vertexSnapEnabled);
   const vertexSnapRadiusPx = useStore(ctx.ui, (s) => s.vertexSnapRadiusPx);
@@ -155,6 +157,8 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
       </header>
 
       <div className="studio-inspector-body">
+        {viewMode === "3d" && <Extrusion3dSection ctx={ctx} />}
+
         <section className="studio-section">
           <button
             type="button"
@@ -363,86 +367,90 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
         <RibbonSection ctx={ctx} />
         <AppearanceSection ctx={ctx} />
         <TopologySection ctx={ctx} />
-        <SymmetrySection ctx={ctx} />
+        {viewMode === "2d" && (
+          <>
+            <SymmetrySection ctx={ctx} />
 
-        <section className="studio-section">
-          <div className="studio-section-heading">Snapping &amp; Overlays</div>
-          <div className="studio-section-content">
-            <label className="studio-switch-row">
-              <span>Vertex Snap</span>
-              <input
-                type="checkbox"
-                checked={vertexSnapEnabled}
-                onChange={(e) => ctx.ui.getState().setVertexSnapEnabled(e.target.checked)}
-              />
-            </label>
+            <section className="studio-section">
+              <div className="studio-section-heading">Snapping &amp; Overlays</div>
+              <div className="studio-section-content">
+                <label className="studio-switch-row">
+                  <span>Vertex Snap</span>
+                  <input
+                    type="checkbox"
+                    checked={vertexSnapEnabled}
+                    onChange={(e) => ctx.ui.getState().setVertexSnapEnabled(e.target.checked)}
+                  />
+                </label>
 
-            {vertexSnapEnabled && (
-              <NumberField
-                label="Snap Radius (px)"
-                min={MIN_VERTEX_SNAP_RADIUS_PX}
-                max={MAX_VERTEX_SNAP_RADIUS_PX}
-                step={1}
-                value={vertexSnapRadiusPx}
-                onChange={(radius) => ctx.ui.getState().setVertexSnapRadiusPx(radius)}
-              />
-            )}
+                {vertexSnapEnabled && (
+                  <NumberField
+                    label="Snap Radius (px)"
+                    min={MIN_VERTEX_SNAP_RADIUS_PX}
+                    max={MAX_VERTEX_SNAP_RADIUS_PX}
+                    step={1}
+                    value={vertexSnapRadiusPx}
+                    onChange={(radius) => ctx.ui.getState().setVertexSnapRadiusPx(radius)}
+                  />
+                )}
 
-            <label className="studio-switch-row">
-              <span>Grid Snap</span>
-              <input
-                type="checkbox"
-                checked={gridSnapEnabled}
-                onChange={(e) => ctx.ui.getState().setGridSnapEnabled(e.target.checked)}
-              />
-            </label>
+                <label className="studio-switch-row">
+                  <span>Grid Snap</span>
+                  <input
+                    type="checkbox"
+                    checked={gridSnapEnabled}
+                    onChange={(e) => ctx.ui.getState().setGridSnapEnabled(e.target.checked)}
+                  />
+                </label>
 
-            {gridSnapEnabled && (
-              <NumberField
-                label="Grid Spacing"
-                min={4}
-                step={5}
-                value={gridSpacing}
-                onChange={(spacing) => {
-                  if (spacing > 0) {
-                    ctx.ui.getState().setGridSpacing(spacing);
-                  }
-                }}
-              />
-            )}
+                {gridSnapEnabled && (
+                  <NumberField
+                    label="Grid Spacing"
+                    min={4}
+                    step={5}
+                    value={gridSpacing}
+                    onChange={(spacing) => {
+                      if (spacing > 0) {
+                        ctx.ui.getState().setGridSpacing(spacing);
+                      }
+                    }}
+                  />
+                )}
 
-            <label className="studio-switch-row">
-              <span>
-                Mesh Overlay <kbd className="studio-kbd">M</kbd>
-              </span>
-              <input
-                type="checkbox"
-                checked={showMeshOverlay}
-                onChange={(e) => ctx.ui.getState().setShowMeshOverlay(e.target.checked)}
-              />
-            </label>
+                <label className="studio-switch-row">
+                  <span>
+                    Mesh Overlay <kbd className="studio-kbd">M</kbd>
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={showMeshOverlay}
+                    onChange={(e) => ctx.ui.getState().setShowMeshOverlay(e.target.checked)}
+                  />
+                </label>
 
-            <label className="studio-switch-row">
-              <span>
-                Grid <kbd className="studio-kbd">G</kbd>
-              </span>
-              <input
-                type="checkbox"
-                checked={showGrid}
-                onChange={(e) => ctx.ui.getState().setShowGrid(e.target.checked)}
-              />
-            </label>
+                <label className="studio-switch-row">
+                  <span>
+                    Grid <kbd className="studio-kbd">G</kbd>
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={showGrid}
+                    onChange={(e) => ctx.ui.getState().setShowGrid(e.target.checked)}
+                  />
+                </label>
 
-            <label className="studio-switch-row">
-              <span>Fabrication Outlines</span>
-              <input
-                type="checkbox"
-                checked={showFabricationOutlines}
-                onChange={(e) => ctx.ui.getState().setShowFabricationOutlines(e.target.checked)}
-              />
-            </label>
-          </div>
-        </section>
+                <label className="studio-switch-row">
+                  <span>Fabrication Outlines</span>
+                  <input
+                    type="checkbox"
+                    checked={showFabricationOutlines}
+                    onChange={(e) => ctx.ui.getState().setShowFabricationOutlines(e.target.checked)}
+                  />
+                </label>
+              </div>
+            </section>
+          </>
+        )}
       </div>
     </aside>
   );

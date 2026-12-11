@@ -1,5 +1,7 @@
 import {
+  buildKnotMesh3d,
   deserializeProject,
+  exportToBinaryStl,
   exportToSvg,
   formatFabricationResultToSvg,
   serializeProject,
@@ -8,10 +10,11 @@ import type {
   CornerJoin,
   FabricationSvgAppearance,
   FabricationSvgUnit,
+  KnotMesh3d,
   ProjectData,
 } from "../core/index.ts";
 import type { EditorContext } from "./index.ts";
-import { resolveUiCanvasColors } from "./theme.ts";
+import { resolveStrandColors, resolveUiCanvasColors } from "./theme.ts";
 
 export type ImportProjectResult =
   | { readonly ok: true }
@@ -31,6 +34,20 @@ export interface ExportFabricationSvgOptions {
   readonly unit?: FabricationSvgUnit;
   readonly targetWidth?: number;
 }
+
+export interface Export3dMeshOptions {
+  readonly targetWidthMm?: number;
+}
+
+export type GlbMeshExporter = (
+  mesh: KnotMesh3d,
+  options?: {
+    readonly strandColors?: readonly string[];
+    readonly defaultStrandColor?: string;
+    readonly baseplateColor?: string;
+    readonly targetWidthMm?: number;
+  },
+) => Promise<Uint8Array>;
 
 const DEFAULT_SVG_PADDING = 16;
 
@@ -106,5 +123,41 @@ export function exportProjectFabricationSvg(
     ribbonStroke: project.ribbonStroke,
     style: project.style,
     theme: colors.resolvedTheme,
+  });
+}
+
+function buildProjectMesh3dContext(ctx: EditorContext) {
+  const { geometry, project, topology } = ctx.doc.getState().getDerived();
+  const ui = ctx.ui.getState();
+  const colors = resolveUiCanvasColors(ui, project.style);
+  const strandColors = resolveStrandColors(project.style, geometry.strands.length, colors);
+  const mesh3d = buildKnotMesh3d(geometry, {
+    ...ui.extrusion3d,
+    ribbonStroke: project.ribbonStroke,
+    topology,
+  });
+  return { mesh3d, colors, strandColors };
+}
+
+/** Export the knot's watertight 3D solid mesh as pure-TS binary `.stl` without loading Three.js. */
+export function exportProjectStl(ctx: EditorContext, options?: Export3dMeshOptions): Uint8Array {
+  const { mesh3d } = buildProjectMesh3dContext(ctx);
+  return exportToBinaryStl(mesh3d, { targetWidthMm: options?.targetWidthMm });
+}
+
+/** Export the knot's 3D mesh as binary `.glb` via the lazily loaded Three.js `GLTFExporter`. */
+export async function exportProjectGlb(
+  ctx: EditorContext,
+  options?: Export3dMeshOptions & { readonly exporter?: GlbMeshExporter },
+): Promise<Uint8Array> {
+  const { mesh3d, colors, strandColors } = buildProjectMesh3dContext(ctx);
+  const exportGlb =
+    options?.exporter ?? (await import("../renderers/three3d/glbExport.ts")).exportKnotMeshToGlb;
+
+  return exportGlb(mesh3d, {
+    strandColors,
+    defaultStrandColor: colors.inkColor,
+    baseplateColor: colors.resolvedTheme === "dark" ? "#334155" : "#cbd5e1",
+    targetWidthMm: options?.targetWidthMm,
   });
 }

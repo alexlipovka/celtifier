@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef } from "react";
 import { useStore } from "zustand";
 import {
   createAutosaveController,
@@ -7,6 +7,7 @@ import {
   resolveTheme,
 } from "./editor/index.ts";
 import type { EditorContext } from "./editor/index.ts";
+import type { Viewport3DHandle } from "./renderers/three3d/Viewport3D.tsx";
 import { ActionBar } from "./ui/ActionBar.tsx";
 import { CanvasViewport } from "./ui/CanvasViewport.tsx";
 import type { CanvasViewportHandle } from "./ui/CanvasViewport.tsx";
@@ -17,24 +18,34 @@ import { useKeyboardShortcuts } from "./ui/useKeyboardShortcuts.ts";
 import "./index.css";
 import "./ui/studio.css";
 
+const LazyViewport3D = lazy(() =>
+  import("./renderers/three3d/Viewport3D.tsx").then((m) => ({ default: m.Viewport3D })),
+);
+
 export interface AppProps {
   readonly ctx?: EditorContext;
 }
 
 export function App({ ctx = defaultEditorContext }: AppProps) {
   const viewportRef = useRef<CanvasViewportHandle | null>(null);
+  const viewport3dRef = useRef<Viewport3DHandle | null>(null);
   const hydratedRef = useRef(false);
 
   const themePreference = useStore(ctx.ui, (s) => s.themePreference);
   const systemDark = useStore(ctx.ui, (s) => s.systemDark);
+  const viewMode = useStore(ctx.ui, (s) => s.viewMode);
 
   const fitToView = useCallback((): void => {
-    viewportRef.current?.fitToView();
-  }, []);
+    if (ctx.ui.getState().viewMode === "3d") {
+      viewport3dRef.current?.fitToView();
+    } else {
+      viewportRef.current?.fitToView();
+    }
+  }, [ctx]);
 
   const getToolController = useCallback(
-    () => viewportRef.current?.getToolController() ?? null,
-    [],
+    () => (ctx.ui.getState().viewMode === "2d" ? viewportRef.current?.getToolController() ?? null : null),
+    [ctx],
   );
 
   const getShortcutActions = useCallback(
@@ -98,8 +109,14 @@ export function App({ ctx = defaultEditorContext }: AppProps) {
 
   return (
     <main className="studio-shell">
-      <CanvasViewport ref={viewportRef} ctx={ctx} />
-      <ToolRail ctx={ctx} getToolController={getToolController} />
+      {viewMode === "2d" ? (
+        <CanvasViewport ref={viewportRef} ctx={ctx} />
+      ) : (
+        <Suspense fallback={<div className="studio-viewport-loading">Loading 3D viewport…</div>}>
+          <LazyViewport3D ref={viewport3dRef} ctx={ctx} />
+        </Suspense>
+      )}
+      {viewMode === "2d" && <ToolRail ctx={ctx} getToolController={getToolController} />}
       <ActionBar ctx={ctx} fitToView={fitToView} />
       <Inspector ctx={ctx} fitToView={fitToView} />
       <StatusPill ctx={ctx} />

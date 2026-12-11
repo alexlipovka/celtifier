@@ -135,6 +135,17 @@ export function handleEditorKeyDown(
     return false;
   }
 
+  const is3dView = ctx.ui.getState().viewMode === "3d";
+
+  if (!event.shiftKey && lowerKey === "f") {
+    actions.fitToView();
+    return true;
+  }
+
+  if (is3dView) {
+    return false;
+  }
+
   if (event.code === "Space" || event.key === " ") {
     event.preventDefault();
     if (!event.repeat) {
@@ -172,10 +183,6 @@ export function handleEditorKeyDown(
   }
   if (lowerKey === "g") {
     ctx.ui.getState().toggleShowGrid();
-    return true;
-  }
-  if (lowerKey === "f") {
-    actions.fitToView();
     return true;
   }
 

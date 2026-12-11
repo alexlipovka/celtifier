@@ -6,7 +6,11 @@ import { createInitialProject } from "./pipeline.ts";
 import type { ThemePreference } from "./theme.ts";
 import { resolveSymmetryConfig } from "./tools/symmetry.ts";
 import type { SymmetryConfig } from "./tools/symmetry.ts";
-import { sanitizeGridSpacing, sanitizeSnapRadius } from "./uiStore.ts";
+import {
+  sanitizeExtrusion3dPreferences,
+  sanitizeGridSpacing,
+  sanitizeSnapRadius,
+} from "./uiStore.ts";
 import type { UiPreferences } from "./uiStore.ts";
 
 export interface StorageAdapter {
@@ -120,6 +124,10 @@ function parseUiPreferences(parsed: Record<string, unknown>): Partial<UiPreferen
   }
   if (typeof parsed.inspectorOpen === "boolean") {
     prefs.inspectorOpen = parsed.inspectorOpen;
+  }
+  const extrusion3d = sanitizeExtrusion3dPreferences(parsed.extrusion3d);
+  if (extrusion3d !== null) {
+    prefs.extrusion3d = extrusion3d;
   }
 
   return prefs;
