@@ -1,0 +1,217 @@
+import type { KnotTopology, Strand, StrandStep } from "../knot/index.ts";
+import { add, dist, len, neg, normalize, perp, scale, sub } from "../math/index.ts";
+import type { CubicBezier, Vec2 } from "../math/index.ts";
+import type { HalfEdge, HalfEdgeMesh } from "../mesh/index.ts";
+import { resolveRibbonParams } from "./params.ts";
+import type { CornerStyle, RibbonParams, StrandCurve } from "./types.ts";
+
+const HANDLE_SCALE = Math.SQRT1_2;
+const SHARP_HANDLE_SCALE = 0.2;
+const PIKE_HANDLE_SCALE = 0.6;
+const PIKE_FORWARD_WEIGHT = 0.25;
+
+interface TransitionTangents {
+  readonly tIn: Vec2;
+  readonly tOut: Vec2;
+  readonly inScale: number;
+  readonly outScale: number;
+}
+
+function requireHalfEdge(mesh: HalfEdgeMesh, id: string): HalfEdge {
+  const he = mesh.getHalfEdge(id);
+  if (!he) {
+    throw new Error(`Unknown half-edge "${id}"`);
+  }
+  return he;
+}
+
+function getEdgeFrame(
+  mesh: HalfEdgeMesh,
+  halfEdgeId: string,
+): { edgeDir: Vec2; inNormal: Vec2; outNormal: Vec2 } {
+  const he = requireHalfEdge(mesh, halfEdgeId);
+  const origin = mesh.getVertex(he.origin);
+  if (!origin) {
+    throw new Error(`Unknown vertex "${he.origin}"`);
+  }
+  const dest = mesh.getHalfEdgeDest(he.id);
+  const edgeDir = normalize(sub(dest, origin));
+  const inNormal = perp(edgeDir);
+  const outNormal = neg(inNormal);
+  return { edgeDir, inNormal, outNormal };
+}
+
+function computeCrossTangents(
+  mesh: HalfEdgeMesh,
+  step: StrandStep,
+  weaveAngleDeg: number,
+): TransitionTangents {
+  const { edgeDir, outNormal } = getEdgeFrame(mesh, step.targetHalfEdgeId);
+  const thetaRad = (weaveAngleDeg * Math.PI) / 180;
+  const tangent = normalize(
+    add(
+      scale(edgeDir, step.dir * Math.cos(thetaRad)),
+      scale(outNormal, Math.sin(thetaRad)),
+    ),
+  );
+  return {
+    tIn: tangent,
+    tOut: tangent,
+    inScale: 1,
+    outScale: 1,
+  };
+}
+
+function computeWallTangents(
+  mesh: HalfEdgeMesh,
+  step: StrandStep,
+  pPrev: Vec2,
+  pCurr: Vec2,
+  pNext: Vec2,
+  cornerStyle: CornerStyle,
+): TransitionTangents {
+  const { edgeDir, inNormal, outNormal } = getEdgeFrame(mesh, step.targetHalfEdgeId);
+  const wallForward = scale(edgeDir, step.dir);
+
+  if (cornerStyle === "sharp") {
+    const chordIn = sub(pCurr, pPrev);
+    const chordOut = sub(pNext, pCurr);
+    return {
+      tIn: len(chordIn) > 1e-12 ? normalize(chordIn) : wallForward,
+      tOut: len(chordOut) > 1e-12 ? normalize(chordOut) : wallForward,
+      inScale: SHARP_HANDLE_SCALE,
+      outScale: SHARP_HANDLE_SCALE,
+    };
+  }
+
+  if (cornerStyle === "pike") {
+    const forwardBias = scale(wallForward, PIKE_FORWARD_WEIGHT);
+    return {
+      tIn: normalize(add(outNormal, forwardBias)),
+      tOut: normalize(add(inNormal, forwardBias)),
+      inScale: PIKE_HANDLE_SCALE,
+      outScale: PIKE_HANDLE_SCALE,
+    };
+  }
+
+  return {
+    tIn: wallForward,
+    tOut: wallForward,
+    inScale: 1,
+    outScale: 1,
+  };
+}
+
+function computeStraightTangents(
+  mesh: HalfEdgeMesh,
+  step: StrandStep,
+  pPrev: Vec2,
+  pCurr: Vec2,
+  pNext: Vec2,
+): TransitionTangents {
+  const dirIn = normalize(sub(pCurr, pPrev));
+  const dirOut = normalize(sub(pNext, pCurr));
+  const bisector = add(dirIn, dirOut);
+  const tangent =
+    len(bisector) > 1e-9
+      ? normalize(bisector)
+      : getEdgeFrame(mesh, step.targetHalfEdgeId).outNormal;
+  return {
+    tIn: tangent,
+    tOut: tangent,
+    inScale: 1,
+    outScale: 1,
+  };
+}
+
+function computeTransitionTangents(
+  mesh: HalfEdgeMesh,
+  step: StrandStep,
+  pPrev: Vec2,
+  pCurr: Vec2,
+  pNext: Vec2,
+  params: RibbonParams,
+): TransitionTangents {
+  if (step.transition === "cross") {
+    return computeCrossTangents(mesh, step, params.weaveAngleDeg);
+  }
+  if (step.transition === "straight") {
+    return computeStraightTangents(mesh, step, pPrev, pCurr, pNext);
+  }
+  return computeWallTangents(mesh, step, pPrev, pCurr, pNext, params.cornerStyle);
+}
+
+function buildCurveForStrand(
+  mesh: HalfEdgeMesh,
+  strand: Strand,
+  params: RibbonParams,
+): StrandCurve {
+  const steps = strand.steps;
+  const n = steps.length;
+  if (n === 0) {
+    return { strandId: strand.id, segments: [] };
+  }
+
+  const points: Vec2[] = new Array<Vec2>(n);
+  for (let i = 0; i < n; i++) {
+    const step = steps[i]!;
+    const startHe = requireHalfEdge(mesh, step.halfEdgeId);
+    points[i] = mesh.getEdgeMidpoint(startHe.edge);
+  }
+
+  const startTangents: Vec2[] = new Array<Vec2>(n);
+  const endTangents: Vec2[] = new Array<Vec2>(n);
+  const startScales: number[] = new Array<number>(n);
+  const endScales: number[] = new Array<number>(n);
+
+  for (let i = 0; i < n; i++) {
+    const step = steps[i]!;
+    const nextIdx = (i + 1) % n;
+    const afterNextIdx = (i + 2) % n;
+    const trans = computeTransitionTangents(
+      mesh,
+      step,
+      points[i]!,
+      points[nextIdx]!,
+      points[afterNextIdx]!,
+      params,
+    );
+    endTangents[i] = trans.tIn;
+    endScales[i] = trans.inScale;
+    startTangents[nextIdx] = trans.tOut;
+    startScales[nextIdx] = trans.outScale;
+  }
+
+  const segments: CubicBezier[] = new Array<CubicBezier>(n);
+  for (let i = 0; i < n; i++) {
+    const nextIdx = (i + 1) % n;
+    const p0 = points[i]!;
+    const p3 = points[nextIdx]!;
+    const chordLen = dist(p0, p3);
+    if (chordLen <= 1e-12) {
+      segments[i] = { p0, p1: p0, p2: p3, p3 };
+      continue;
+    }
+    const baseHandle = chordLen * params.tension * HANDLE_SCALE;
+    const h0 = baseHandle * startScales[i]!;
+    const h1 = baseHandle * endScales[i]!;
+    const p1 = add(p0, scale(startTangents[i]!, h0));
+    const p2 = sub(p3, scale(endTangents[i]!, h1));
+    segments[i] = { p0, p1, p2, p3 };
+  }
+
+  return {
+    strandId: strand.id,
+    segments,
+  };
+}
+
+/** Build closed cubic Bezier strand centerlines for every strand in `topology`. */
+export function buildStrandCurves(
+  mesh: HalfEdgeMesh,
+  topology: KnotTopology,
+  params?: Partial<RibbonParams>,
+): StrandCurve[] {
+  const resolved = resolveRibbonParams(params);
+  return topology.strands.map((strand) => buildCurveForStrand(mesh, strand, resolved));
+}
