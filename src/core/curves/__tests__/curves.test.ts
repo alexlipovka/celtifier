@@ -92,7 +92,7 @@ describe("buildStrandCurves — empty & validation", () => {
 });
 
 describe("buildStrandCurves — wall reflections and closed loops", () => {
-  test("1x1 square produces 1 closed G1-continuous loop tangent to edge midpoints", () => {
+  test("1x1 square produces 1 closed G1-continuous loop shifted inward from boundary walls", () => {
     const mesh = generateMatrixMesh({ rows: 1, cols: 1, width: 100, height: 100 });
     const topology = solveKnot(mesh);
 
@@ -104,14 +104,24 @@ describe("buildStrandCurves — wall reflections and closed loops", () => {
     expect(curve.strandId).toBe(strand.id);
     expect(curve.segments).toHaveLength(4);
 
+    const expectedOffset =
+      (DEFAULT_RIBBON_PARAMS.ribbonWidth + DEFAULT_RIBBON_PARAMS.crossingGap) / 2;
+    const inwardAnchor = (halfEdgeId: string, edgeId: string): Vec2 => {
+      const he = mesh.requireHalfEdge(halfEdgeId);
+      const origin = mesh.requireVertex(he.origin);
+      const dest = mesh.getHalfEdgeDest(he.id);
+      const inNormal = perp(normalize(sub(dest, origin)));
+      return add(mesh.getEdgeMidpoint(edgeId), scale(inNormal, expectedOffset));
+    };
+
     for (let i = 0; i < curve.segments.length; i++) {
       const seg = curve.segments[i]!;
       const next = curve.segments[(i + 1) % curve.segments.length]!;
       const step = strand.steps[i]!;
       assertFiniteBezier(seg);
 
-      const expectedStart = mesh.getEdgeMidpoint(mesh.getHalfEdge(step.halfEdgeId)!.edge);
-      const expectedEnd = mesh.getEdgeMidpoint(step.targetEdgeId);
+      const expectedStart = inwardAnchor(step.halfEdgeId, mesh.getHalfEdge(step.halfEdgeId)!.edge);
+      const expectedEnd = inwardAnchor(step.targetHalfEdgeId, step.targetEdgeId);
       expect(seg.p0.x).toBeCloseTo(expectedStart.x, 10);
       expect(seg.p0.y).toBeCloseTo(expectedStart.y, 10);
       expect(seg.p3.x).toBeCloseTo(expectedEnd.x, 10);
@@ -327,7 +337,11 @@ describe("buildStrandCurves — scale invariance and irregular meshes", () => {
           height: 100 * factor,
         });
         const scaledTopo = solveKnot(scaledMesh);
-        const scaledCurves = buildStrandCurves(scaledMesh, scaledTopo, { cornerStyle });
+        const scaledCurves = buildStrandCurves(scaledMesh, scaledTopo, {
+          cornerStyle,
+          ribbonWidth: DEFAULT_RIBBON_PARAMS.ribbonWidth * factor,
+          crossingGap: DEFAULT_RIBBON_PARAMS.crossingGap * factor,
+        });
 
         expect(scaledCurves).toHaveLength(baseCurves.length);
         for (let s = 0; s < baseCurves.length; s++) {
@@ -393,8 +407,8 @@ describe("buildStrandCurves — scale invariance and irregular meshes", () => {
   });
 });
 
-describe("buildStrandCurves — interior wall and straight separation", () => {
-  test("interior wall shifts strands into each face by (ribbonWidth + crossingGap) / 2 while boundary edges stay on midpoints", () => {
+describe("buildStrandCurves — wall and straight separation", () => {
+  test("wall edges (interior and outer boundary) shift strands into each face by (ribbonWidth + crossingGap) / 2", () => {
     const { mesh, interiorEdge, topology } = create1x2Grid("wall");
     expect(topology.strands).toHaveLength(2);
 
@@ -405,6 +419,7 @@ describe("buildStrandCurves — interior wall and straight separation", () => {
       const expectedOffset = (ribbonWidth + crossingGap) / 2;
       const curves = buildStrandCurves(mesh, topology, { ribbonWidth, crossingGap });
       const interiorAnchors: Vec2[] = [];
+      let boundaryHits = 0;
 
       for (let s = 0; s < topology.strands.length; s++) {
         const strand = topology.strands[s]!;
@@ -415,32 +430,32 @@ describe("buildStrandCurves — interior wall and straight separation", () => {
           const seg = curve.segments[i]!;
           const next = curve.segments[(i + 1) % curve.segments.length]!;
           const midpoint = mesh.getEdgeMidpoint(step.targetEdgeId);
+          const he = mesh.requireHalfEdge(step.targetHalfEdgeId);
+          const origin = mesh.requireVertex(he.origin);
+          const dest = mesh.getHalfEdgeDest(he.id);
+          const inNormal = perp(normalize(sub(dest, origin)));
+          const expectedAnchor = add(midpoint, scale(inNormal, expectedOffset));
+
+          expect(seg.p3.x).toBeCloseTo(expectedAnchor.x, 10);
+          expect(seg.p3.y).toBeCloseTo(expectedAnchor.y, 10);
+          expect(next.p0).toEqual(seg.p3);
 
           if (mesh.isBoundaryEdge(step.targetEdgeId)) {
-            expect(seg.p3.x).toBeCloseTo(midpoint.x, 10);
-            expect(seg.p3.y).toBeCloseTo(midpoint.y, 10);
+            boundaryHits++;
           } else {
             expect(step.targetEdgeId).toBe(interiorEdge.id);
-            const he = mesh.requireHalfEdge(step.targetHalfEdgeId);
-            const origin = mesh.requireVertex(he.origin);
-            const dest = mesh.getHalfEdgeDest(he.id);
-            const inNormal = perp(normalize(sub(dest, origin)));
-            const expectedAnchor = add(midpoint, scale(inNormal, expectedOffset));
-
-            expect(seg.p3.x).toBeCloseTo(expectedAnchor.x, 10);
-            expect(seg.p3.y).toBeCloseTo(expectedAnchor.y, 10);
-            expect(next.p0).toEqual(seg.p3);
             interiorAnchors.push(seg.p3);
           }
         }
       }
 
+      expect(boundaryHits).toBe(6);
       expect(interiorAnchors).toHaveLength(2);
       expect(dist(interiorAnchors[0]!, interiorAnchors[1]!)).toBeCloseTo(ribbonWidth + crossingGap, 10);
     }
   });
 
-  test("interior wall offset is uniform across round, sharp, pike, and pinched corner styles", () => {
+  test("wall offset is uniform across round, sharp, pike, and pinched corner styles", () => {
     const { mesh, topology } = create1x2Grid("wall");
     const roundCurves = buildStrandCurves(mesh, topology, { cornerStyle: "round" });
 
@@ -508,6 +523,22 @@ describe("buildStrandCurves — interior wall and straight separation", () => {
     expect(wideLarge.y).toBeCloseTo(50, 10);
     expect(tightLarge.x).toBeCloseTo(102, 10);
     expect(tightLarge.y).toBeCloseTo(50, 10);
+
+    // Outer boundary edges on tightFace also clamp to 0.4 * centroidInwardDist
+    const outerBoundaryEdge = mesh.findEdgeBetween(v1, v4)!;
+    const outerStepIdx = topology.strands
+      .flatMap((strand, s) =>
+        strand.steps.map((step, i) => ({ s, i, step })),
+      )
+      .find((e) => e.step.targetEdgeId === outerBoundaryEdge.id)!;
+    const outerAnchor = curvesLarge[outerStepIdx.s]!.segments[outerStepIdx.i]!.p3;
+    const outerHe = mesh.requireHalfEdge(outerStepIdx.step.targetHalfEdgeId);
+    const outerInNormal = perp(
+      normalize(sub(mesh.getHalfEdgeDest(outerHe.id), mesh.requireVertex(outerHe.origin))),
+    );
+    const outerMid = mesh.getEdgeMidpoint(outerBoundaryEdge.id);
+    const outerDepth = dot(sub(mesh.getFaceCentroid(tightFace.id), outerMid), outerInNormal);
+    expect(dist(outerAnchor, outerMid)).toBeCloseTo(0.4 * outerDepth, 10);
   });
 
   test("straight edges shift strands toward the vertex they curve around with G1 chord-bisector tangents", () => {

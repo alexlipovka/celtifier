@@ -154,7 +154,7 @@ function computeStepAnchor(
   const startHe = mesh.requireHalfEdge(step.halfEdgeId);
   const midpoint = mesh.getEdgeMidpoint(startHe.edge);
 
-  if (prevStep.transition === "wall" && !mesh.isBoundaryEdge(startHe.edge)) {
+  if (prevStep.transition === "wall") {
     const { inNormal } = getEdgeFrame(mesh, startHe.id);
     const faceCentroid = mesh.getFaceCentroid(step.faceId);
     const centroidInwardDist = dot(sub(faceCentroid, midpoint), inNormal);
