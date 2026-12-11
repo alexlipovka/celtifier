@@ -1,4 +1,5 @@
 import { HalfEdgeMesh } from "../index.ts";
+import type { StrandStep } from "../knot/index.ts";
 
 /** Plus pentomino of 100-unit squares: the Shield Knot base mesh. */
 export function shieldMesh(): HalfEdgeMesh {
@@ -23,4 +24,11 @@ export function armMiddleEdges(mesh: HalfEdgeMesh): string[] {
     .getEdges()
     .filter((e) => mesh.getEdgeEndpoints(e.id).every((v) => mesh.getVertexEdges(v.id).length === 2))
     .map((e) => e.id);
+}
+
+/** Step indices of wall hits whose neighbouring steps are not walls. */
+export function singleWallBounces(steps: readonly StrandStep[]): number[] {
+  const n = steps.length;
+  const isWall = (i: number): boolean => steps[(i + n) % n]!.transition === "wall";
+  return steps.flatMap((_, i) => (isWall(i) && !isWall(i - 1) && !isWall(i + 1) ? [i] : []));
 }

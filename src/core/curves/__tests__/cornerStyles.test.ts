@@ -9,11 +9,12 @@ import {
   normalize,
   perp,
   pointInPolygon,
+  pointToSegmentDistance,
   sub,
 } from "../../math/index.ts";
 import type { CubicBezier, Vec2 } from "../../math/index.ts";
-import type { StrandStep } from "../../knot/index.ts";
 import { HalfEdgeMesh } from "../../mesh/index.ts";
+import { armMiddleEdges, shieldMesh, singleWallBounces } from "../../__tests__/referenceKnots.ts";
 import { ARC_SAGITTA_RATIO, buildStrandCurves } from "../index.ts";
 import type { StrandCurve } from "../index.ts";
 
@@ -28,13 +29,6 @@ function expectFinite(seg: CubicBezier): void {
   for (const p of [seg.p0, seg.p1, seg.p2, seg.p3]) {
     expect(Number.isFinite(p.x) && Number.isFinite(p.y)).toBe(true);
   }
-}
-
-/** Step indices of wall hits whose neighbouring steps are not walls. */
-function singleWallBounces(steps: readonly StrandStep[]): number[] {
-  const n = steps.length;
-  const isWall = (i: number): boolean => steps[(i + n) % n]!.transition === "wall";
-  return steps.flatMap((_, i) => (isWall(i) && !isWall(i - 1) && !isWall(i + 1) ? [i] : []));
 }
 
 function segmentsAroundStepEnd(curve: StrandCurve, stepIndex: number): [CubicBezier, CubicBezier] {
@@ -188,23 +182,6 @@ describe("buildStrandCurves — vertex corners", () => {
 
 const HALF_SEP = 7; // (ribbonWidth 10 + crossingGap 4) / 2
 
-/** Plus pentomino of 100-unit squares: the Shield Knot base mesh. */
-function shieldMesh(): HalfEdgeMesh {
-  const mesh = new HalfEdgeMesh();
-  const ids = new Map<string, string>();
-  const at = (x: number, y: number): string => {
-    const key = `${x},${y}`;
-    if (!ids.has(key)) {
-      ids.set(key, mesh.addVertex({ x, y }).id);
-    }
-    return ids.get(key)!;
-  };
-  for (const [x, y] of [[100, 0], [0, 100], [100, 100], [200, 100], [100, 200]] as const) {
-    mesh.addFace([at(x, y), at(x + 100, y), at(x + 100, y + 100), at(x, y + 100)]);
-  }
-  return mesh;
-}
-
 function cornerPoint(curve: StrandCurve, stepIndex: number): Vec2 {
   return curve.segments[curve.stepEndSegmentIndices![stepIndex]! - 1]!.p3;
 }
@@ -311,6 +288,44 @@ describe("buildStrandCurves — vertex corner styles on reference knots", () => 
     expect(arcs).toBe(4);
   });
 
+  test("every vertex corner style leaves an arc-bowed anchor G1 along the wall, on the exact arc when it has a corner point", () => {
+    const mesh = shieldMesh();
+    const middleEdges = armMiddleEdges(mesh);
+    for (const id of middleEdges) {
+      mesh.setEdgeCornerStyle(id, "arc");
+    }
+    const topo = solveKnot(mesh);
+    const steps = topo.strands[0]!.steps;
+    for (const vertexCornerStyle of ["round", "sharp", "pike", "pinched", "bevel"] as const) {
+      const curve = buildStrandCurves(mesh, topo, { vertexCornerStyle })[0]!;
+      let arcs = 0;
+      steps.forEach((step, i) => {
+        if (!middleEdges.includes(step.targetEdgeId)) {
+          return;
+        }
+        arcs++;
+        const end = curve.stepEndSegmentIndices![i]!;
+        const into = curve.segments[end]!;
+        const outOf = curve.segments[(end + 1) % curve.segments.length]!;
+        const [a, b] = mesh.getEdgeEndpoints(step.targetEdgeId);
+        const edgeDir = normalize(sub(b, a));
+        expect(Math.abs(dot(cubicBezierTangent(into, 1), edgeDir))).toBeCloseTo(1, 9);
+        expect(dot(cubicBezierTangent(into, 1), cubicBezierTangent(outOf, 0))).toBeCloseTo(1, 9);
+        if (vertexCornerStyle === "round" || vertexCornerStyle === "bevel") {
+          return;
+        }
+        const center = circumcenter(into.p0, into.p3, outOf.p3);
+        const r = dist(center, into.p3);
+        for (const seg of [into, outOf]) {
+          for (const t of [0.25, 0.5, 0.75]) {
+            expect(Math.abs(dist(evalCubicBezier(seg, t), center) - r) / r).toBeLessThan(2e-3);
+          }
+        }
+      });
+      expect(arcs).toBe(4);
+    }
+  });
+
   test("global arc on an interior wall falls back to round without bowing", () => {
     const mesh = generateMatrixMesh({ rows: 3, cols: 3, width: 300, height: 300 });
     const wall = mesh.findEdgeBetween(
@@ -370,6 +385,23 @@ describe("buildStrandCurves — vertex corner robustness", () => {
     }
   });
 
+  test("pike and pinched tips reach further toward the vertex than the sharp corner point, inside the face", () => {
+    const mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 200, height: 200 });
+    const topo = solveKnot(mesh);
+    const corners = findWallCorners(mesh, topo);
+    const sharp = buildStrandCurves(mesh, topo, { vertexCornerStyle: "sharp" });
+    for (const vertexCornerStyle of ["pike", "pinched"] as const) {
+      const tipped = buildStrandCurves(mesh, topo, { vertexCornerStyle });
+      for (const corner of corners) {
+        const step = topo.strands[corner.strandIndex]!.steps[corner.stepIndex]!;
+        const tip = cornerPoint(tipped[corner.strandIndex]!, corner.stepIndex);
+        const sharpPoint = cornerPoint(sharp[corner.strandIndex]!, corner.stepIndex);
+        expect(dist(tip, corner.vertex)).toBeLessThan(dist(sharpPoint, corner.vertex) - 1);
+        expect(pointInPolygon(tip, mesh.getFaceVertices(step.faceId))).toBe(true);
+      }
+    }
+  });
+
   test("acute triangles clamp the corner point inside the face within the miter reach", () => {
     const mesh = new HalfEdgeMesh();
     const a = mesh.addVertex({ x: 0, y: 0 }).id;
@@ -398,6 +430,27 @@ describe("buildStrandCurves — vertex corner robustness", () => {
             expect(chordLength(seg)).toBeGreaterThan(0);
           }
         }
+      }
+    }
+  });
+
+  test("a sliver triangle whose anchor midpoint leaves the face still keeps corner points strictly inside", () => {
+    const mesh = new HalfEdgeMesh();
+    const ids = [
+      { x: 0, y: 0 },
+      { x: 200, y: 0 },
+      { x: 30, y: 10 },
+    ].map((p) => mesh.addVertex(p).id);
+    mesh.addFace(ids);
+    const topo = solveKnot(mesh);
+    const polygon = mesh.getFaceVertices(mesh.getFaces()[0]!.id);
+    for (const vertexCornerStyle of ["sharp", "pike", "pinched"] as const) {
+      const curves = buildStrandCurves(mesh, topo, { vertexCornerStyle });
+      for (const corner of findWallCorners(mesh, topo)) {
+        const p = cornerPoint(curves[corner.strandIndex]!, corner.stepIndex);
+        expect(pointInPolygon(p, polygon)).toBe(true);
+        const edgeDistances = polygon.map((a, k) => pointToSegmentDistance(p, a, polygon[(k + 1) % polygon.length]!));
+        expect(Math.min(...edgeDistances)).toBeGreaterThan(0);
       }
     }
   });

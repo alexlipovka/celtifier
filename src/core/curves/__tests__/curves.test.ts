@@ -22,6 +22,7 @@ import {
   VERTEX_CORNER_STYLES,
 } from "../index.ts";
 import type { StrandCurve } from "../index.ts";
+import { singleWallBounces } from "../../__tests__/referenceKnots.ts";
 
 function assertFiniteVec2(v: Vec2): void {
   expect(Number.isFinite(v.x)).toBe(true);
@@ -125,13 +126,6 @@ describe("buildStrandCurves — empty & validation", () => {
     ).toThrow();
   });
 });
-
-/** Step indices of wall hits whose neighbouring steps are not walls. */
-function collectSingleWallBounces(strand: Strand): number[] {
-  const n = strand.steps.length;
-  const isWall = (i: number): boolean => strand.steps[(i + n) % n]!.transition === "wall";
-  return strand.steps.flatMap((_, i) => (isWall(i) && !isWall(i - 1) && !isWall(i + 1) ? [i] : []));
-}
 
 describe("buildStrandCurves — wall reflections and closed loops", () => {
   test("1x1 square produces 1 closed G1-continuous loop shifted inward from boundary walls", () => {
@@ -317,7 +311,7 @@ describe("buildStrandCurves — corner styles", () => {
     expect(sharpCurves[0]!.segments).not.toEqual(pikeCurves[0]!.segments);
     expect(roundCurves[0]!.segments).not.toEqual(pikeCurves[0]!.segments);
 
-    const bounces = collectSingleWallBounces(loveTopo.strands[0]!);
+    const bounces = singleWallBounces(loveTopo.strands[0]!.steps);
     expect(bounces).toHaveLength(2);
 
     // Sharp bounce tangents follow the chords on both sides

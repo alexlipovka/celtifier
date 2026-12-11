@@ -26,6 +26,8 @@ const SHARP_HANDLE_SCALE = 0.2;
 const PIKE_HANDLE_SCALE = 0.6;
 const PIKE_FORWARD_WEIGHT = 0.25;
 const PINCHED_HANDLE_SCALE = 0.9;
+/** Pike/pinched cusp reach from the vertex, relative to the inset corner point's. */
+const CUSP_REACH_RATIO = 0.5;
 const WALL_CLAMP_FACTOR = 0.4;
 const STRAIGHT_CLAMP_FACTOR = 0.35;
 /** Sagitta of a quarter circle relative to its chord. */
@@ -213,22 +215,15 @@ function makeCubic(
   return { p0, p1: add(p0, scale(t0, baseHandle * s0)), p2: sub(p3, scale(t3, baseHandle * s3)), p3 };
 }
 
-function makeLine(p0: Vec2, p3: Vec2): CubicBezier {
-  return { p0, p1: lerp(p0, p3, 1 / 3), p2: lerp(p0, p3, 2 / 3), p3 };
-}
-
-/** Line-like cubic that leaves (or reaches) the wall anchor along `wallTangent` and aims straight at the other end. */
-function makeWallLeg(anchor: Vec2, wallTangent: Vec2, other: Vec2, anchorIsStart: boolean): CubicBezier {
-  const chordLen = dist(anchor, other);
+/** Line-like cubic from `p0` to `p3`; an end given a tangent leaves (or arrives) along it instead of the chord. */
+function makeBevel(p0: Vec2, t0: Vec2 | null, p3: Vec2, t3: Vec2 | null): CubicBezier {
+  const chordLen = dist(p0, p3);
   if (chordLen <= 1e-12) {
-    return { p0: anchor, p1: anchor, p2: other, p3: other };
+    return { p0, p1: p0, p2: p3, p3 };
   }
+  const chordDir = scale(sub(p3, p0), 1 / chordLen);
   const h = chordLen / 3;
-  const chordDir = normalize(sub(other, anchor));
-  if (anchorIsStart) {
-    return { p0: anchor, p1: add(anchor, scale(wallTangent, h)), p2: sub(other, scale(chordDir, h)), p3: other };
-  }
-  return { p0: other, p1: sub(other, scale(chordDir, h)), p2: sub(anchor, scale(wallTangent, h)), p3: anchor };
+  return { p0, p1: add(p0, scale(t0 ?? chordDir, h)), p2: sub(p3, scale(t3 ?? chordDir, h)), p3 };
 }
 
 /**
@@ -269,6 +264,7 @@ interface CornerFrame {
   readonly wallForward1: Vec2;
   readonly wallForward2: Vec2;
   readonly face: readonly Vec2[];
+  readonly faceCentroid: Vec2;
   readonly halfSep: number;
 }
 
@@ -284,41 +280,45 @@ function insetCornerPoint(frame: CornerFrame): Vec2 {
   return lerp(u1, u2, 0.5);
 }
 
+/** The point on `from -> to` nearest `to` that satisfies `accept`, given that `from` does. */
+function bisectToward(from: Vec2, to: Vec2, accept: (p: Vec2) => boolean): Vec2 {
+  let lo = 0;
+  let hi = 1;
+  for (let k = 0; k < CLAMP_BISECTION_STEPS; k++) {
+    const t = (lo + hi) / 2;
+    if (accept(lerp(from, to, t))) {
+      lo = t;
+    } else {
+      hi = t;
+    }
+  }
+  return lerp(from, to, lo);
+}
+
 /**
- * Pull `candidate` back so its reach from the vertex stays within the miter limit and it lies
- * strictly inside the face, strictly past `u1` and strictly before `u2` along the walls.
+ * Pull `candidate` back within the miter reach, strictly inside the face and strictly between `u1`
+ * and `u2` along the walls; when no point fits that wall ordering, only the face bound is kept.
  */
 function clampCornerPoint(frame: CornerFrame, candidate: Vec2): Vec2 {
-  const { vertex, u1, u2, wallForward1, wallForward2, face, halfSep } = frame;
+  const { vertex, u1, u2, wallForward1, wallForward2, face, faceCentroid, halfSep } = frame;
   const maxReach = DEFAULT_MITER_LIMIT * halfSep;
   const reach = dist(candidate, vertex);
   const target = reach > maxReach ? add(vertex, scale(sub(candidate, vertex), maxReach / reach)) : candidate;
 
   const span = dist(u1, u2);
   const margin = span * CORNER_MARGIN_RATIO;
+  const isInsideFace = (p: Vec2): boolean => isStrictlyInsidePolygon(p, face, margin);
   const isValid = (p: Vec2): boolean =>
-    dot(sub(p, u1), wallForward1) > margin &&
-    dot(sub(u2, p), wallForward2) > margin &&
-    isStrictlyInsidePolygon(p, face, margin);
+    dot(sub(p, u1), wallForward1) > margin && dot(sub(u2, p), wallForward2) > margin && isInsideFace(p);
 
   if (isValid(target)) {
     return target;
   }
-  const mid = lerp(u1, u2, 0.5);
-  if (!isValid(mid)) {
-    return mid;
+  const validStart = [lerp(u1, u2, 0.5), faceCentroid].find(isValid);
+  if (validStart) {
+    return bisectToward(validStart, target, isValid);
   }
-  let lo = 0;
-  let hi = 1;
-  for (let k = 0; k < CLAMP_BISECTION_STEPS; k++) {
-    const t = (lo + hi) / 2;
-    if (isValid(lerp(mid, target, t))) {
-      lo = t;
-    } else {
-      hi = t;
-    }
-  }
-  return lerp(mid, target, lo);
+  return bisectToward(faceCentroid, target, isInsideFace);
 }
 
 function buildVertexCorner(
@@ -335,22 +335,22 @@ function buildVertexCorner(
     return [makeCubic(a1, wallForward1, 1, a2, wallForward2, 1, tension)];
   }
   if (style === "bevel") {
-    return [makeLine(a1, a2)];
+    return [makeBevel(a1, a1Bowed ? wallForward1 : null, a2, a2Bowed ? wallForward2 : null)];
   }
 
   const inset = insetCornerPoint(frame);
   if (style === "sharp") {
     const corner = clampCornerPoint(frame, inset);
     return [
-      a1Bowed ? makeCircularArc(a1, corner, wallForward1, true) : makeWallLeg(a1, wallForward1, corner, true),
-      a2Bowed ? makeCircularArc(corner, a2, wallForward2, false) : makeWallLeg(a2, wallForward2, corner, false),
+      a1Bowed ? makeCircularArc(a1, corner, wallForward1, true) : makeBevel(a1, wallForward1, corner, null),
+      a2Bowed ? makeCircularArc(corner, a2, wallForward2, false) : makeBevel(corner, null, a2, wallForward2),
     ];
   }
 
   const inwardBisector = sub(wallForward2, wallForward1);
   const bisectorIn =
     len(inwardBisector) > PARALLEL_EPS ? normalize(inwardBisector) : perp(wallForward1);
-  const cusp = clampCornerPoint(frame, add(vertex, scale(bisectorIn, dist(inset, vertex))));
+  const cusp = clampCornerPoint(frame, add(vertex, scale(bisectorIn, CUSP_REACH_RATIO * dist(inset, vertex))));
   const tipOut = neg(bisectorIn);
   let tIn = tipOut;
   let tOut = bisectorIn;
@@ -362,8 +362,8 @@ function buildVertexCorner(
     tipScale = PIKE_HANDLE_SCALE;
   }
   return [
-    makeCubic(a1, wallForward1, 1, cusp, tIn, tipScale, tension),
-    makeCubic(cusp, tOut, tipScale, a2, wallForward2, 1, tension),
+    a1Bowed ? makeCircularArc(a1, cusp, wallForward1, true) : makeCubic(a1, wallForward1, 1, cusp, tIn, tipScale, tension),
+    a2Bowed ? makeCircularArc(cusp, a2, wallForward2, false) : makeCubic(cusp, tOut, tipScale, a2, wallForward2, 1, tension),
   ];
 }
 
@@ -446,6 +446,7 @@ function buildCurveForStrand(
         wallForward1: startTangents[i]!,
         wallForward2: endTangents[i]!,
         face: mesh.getFaceVertices(step.faceId),
+        faceCentroid: mesh.getFaceCentroid(step.faceId),
         halfSep,
       };
       segments.push(
