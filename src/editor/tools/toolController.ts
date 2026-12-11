@@ -435,7 +435,13 @@ export class EditorToolController {
     this.dragMesh = null;
     this.dragStartMesh = null;
     this.pendingStrandClick = null;
-    this.ctx.transient.getState().resetTransientInteractions();
+    const transient = this.ctx.transient.getState();
+    const coonsDraft = transient.coonsDraft;
+    transient.resetTransientInteractions();
+    if (coonsDraft !== null) {
+      // Only Escape, Cancel or Apply end Coons staging.
+      transient.setCoonsDraft({ ...coonsDraft, activeHandle: null });
+    }
     this.ctx.ui.getState().clearWarning();
   }
 
