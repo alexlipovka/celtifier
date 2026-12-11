@@ -1017,6 +1017,33 @@ describe("ViewportController", () => {
       controller.dispose();
     });
 
+    test("tells the tool which pointer type pressed, moved and released", () => {
+      const ctx = createEditorContext(createInitialProject());
+      const seen: string[] = [];
+      const record = (kind: string) => (_pt: unknown, mods: { pointerType?: string } = {}) =>
+        seen.push(`${kind}:${mods.pointerType}`);
+      const stubTools = {
+        onPointerDown: record("down"),
+        onPointerMove: record("move"),
+        onPointerUp: record("up"),
+        cancelActiveTool: () => {},
+      } as unknown as EditorToolController;
+      const { canvas } = createMockCanvasWithRect(0, 0, 800, 600);
+      const controller = new ViewportController(canvas, ctx, stubTools);
+      const send = (type: string, pointerId: number, pointerType?: string) =>
+        canvas.dispatchEvent({ type, pointerId, pointerType, button: 0, clientX: 100, clientY: 100 });
+
+      send("pointerdown", 1, "touch");
+      jest.advanceTimersByTime(110);
+      send("pointermove", 1, "touch");
+      send("pointerup", 1, "touch");
+      send("pointerdown", 2, "pen");
+      send("pointerup", 2, "pen");
+      send("pointermove", 3);
+      expect(seen).toEqual(["down:touch", "move:touch", "up:touch", "down:pen", "up:pen", "move:mouse"]);
+      controller.dispose();
+    });
+
     test("publishes the tool drag pointer type and whether a modifier finger is down", () => {
       const { ctx, controller, send } = setup();
       const toolDrag = () => ctx.transient.getState().toolDrag;
