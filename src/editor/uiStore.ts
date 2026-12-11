@@ -1,11 +1,15 @@
 import { create } from "zustand";
+import type { CornerStyle } from "../core/index.ts";
 import type { ThemePreference } from "./theme.ts";
 import { DEFAULT_SYMMETRY_CONFIG, resolveSymmetryConfig } from "./tools/symmetry.ts";
 import type { SymmetryConfig } from "./tools/symmetry.ts";
 
-export type EditorTool = "select" | "draw" | "breakline" | "deleteFace" | "pan";
+export type EditorTool = "select" | "draw" | "breakline" | "deleteFace" | "extrude" | "pan";
 export type DrawMode = "quad" | "polygon";
-export type BreaklineMode = "toggle" | "wall" | "cross" | "straight";
+/** Edge-state modes, plus `"corner"`, which paints per-edge corner overrides onto wall edges. */
+export type BreaklineMode = "toggle" | "wall" | "cross" | "straight" | "corner";
+/** Corner brush style; `"default"` clears the override so the edge follows the global corner style. */
+export type CornerBrushStyle = "default" | CornerStyle;
 
 export const MIN_VERTEX_SNAP_RADIUS_PX = 4;
 export const MAX_VERTEX_SNAP_RADIUS_PX = 40;
@@ -26,12 +30,14 @@ export interface UiStoreState extends UiPreferences {
   readonly activeTool: EditorTool;
   readonly drawMode: DrawMode;
   readonly breaklineMode: BreaklineMode;
+  readonly cornerBrushStyle: CornerBrushStyle;
   readonly pinnedStrandId: string | null;
   readonly systemDark: boolean;
   readonly warningMessage: string | null;
   setActiveTool: (tool: EditorTool) => void;
   setDrawMode: (mode: DrawMode) => void;
   setBreaklineMode: (mode: BreaklineMode) => void;
+  setCornerBrushStyle: (style: CornerBrushStyle) => void;
   setPinnedStrandId: (strandId: string | null) => void;
   togglePinnedStrandId: (strandId: string) => void;
   setThemePreference: (pref: ThemePreference) => void;
@@ -97,6 +103,7 @@ export function createUiStore() {
     activeTool: "select",
     drawMode: "quad",
     breaklineMode: "toggle",
+    cornerBrushStyle: "default",
     pinnedStrandId: null,
     themePreference: "system",
     systemDark: false,
@@ -113,6 +120,7 @@ export function createUiStore() {
     setActiveTool: (activeTool) => set({ activeTool }),
     setDrawMode: (drawMode) => set({ drawMode }),
     setBreaklineMode: (breaklineMode) => set({ breaklineMode }),
+    setCornerBrushStyle: (cornerBrushStyle) => set({ cornerBrushStyle }),
     setPinnedStrandId: (pinnedStrandId) => set({ pinnedStrandId }),
     togglePinnedStrandId: (strandId) =>
       set((state) => ({

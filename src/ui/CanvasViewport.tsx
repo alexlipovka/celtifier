@@ -17,7 +17,7 @@ function resolveCanvasCursor(activeTool: EditorTool, spacePanning: boolean): str
   if (spacePanning || activeTool === "pan") {
     return "grab";
   }
-  if (activeTool === "draw" || activeTool === "breakline" || activeTool === "deleteFace") {
+  if (activeTool === "draw" || activeTool === "breakline" || activeTool === "deleteFace" || activeTool === "extrude") {
     return "crosshair";
   }
   return "default";
