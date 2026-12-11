@@ -1,9 +1,22 @@
 import { create } from "zustand";
-import type { CornerStyle } from "../core/index.ts";
+import {
+  DEFAULT_EXTRUSION_3D_OPTIONS,
+  isBaseplateMode,
+  isExtrusionProfile,
+  isMeshQuality,
+  resolveExtrusion3dOptions,
+} from "../core/index.ts";
+import type {
+  BaseplateMode,
+  CornerStyle,
+  ExtrusionProfile,
+  MeshQuality,
+} from "../core/index.ts";
 import type { ThemePreference } from "./theme.ts";
 import { DEFAULT_SYMMETRY_CONFIG, resolveSymmetryConfig } from "./tools/symmetry.ts";
 import type { SymmetryConfig } from "./tools/symmetry.ts";
 
+export type ViewMode = "2d" | "3d";
 export type EditorTool = "select" | "draw" | "breakline" | "deleteFace" | "extrude" | "pan";
 export type DrawMode = "quad" | "polygon";
 /** Edge-state modes, plus `"corner"`, which paints per-edge corner overrides onto wall edges. */
@@ -13,6 +26,28 @@ export type CornerBrushStyle = "default" | CornerStyle;
 
 export const MIN_VERTEX_SNAP_RADIUS_PX = 4;
 export const MAX_VERTEX_SNAP_RADIUS_PX = 40;
+
+export interface Extrusion3dPreferences {
+  readonly profile: ExtrusionProfile;
+  readonly thickness: number;
+  readonly weaveHeight: number;
+  readonly baseplate: BaseplateMode;
+  readonly baseplateThickness: number;
+  readonly baseplateMargin: number;
+  readonly quality: MeshQuality;
+  readonly wireframe: boolean;
+}
+
+export const DEFAULT_EXTRUSION_3D_PREFERENCES: Extrusion3dPreferences = {
+  profile: DEFAULT_EXTRUSION_3D_OPTIONS.profile,
+  thickness: DEFAULT_EXTRUSION_3D_OPTIONS.thickness,
+  weaveHeight: DEFAULT_EXTRUSION_3D_OPTIONS.weaveHeight,
+  baseplate: DEFAULT_EXTRUSION_3D_OPTIONS.baseplate,
+  baseplateThickness: DEFAULT_EXTRUSION_3D_OPTIONS.baseplateThickness,
+  baseplateMargin: DEFAULT_EXTRUSION_3D_OPTIONS.baseplateMargin,
+  quality: DEFAULT_EXTRUSION_3D_OPTIONS.quality,
+  wireframe: false,
+};
 
 export interface UiPreferences {
   readonly themePreference: ThemePreference;
@@ -25,9 +60,11 @@ export interface UiPreferences {
   readonly showFabricationOutlines: boolean;
   readonly inspectorOpen: boolean;
   readonly symmetry: SymmetryConfig;
+  readonly extrusion3d: Extrusion3dPreferences;
 }
 
 export interface UiStoreState extends UiPreferences {
+  readonly viewMode: ViewMode;
   readonly activeTool: EditorTool;
   readonly drawMode: DrawMode;
   readonly breaklineMode: BreaklineMode;
@@ -35,6 +72,7 @@ export interface UiStoreState extends UiPreferences {
   readonly pinnedStrandId: string | null;
   readonly systemDark: boolean;
   readonly warningMessage: string | null;
+  setViewMode: (mode: ViewMode) => void;
   setActiveTool: (tool: EditorTool) => void;
   setDrawMode: (mode: DrawMode) => void;
   setBreaklineMode: (mode: BreaklineMode) => void;
@@ -60,6 +98,8 @@ export interface UiStoreState extends UiPreferences {
   setSymmetry: (patch: Partial<SymmetryConfig>) => void;
   /** Move the symmetry origin back to (0, 0) and the angle to 0, keeping mode and order. */
   resetSymmetry: () => void;
+  setExtrusion3d: (patch: Partial<Extrusion3dPreferences>) => void;
+  resetExtrusion3d: () => void;
   setWarningMessage: (message: string | null) => void;
   clearWarning: () => void;
   extractUiPreferences: () => UiPreferences;
@@ -100,9 +140,78 @@ export function validateGridSpacing(spacing: number): number {
   return sanitized;
 }
 
+/** Merge partial 3D extrusion preferences with defaults and validate all fields. */
+export function resolveExtrusion3dPreferences(
+  prefs?: Partial<Extrusion3dPreferences>,
+): Extrusion3dPreferences {
+  const resolved = resolveExtrusion3dOptions({
+    profile: prefs?.profile ?? DEFAULT_EXTRUSION_3D_PREFERENCES.profile,
+    thickness: prefs?.thickness ?? DEFAULT_EXTRUSION_3D_PREFERENCES.thickness,
+    weaveHeight: prefs?.weaveHeight ?? DEFAULT_EXTRUSION_3D_PREFERENCES.weaveHeight,
+    baseplate: prefs?.baseplate ?? DEFAULT_EXTRUSION_3D_PREFERENCES.baseplate,
+    baseplateThickness:
+      prefs?.baseplateThickness ?? DEFAULT_EXTRUSION_3D_PREFERENCES.baseplateThickness,
+    baseplateMargin: prefs?.baseplateMargin ?? DEFAULT_EXTRUSION_3D_PREFERENCES.baseplateMargin,
+    quality: prefs?.quality ?? DEFAULT_EXTRUSION_3D_PREFERENCES.quality,
+  });
+  const wireframe = prefs?.wireframe ?? DEFAULT_EXTRUSION_3D_PREFERENCES.wireframe;
+  if (typeof wireframe !== "boolean") {
+    throw new Error(`wireframe must be a boolean, received ${String(wireframe)}`);
+  }
+  return {
+    profile: resolved.profile,
+    thickness: resolved.thickness,
+    weaveHeight: resolved.weaveHeight,
+    baseplate: resolved.baseplate,
+    baseplateThickness: resolved.baseplateThickness,
+    baseplateMargin: resolved.baseplateMargin,
+    quality: resolved.quality,
+    wireframe,
+  };
+}
+
+/** Sanitize untrusted persisted `extrusion3d` data field-by-field, falling back to defaults. */
+export function sanitizeExtrusion3dPreferences(value: unknown): Extrusion3dPreferences | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const rec = value as Record<string, unknown>;
+  const isPos = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0;
+  const isNonNeg = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
+
+  return {
+    profile: isExtrusionProfile(rec.profile)
+      ? rec.profile
+      : DEFAULT_EXTRUSION_3D_PREFERENCES.profile,
+    thickness: isPos(rec.thickness)
+      ? rec.thickness
+      : DEFAULT_EXTRUSION_3D_PREFERENCES.thickness,
+    weaveHeight: isNonNeg(rec.weaveHeight)
+      ? rec.weaveHeight
+      : DEFAULT_EXTRUSION_3D_PREFERENCES.weaveHeight,
+    baseplate: isBaseplateMode(rec.baseplate)
+      ? rec.baseplate
+      : DEFAULT_EXTRUSION_3D_PREFERENCES.baseplate,
+    baseplateThickness: isPos(rec.baseplateThickness)
+      ? rec.baseplateThickness
+      : DEFAULT_EXTRUSION_3D_PREFERENCES.baseplateThickness,
+    baseplateMargin: isNonNeg(rec.baseplateMargin)
+      ? rec.baseplateMargin
+      : DEFAULT_EXTRUSION_3D_PREFERENCES.baseplateMargin,
+    quality: isMeshQuality(rec.quality)
+      ? rec.quality
+      : DEFAULT_EXTRUSION_3D_PREFERENCES.quality,
+    wireframe:
+      typeof rec.wireframe === "boolean"
+        ? rec.wireframe
+        : DEFAULT_EXTRUSION_3D_PREFERENCES.wireframe,
+  };
+}
+
 /** Create the low-frequency studio UI store, completely outside undo history. */
 export function createUiStore() {
   return create<UiStoreState>()((set, get) => ({
+    viewMode: "2d",
     activeTool: "select",
     drawMode: "quad",
     breaklineMode: "toggle",
@@ -119,8 +228,10 @@ export function createUiStore() {
     showFabricationOutlines: false,
     inspectorOpen: true,
     symmetry: DEFAULT_SYMMETRY_CONFIG,
+    extrusion3d: DEFAULT_EXTRUSION_3D_PREFERENCES,
     warningMessage: null,
 
+    setViewMode: (viewMode) => set({ viewMode }),
     setActiveTool: (activeTool) => set({ activeTool }),
     setDrawMode: (drawMode) => set({ drawMode }),
     setBreaklineMode: (breaklineMode) => set({ breaklineMode }),
@@ -157,6 +268,9 @@ export function createUiStore() {
           angleDeg: DEFAULT_SYMMETRY_CONFIG.angleDeg,
         },
       }),
+    setExtrusion3d: (patch) =>
+      set({ extrusion3d: resolveExtrusion3dPreferences({ ...get().extrusion3d, ...patch }) }),
+    resetExtrusion3d: () => set({ extrusion3d: DEFAULT_EXTRUSION_3D_PREFERENCES }),
     setWarningMessage: (warningMessage) => set({ warningMessage }),
     clearWarning: () => set({ warningMessage: null }),
 
@@ -173,6 +287,7 @@ export function createUiStore() {
         showFabricationOutlines: s.showFabricationOutlines,
         inspectorOpen: s.inspectorOpen,
         symmetry: s.symmetry,
+        extrusion3d: s.extrusion3d,
       };
     },
     applyUiPreferences: (prefs) => {
@@ -193,6 +308,9 @@ export function createUiStore() {
       }
       if (prefs.inspectorOpen !== undefined) next.inspectorOpen = prefs.inspectorOpen;
       if (prefs.symmetry !== undefined) next.symmetry = resolveSymmetryConfig(prefs.symmetry);
+      if (prefs.extrusion3d !== undefined) {
+        next.extrusion3d = resolveExtrusion3dPreferences(prefs.extrusion3d);
+      }
       set(next);
     },
   }));

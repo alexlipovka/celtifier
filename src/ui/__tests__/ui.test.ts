@@ -254,6 +254,60 @@ describe("keyboard shortcuts", () => {
     expect(handleEditorKeyDown(makeKeyEvent("Escape", { code: "Escape" }), ctx, actions)).toBe(true);
     expect(ctx.ui.getState().pinnedStrandId).toBeNull();
   });
+
+  test("in 3D viewMode, Fit [F] and Undo/Redo stay active while 2D-only shortcuts no-op", () => {
+    const ctx = createEditorContext(createInitialProject());
+    let fitCalls = 0;
+    let toolKeyCalls = 0;
+    const actions = {
+      fitToView: () => {
+        fitCalls += 1;
+      },
+      toolController: {
+        onKeyDown: () => {
+          toolKeyCalls += 1;
+        },
+        cancelActiveTool: () => {},
+      },
+    };
+
+    const originalWidth = ctx.doc.getState().project.ribbon.ribbonWidth;
+    ctx.doc.getState().setRibbonParams({ ribbonWidth: originalWidth + 6 });
+    ctx.ui.getState().setActiveTool("select");
+    ctx.ui.getState().setPinnedStrandId("s0");
+    ctx.ui.getState().setViewMode("3d");
+
+    // Fit [F] works in 3D
+    expect(handleEditorKeyDown(makeKeyEvent("f"), ctx, actions)).toBe(true);
+    expect(fitCalls).toBe(1);
+
+    // Undo / Redo stay active in 3D
+    expect(handleEditorKeyDown(makeKeyEvent("z", { ctrlKey: true }), ctx, actions)).toBe(true);
+    expect(ctx.doc.getState().project.ribbon.ribbonWidth).toBe(originalWidth);
+    expect(handleEditorKeyDown(makeKeyEvent("Z", { metaKey: true, shiftKey: true }), ctx, actions)).toBe(true);
+    expect(ctx.doc.getState().project.ribbon.ribbonWidth).toBe(originalWidth + 6);
+    expect(handleEditorKeyDown(makeKeyEvent("z", { ctrlKey: true }), ctx, actions)).toBe(true);
+    expect(handleEditorKeyDown(makeKeyEvent("y", { ctrlKey: true }), ctx, actions)).toBe(true);
+    expect(ctx.doc.getState().project.ribbon.ribbonWidth).toBe(originalWidth + 6);
+
+    // 2D-only tool & overlay shortcuts no-op cleanly in 3D
+    const prevMesh = ctx.ui.getState().showMeshOverlay;
+    const prevGrid = ctx.ui.getState().showGrid;
+    for (const key of ["v", "d", "b", "x", "e", "h", "m", "g"]) {
+      expect(handleEditorKeyDown(makeKeyEvent(key), ctx, actions)).toBe(false);
+    }
+    expect(handleEditorKeyDown(makeKeyEvent(" ", { code: "Space" }), ctx, actions)).toBe(false);
+    expect(handleEditorKeyDown(makeKeyEvent("Escape", { code: "Escape" }), ctx, actions)).toBe(false);
+    expect(handleEditorKeyDown(makeKeyEvent("Backspace", { code: "Backspace" }), ctx, actions)).toBe(false);
+    expect(handleEditorKeyDown(makeKeyEvent("Enter", { code: "Enter" }), ctx, actions)).toBe(false);
+
+    expect(ctx.ui.getState().activeTool).toBe("select");
+    expect(ctx.ui.getState().showMeshOverlay).toBe(prevMesh);
+    expect(ctx.ui.getState().showGrid).toBe(prevGrid);
+    expect(ctx.transient.getState().spacePanning).toBe(false);
+    expect(ctx.ui.getState().pinnedStrandId).toBe("s0");
+    expect(toolKeyCalls).toBe(0);
+  });
 });
 
 describe("studioHelpers", () => {
@@ -400,11 +454,27 @@ describe("studioHelpers", () => {
     expect(readout.hintText).toBe("Drag handles to shape the patch · Enter applies · Esc cancels");
     expect(readout.isHintError).toBe(false);
   });
+
+  test("resolveStatusReadout returns 3D orbit readout when viewMode is 3d", () => {
+    const ctx = createEditorContext(createInitialProject());
+    ctx.ui.getState().setPinnedStrandId("s0");
+    ctx.ui.getState().setViewMode("3d");
+    const readout = resolveStatusReadout(ctx.ui.getState(), ctx.transient.getState());
+    expect(readout.zoomText).toBe("3D");
+    expect(readout.strandText).toBeNull();
+    expect(readout.isHintError).toBe(false);
+    expect(readout.hintText).toContain("orbit");
+  });
 });
 
 describe("ExportPopover helpers", () => {
-  test("exposes Visual SVG and Fabrication SVG tabs and validates targetWidth + unit transitions", () => {
-    expect(EXPORT_TABS.map((t) => t.id)).toEqual(["visual", "fabrication"]);
+  test("exposes Visual SVG, Fabrication SVG, and 3D Mesh tabs and validates targetWidth + unit transitions", async () => {
+    expect(EXPORT_TABS.map((t) => t.id)).toEqual(["visual", "fabrication", "mesh3d"]);
+    expect(EXPORT_TABS.find((t) => t.id === "mesh3d")?.label).toBe("3D Mesh (STL / GLB)");
+
+    const popoverSource = await Bun.file(new URL("../ExportPopover.tsx", import.meta.url)).text();
+    expect(popoverSource).not.toMatch(/from\s+["']three/);
+    expect(popoverSource).not.toMatch(/from\s+["'].*three3d/);
 
     expect(parseTargetWidthInput("")).toEqual({ valid: true, value: undefined });
     expect(parseTargetWidthInput("  ")).toEqual({ valid: true, value: undefined });

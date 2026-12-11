@@ -6,7 +6,7 @@ import {
   importProjectJson,
   resetWorkspace,
 } from "../editor/index.ts";
-import type { EditorContext } from "../editor/index.ts";
+import type { EditorContext, ViewMode } from "../editor/index.ts";
 import { ExportPopover } from "./ExportPopover.tsx";
 import {
   ExportSvgIcon,
@@ -29,6 +29,7 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
   const canUndo = useStore(ctx.doc.temporal, (s) => s.pastStates.length > 0);
   const canRedo = useStore(ctx.doc.temporal, (s) => s.futureStates.length > 0);
   const themePreference = useStore(ctx.ui, (s) => s.themePreference);
+  const viewMode = useStore(ctx.ui, (s) => s.viewMode);
 
   const [exportPopoverOpen, setExportPopoverOpen] = useState(false);
 
@@ -92,9 +93,36 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
     fitToView();
   };
 
+  const handleSwitchViewMode = (mode: ViewMode): void => {
+    if (mode === viewMode) {
+      return;
+    }
+    ctx.transient.getState().resetTransientInteractions();
+    ctx.ui.getState().setViewMode(mode);
+  };
+
   return (
     <div className="studio-floating-top-right">
       <div className="studio-panel studio-action-bar" role="toolbar" aria-label="Workspace actions">
+        <div className="studio-segmented studio-view-switch" role="group" aria-label="View mode">
+          {(["2d", "3d"] as const).map((mode) => {
+            const active = viewMode === mode;
+            return (
+              <button
+                key={mode}
+                type="button"
+                className={`studio-seg-btn${active ? " is-active" : ""}`}
+                aria-pressed={active}
+                title={`Switch to ${mode.toUpperCase()} view`}
+                onClick={() => handleSwitchViewMode(mode)}
+              >
+                {mode.toUpperCase()}
+              </button>
+            );
+          })}
+        </div>
+
+        <span className="studio-divider" aria-hidden="true" />
         <button
           type="button"
           className="studio-btn studio-icon-btn"

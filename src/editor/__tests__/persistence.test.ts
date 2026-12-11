@@ -603,5 +603,103 @@ describe("exportController - SVG export", () => {
     expect(loaded.project.version).toBe(2);
     expect(loaded.project).not.toHaveProperty("showFabricationOutlines");
   });
+
+  test("loadWorkspace restores and sanitizes extrusion3d in UiPreferences without altering ProjectData schema v2", () => {
+    const storage = createMemoryStorage({
+      [UI_PREFS_STORAGE_KEY]: JSON.stringify({
+        viewMode: "3d",
+        extrusion3d: {
+          profile: "tube",
+          thickness: 10,
+          weaveHeight: 7.5,
+          baseplate: "circle",
+          baseplateThickness: 5,
+          baseplateMargin: 14,
+          quality: "fine",
+          wireframe: true,
+        },
+      }),
+    });
+
+    const loaded = loadWorkspace(storage);
+    expect(loaded.warning).toBeNull();
+    expect(loaded.project.version).toBe(2);
+    expect(loaded.project).not.toHaveProperty("extrusion3d");
+    expect(loaded.project).not.toHaveProperty("viewMode");
+    expect(loaded.uiPrefs).not.toHaveProperty("viewMode");
+    expect(loaded.uiPrefs.extrusion3d).toEqual({
+      profile: "tube",
+      thickness: 10,
+      weaveHeight: 7.5,
+      baseplate: "circle",
+      baseplateThickness: 5,
+      baseplateMargin: 14,
+      quality: "fine",
+      wireframe: true,
+    });
+
+    // Partially corrupt extrusion3d fields fall back to defaults per field
+    const partialCorruptStorage = createMemoryStorage({
+      [UI_PREFS_STORAGE_KEY]: JSON.stringify({
+        extrusion3d: {
+          profile: "flat",
+          thickness: -5,
+          weaveHeight: "bad",
+          baseplate: "unknown",
+          baseplateThickness: 0,
+          baseplateMargin: 10,
+          quality: "draft",
+          wireframe: "nope",
+        },
+      }),
+    });
+
+    const loadedCorrupt = loadWorkspace(partialCorruptStorage);
+    expect(loadedCorrupt.warning).toBeNull();
+    expect(loadedCorrupt.uiPrefs.extrusion3d).toEqual({
+      profile: "flat",
+      thickness: 6,
+      weaveHeight: 5,
+      baseplate: "none",
+      baseplateThickness: 4,
+      baseplateMargin: 10,
+      quality: "draft",
+      wireframe: false,
+    });
+
+    // Non-object extrusion3d is ignored cleanly
+    const badTypeStorage = createMemoryStorage({
+      [UI_PREFS_STORAGE_KEY]: JSON.stringify({ extrusion3d: "invalid" }),
+    });
+    expect(loadWorkspace(badTypeStorage).uiPrefs.extrusion3d).toBeUndefined();
+  });
+
+  test("autosave persists extrusion3d changes to UI_PREFS_STORAGE_KEY without touching PROJECT_STORAGE_KEY or viewMode", () => {
+    const ctx = createEditorContext();
+    const storage = createMemoryStorage();
+    const controller = createAutosaveController(ctx, storage, { debounceMs: 50 });
+
+    ctx.ui.getState().setViewMode("3d");
+    expect(storage.getItem(UI_PREFS_STORAGE_KEY)).toBeNull();
+
+    ctx.ui.getState().setExtrusion3d({ profile: "tube", baseplate: "rectangle", wireframe: true });
+    const rawPrefs = storage.getItem(UI_PREFS_STORAGE_KEY);
+    expect(rawPrefs).not.toBeNull();
+    const parsed = JSON.parse(rawPrefs!) as Record<string, unknown>;
+    expect(parsed.viewMode).toBeUndefined();
+    expect(parsed.extrusion3d).toEqual({
+      profile: "tube",
+      thickness: 6,
+      weaveHeight: 5,
+      baseplate: "rectangle",
+      baseplateThickness: 4,
+      baseplateMargin: 8,
+      quality: "standard",
+      wireframe: true,
+    });
+    expect(storage.getItem(PROJECT_STORAGE_KEY)).toBeNull();
+
+    controller.dispose();
+  });
 });
 

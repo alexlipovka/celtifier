@@ -2,14 +2,18 @@ import { useState } from "react";
 import { useStore } from "zustand";
 import { STRAND_PALETTES, STRAND_PALETTE_IDS } from "../core/index.ts";
 import type {
+  BaseplateMode,
   CoonsPatchPreset,
   CornerStyle,
+  ExtrusionProfile,
+  MeshQuality,
   RibbonParams,
   RibbonStyle,
   StrandPaletteId,
   SubdivisionBoundaryMode,
 } from "../core/index.ts";
 import {
+  DEFAULT_EXTRUSION_3D_PREFERENCES,
   MAX_SYMMETRY_ORDER,
   MIN_SYMMETRY_ORDER,
   applyCoonsStaging,
@@ -445,5 +449,132 @@ export function CoonsStagingControls({ ctx, onApplied }: CoonsStagingControlsPro
         </button>
       </div>
     </>
+  );
+}
+
+const EXTRUSION_PROFILE_OPTIONS: readonly { readonly id: ExtrusionProfile; readonly label: string }[] = [
+  { id: "flat", label: "Flat" },
+  { id: "beveled", label: "Bevel" },
+  { id: "dome", label: "Dome" },
+  { id: "tube", label: "Tube" },
+];
+
+const BASEPLATE_OPTIONS: readonly { readonly id: BaseplateMode; readonly label: string }[] = [
+  { id: "none", label: "None" },
+  { id: "silhouette", label: "Silh." },
+  { id: "rectangle", label: "Rect" },
+  { id: "circle", label: "Circle" },
+];
+
+const QUALITY_OPTIONS: readonly { readonly id: MeshQuality; readonly label: string }[] = [
+  { id: "draft", label: "Draft" },
+  { id: "standard", label: "Standard" },
+  { id: "fine", label: "Fine" },
+];
+
+export function Extrusion3dSection({ ctx }: SectionProps) {
+  const ext = useStore(ctx.ui, (s) => s.extrusion3d);
+  const setExtrusion3d = ctx.ui.getState().setExtrusion3d;
+
+  const isDefault =
+    ext.profile === DEFAULT_EXTRUSION_3D_PREFERENCES.profile &&
+    ext.thickness === DEFAULT_EXTRUSION_3D_PREFERENCES.thickness &&
+    ext.weaveHeight === DEFAULT_EXTRUSION_3D_PREFERENCES.weaveHeight &&
+    ext.baseplate === DEFAULT_EXTRUSION_3D_PREFERENCES.baseplate &&
+    ext.baseplateThickness === DEFAULT_EXTRUSION_3D_PREFERENCES.baseplateThickness &&
+    ext.baseplateMargin === DEFAULT_EXTRUSION_3D_PREFERENCES.baseplateMargin &&
+    ext.quality === DEFAULT_EXTRUSION_3D_PREFERENCES.quality &&
+    ext.wireframe === DEFAULT_EXTRUSION_3D_PREFERENCES.wireframe;
+
+  return (
+    <section className="studio-section" aria-label="3D Extrusion">
+      <div className="studio-section-heading">3D Extrusion</div>
+      <div className="studio-section-content">
+        <Segmented
+          label="Profile"
+          options={EXTRUSION_PROFILE_OPTIONS}
+          columns={4}
+          value={ext.profile}
+          onChange={(profile) => setExtrusion3d({ profile })}
+        />
+
+        <SliderRow
+          label="Thickness"
+          min={1}
+          max={30}
+          step={0.5}
+          decimals={1}
+          value={ext.thickness}
+          onChange={(thickness) => setExtrusion3d({ thickness })}
+        />
+
+        <SliderRow
+          label="Weave Height"
+          min={0}
+          max={25}
+          step={0.5}
+          decimals={1}
+          value={ext.weaveHeight}
+          onChange={(weaveHeight) => setExtrusion3d({ weaveHeight })}
+        />
+
+        <Segmented
+          label="Baseplate"
+          options={BASEPLATE_OPTIONS}
+          columns={4}
+          value={ext.baseplate}
+          onChange={(baseplate) => setExtrusion3d({ baseplate })}
+        />
+
+        {ext.baseplate !== "none" && (
+          <>
+            <SliderRow
+              label="Baseplate Thickness"
+              min={0.5}
+              max={20}
+              step={0.5}
+              decimals={1}
+              value={ext.baseplateThickness}
+              onChange={(baseplateThickness) => setExtrusion3d({ baseplateThickness })}
+            />
+            <SliderRow
+              label="Baseplate Margin"
+              min={0}
+              max={40}
+              step={1}
+              decimals={0}
+              value={ext.baseplateMargin}
+              onChange={(baseplateMargin) => setExtrusion3d({ baseplateMargin })}
+            />
+          </>
+        )}
+
+        <Segmented
+          label="Quality"
+          options={QUALITY_OPTIONS}
+          columns={3}
+          value={ext.quality}
+          onChange={(quality) => setExtrusion3d({ quality })}
+        />
+
+        <label className="studio-switch-row">
+          <span>Wireframe</span>
+          <input
+            type="checkbox"
+            checked={ext.wireframe}
+            onChange={(e) => setExtrusion3d({ wireframe: e.target.checked })}
+          />
+        </label>
+
+        <button
+          type="button"
+          className="studio-btn studio-btn-subtle studio-btn-block"
+          disabled={isDefault}
+          onClick={() => ctx.ui.getState().resetExtrusion3d()}
+        >
+          Reset 3D defaults
+        </button>
+      </div>
+    </section>
   );
 }

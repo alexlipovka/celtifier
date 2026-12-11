@@ -356,6 +356,81 @@ describe("uiStore", () => {
     uiB.getState().applyUiPreferences({ showFabricationOutlines: true });
     expect(uiB.getState().showFabricationOutlines).toBe(true);
   });
+
+  test("viewMode defaults to 2d and switches between 2d and 3d outside UiPreferences", () => {
+    const ui = createUiStore();
+    expect(ui.getState().viewMode).toBe("2d");
+    expect(ui.getState().extractUiPreferences()).not.toHaveProperty("viewMode");
+
+    ui.getState().setViewMode("3d");
+    expect(ui.getState().viewMode).toBe("3d");
+    expect(ui.getState().extractUiPreferences()).not.toHaveProperty("viewMode");
+
+    ui.getState().setViewMode("2d");
+    expect(ui.getState().viewMode).toBe("2d");
+  });
+
+  test("extrusion3d initializes with defaults, validates patches, and round-trips through UiPreferences", () => {
+    const ui = createUiStore();
+    expect(ui.getState().extrusion3d).toEqual({
+      profile: "dome",
+      thickness: 6,
+      weaveHeight: 5,
+      baseplate: "none",
+      baseplateThickness: 4,
+      baseplateMargin: 8,
+      quality: "standard",
+      wireframe: false,
+    });
+
+    ui.getState().setExtrusion3d({
+      profile: "beveled",
+      thickness: 9.5,
+      weaveHeight: 0,
+      baseplate: "silhouette",
+      baseplateThickness: 3,
+      baseplateMargin: 12,
+      quality: "fine",
+      wireframe: true,
+    });
+
+    expect(ui.getState().extrusion3d).toEqual({
+      profile: "beveled",
+      thickness: 9.5,
+      weaveHeight: 0,
+      baseplate: "silhouette",
+      baseplateThickness: 3,
+      baseplateMargin: 12,
+      quality: "fine",
+      wireframe: true,
+    });
+
+    expect(() => ui.getState().setExtrusion3d({ thickness: 0 })).toThrow();
+    expect(() => ui.getState().setExtrusion3d({ weaveHeight: -1 })).toThrow();
+    expect(() => ui.getState().setExtrusion3d({ baseplateThickness: Number.NaN })).toThrow();
+    expect(() => ui.getState().setExtrusion3d({ baseplateMargin: -2 })).toThrow();
+    expect(() => ui.getState().setExtrusion3d({ profile: "invalid" as never })).toThrow();
+    expect(() => ui.getState().setExtrusion3d({ wireframe: "yes" as never })).toThrow();
+
+    const prefs = ui.getState().extractUiPreferences();
+    expect(prefs.extrusion3d).toEqual(ui.getState().extrusion3d);
+
+    const uiB = createUiStore();
+    uiB.getState().applyUiPreferences(prefs);
+    expect(uiB.getState().extrusion3d).toEqual(prefs.extrusion3d);
+
+    uiB.getState().resetExtrusion3d();
+    expect(uiB.getState().extrusion3d).toEqual({
+      profile: "dome",
+      thickness: 6,
+      weaveHeight: 5,
+      baseplate: "none",
+      baseplateThickness: 4,
+      baseplateMargin: 8,
+      quality: "standard",
+      wireframe: false,
+    });
+  });
 });
 
 describe("transientStore", () => {

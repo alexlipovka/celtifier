@@ -22,6 +22,8 @@ export interface StatusReadout {
 }
 
 const COONS_STAGING_HINT = "Drag handles to shape the patch · Enter applies · Esc cancels";
+const VIEWPORT_3D_HINT =
+  "Drag to orbit · Right-drag or Shift-drag to pan · Scroll to zoom · F fits view";
 
 const THEME_CYCLE_ORDER: readonly ThemePreference[] = ["system", "light", "dark"];
 
@@ -94,9 +96,20 @@ export function getToolHint(ctx: ToolHintContext): string {
 
 /** Resolve the live status-pill zoom, strand readout, and contextual/error hint text. */
 export function resolveStatusReadout(
-  ui: Pick<UiStoreState, "activeTool" | "drawMode" | "breaklineMode" | "pinnedStrandId">,
+  ui: Pick<UiStoreState, "activeTool" | "drawMode" | "breaklineMode" | "pinnedStrandId"> & {
+    readonly viewMode?: UiStoreState["viewMode"];
+  },
   transient: Pick<TransientStoreState, "camera" | "hoveredStrandId" | "drawDraft" | "coonsDraft">,
 ): StatusReadout {
+  if (ui.viewMode === "3d") {
+    return {
+      zoomText: "3D",
+      strandText: null,
+      hintText: VIEWPORT_3D_HINT,
+      isHintError: false,
+    };
+  }
+
   const zoomText = formatZoomPercent(transient.camera.zoom);
 
   let strandText: string | null = null;
@@ -128,9 +141,7 @@ export function resolveStatusReadout(
   return { zoomText, strandText, hintText, isHintError };
 }
 
-/** Trigger a browser file download from an in-memory string payload. */
-export function downloadTextFile(filename: string, content: string, mimeType: string): void {
-  const blob = new Blob([content], { type: mimeType });
+function triggerBlobDownload(filename: string, blob: Blob): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -139,4 +150,15 @@ export function downloadTextFile(filename: string, content: string, mimeType: st
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
+}
+
+/** Trigger a browser file download from an in-memory string payload. */
+export function downloadTextFile(filename: string, content: string, mimeType: string): void {
+  triggerBlobDownload(filename, new Blob([content], { type: mimeType }));
+}
+
+/** Trigger a browser file download from an in-memory binary payload. */
+export function downloadBinaryFile(filename: string, bytes: Uint8Array, mimeType: string): void {
+  const copy = new Uint8Array(bytes);
+  triggerBlobDownload(filename, new Blob([copy], { type: mimeType }));
 }
