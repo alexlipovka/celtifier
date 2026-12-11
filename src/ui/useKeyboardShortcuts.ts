@@ -45,6 +45,7 @@ const SINGLE_KEY_TOOL_MAP: Readonly<Record<string, EditorTool>> = {
   d: "draw",
   b: "breakline",
   x: "deleteFace",
+  e: "extrude",
   h: "pan",
 };
 

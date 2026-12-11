@@ -1,0 +1,449 @@
+import { useState } from "react";
+import { useStore } from "zustand";
+import { STRAND_PALETTES, STRAND_PALETTE_IDS } from "../core/index.ts";
+import type {
+  CoonsPatchPreset,
+  CornerStyle,
+  RibbonParams,
+  RibbonStyle,
+  StrandPaletteId,
+  SubdivisionBoundaryMode,
+} from "../core/index.ts";
+import {
+  MAX_SYMMETRY_ORDER,
+  MIN_SYMMETRY_ORDER,
+  applyCoonsStaging,
+  cancelCoonsStaging,
+  resolveStrandColors,
+  resolveUiCanvasColors,
+  setCoonsGrid,
+  setCoonsPreset,
+} from "../editor/index.ts";
+import type { EditorContext, SymmetryMode } from "../editor/index.ts";
+import { centerSymmetryOnMesh, findStrandIndex, subdivideMesh } from "./inspectorActions.ts";
+import {
+  ColorField,
+  NumberField,
+  Segmented,
+  SliderRow,
+  useLiveEditCommitter,
+  useSliderTransaction,
+} from "./inspectorControls.tsx";
+
+interface SectionProps {
+  readonly ctx: EditorContext;
+}
+
+const RIBBON_SLIDERS: readonly {
+  readonly key: "ribbonWidth" | "crossingGap" | "weaveAngleDeg" | "tension";
+  readonly label: string;
+  readonly min: number;
+  readonly max: number;
+  readonly step: number;
+  readonly unit?: string;
+  readonly decimals: number;
+}[] = [
+  { key: "ribbonWidth", label: "Width", min: 2, max: 36, step: 0.5, unit: "px", decimals: 1 },
+  { key: "crossingGap", label: "Gap", min: 0, max: 20, step: 0.5, unit: "px", decimals: 1 },
+  { key: "weaveAngleDeg", label: "Weave Angle", min: 15, max: 75, step: 1, unit: "°", decimals: 0 },
+  { key: "tension", label: "Tension", min: 0.1, max: 1.2, step: 0.05, decimals: 2 },
+];
+
+const CORNER_STYLE_OPTIONS: readonly { readonly id: CornerStyle; readonly label: string }[] = [
+  { id: "round", label: "Round" },
+  { id: "sharp", label: "Sharp" },
+  { id: "pike", label: "Pike" },
+  { id: "pinched", label: "Pinched" },
+];
+
+const RIBBON_STYLE_OPTIONS: readonly { readonly id: RibbonStyle; readonly label: string }[] = [
+  { id: "solid", label: "Solid" },
+  { id: "outlined", label: "Outlined" },
+  { id: "double", label: "Double" },
+];
+
+export function RibbonSection({ ctx }: SectionProps) {
+  const ribbon = useStore(ctx.doc, (s) => s.project.ribbon);
+  const stroke = useStore(ctx.doc, (s) => s.project.ribbonStroke);
+  const overrideCount = useStore(ctx.doc, (s) => s.project.cornerOverrides.length);
+  const projectStyle = useStore(ctx.doc, (s) => s.project.style);
+  const themePreference = useStore(ctx.ui, (s) => s.themePreference);
+  const systemDark = useStore(ctx.ui, (s) => s.systemDark);
+  const tx = useSliderTransaction(ctx);
+  const live = useLiveEditCommitter(ctx);
+
+  const ink = resolveUiCanvasColors({ themePreference, systemDark }, projectStyle).inkColor;
+
+  const setRibbonValue = (key: keyof RibbonParams, value: number): void =>
+    tx.change(
+      (doc) => doc.updateRibbonParamsLive({ [key]: value }),
+      (doc) => doc.setRibbonParams({ [key]: value }),
+    );
+
+  return (
+    <section className="studio-section">
+      <div className="studio-section-heading">Ribbon &amp; Corners</div>
+      <div className="studio-section-content">
+        {RIBBON_SLIDERS.map(({ key, ...spec }) => (
+          <SliderRow
+            key={key}
+            {...spec}
+            value={ribbon[key]}
+            tx={tx}
+            onChange={(value) => setRibbonValue(key, value)}
+          />
+        ))}
+
+        <Segmented
+          label="Corner Style"
+          options={CORNER_STYLE_OPTIONS}
+          value={ribbon.cornerStyle}
+          onChange={(cornerStyle) => ctx.doc.getState().setRibbonParams({ cornerStyle })}
+        />
+
+        {overrideCount > 0 && (
+          <button
+            type="button"
+            className="studio-btn studio-btn-subtle studio-btn-block"
+            onClick={() => ctx.doc.getState().resetAllCornerOverrides()}
+          >
+            Reset all corners ({overrideCount})
+          </button>
+        )}
+
+        <Segmented
+          label="Ribbon Style"
+          options={RIBBON_STYLE_OPTIONS}
+          value={stroke.ribbonStyle}
+          onChange={(ribbonStyle) => ctx.doc.getState().setRibbonStroke({ ribbonStyle })}
+        />
+
+        {stroke.ribbonStyle === "outlined" && (
+          <>
+            <SliderRow
+              label="Outline Width"
+              min={0.5}
+              max={8}
+              step={0.25}
+              decimals={2}
+              unit="px"
+              value={stroke.outlineWidth}
+              tx={tx}
+              onChange={(outlineWidth) =>
+                tx.change(
+                  (doc) => doc.updateRibbonStrokeLive({ outlineWidth }),
+                  (doc) => doc.setRibbonStroke({ outlineWidth }),
+                )
+              }
+            />
+            <div className="studio-color-grid">
+              <ColorField
+                label="Outline Color"
+                value={stroke.outlineColor ?? ink}
+                live={live}
+                onLive={(doc, outlineColor) => doc.updateRibbonStrokeLive({ outlineColor })}
+              />
+              <button
+                type="button"
+                className="studio-btn studio-btn-subtle"
+                disabled={stroke.outlineColor === null}
+                onClick={() => ctx.doc.getState().setRibbonStroke({ outlineColor: null })}
+              >
+                Use ink
+              </button>
+            </div>
+          </>
+        )}
+
+        {stroke.ribbonStyle === "double" && (
+          <SliderRow
+            label="Inner Gap Ratio"
+            min={0.05}
+            max={0.9}
+            step={0.05}
+            decimals={2}
+            value={stroke.doubleGapRatio}
+            tx={tx}
+            onChange={(doubleGapRatio) =>
+              tx.change(
+                (doc) => doc.updateRibbonStrokeLive({ doubleGapRatio }),
+                (doc) => doc.setRibbonStroke({ doubleGapRatio }),
+              )
+            }
+          />
+        )}
+      </div>
+    </section>
+  );
+}
+
+const MAX_SWATCHES = 24;
+
+export function AppearanceSection({ ctx }: SectionProps) {
+  const themePreference = useStore(ctx.ui, (s) => s.themePreference);
+  const systemDark = useStore(ctx.ui, (s) => s.systemDark);
+  const pinnedStrandId = useStore(ctx.ui, (s) => s.pinnedStrandId);
+  const style = useStore(ctx.doc, (s) => s.project.style);
+  const strands = useStore(ctx.doc, (s) => s.getDerived().geometry.strands);
+  const live = useLiveEditCommitter(ctx);
+
+  const colors = resolveUiCanvasColors({ themePreference, systemDark }, style);
+  const strandColors = resolveStrandColors(style, strands.length, colors);
+  const hasCustomColors = style.inkColor !== null || style.backgroundColor !== null;
+  const pinnedIndex = findStrandIndex(strands, pinnedStrandId);
+  const pinnedHasOverride = pinnedIndex !== null && style.strandColors[String(pinnedIndex)] !== undefined;
+  const paletteValue = style.colorMode === "single" ? "single" : style.paletteId;
+
+  return (
+    <section className="studio-section">
+      <div className="studio-section-heading">Appearance</div>
+      <div className="studio-section-content">
+        <label className="studio-field-row">
+          <span className="studio-field-label">Strand Colors</span>
+          <select
+            className="studio-select"
+            value={paletteValue}
+            onChange={(e) => {
+              const value = e.target.value;
+              ctx.doc
+                .getState()
+                .setProjectStyle(
+                  value === "single"
+                    ? { colorMode: "single" }
+                    : { colorMode: "palette", paletteId: value as StrandPaletteId },
+                );
+            }}
+          >
+            <option value="single">Single color</option>
+            {STRAND_PALETTE_IDS.map((id) => (
+              <option key={id} value={id}>
+                {STRAND_PALETTES[id].label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <div className="studio-color-grid">
+          <ColorField
+            label="Ink"
+            value={colors.inkColor}
+            live={live}
+            onLive={(doc, inkColor) => doc.updateProjectStyleLive({ inkColor })}
+          />
+          <ColorField
+            label="Background"
+            value={colors.backgroundColor}
+            live={live}
+            onLive={(doc, backgroundColor) => doc.updateProjectStyleLive({ backgroundColor })}
+          />
+        </div>
+
+        <button
+          type="button"
+          className="studio-btn studio-btn-subtle studio-btn-block"
+          disabled={!hasCustomColors}
+          onClick={() => ctx.doc.getState().setProjectStyle({ inkColor: null, backgroundColor: null })}
+        >
+          Reset to theme
+        </button>
+
+        {strands.length > 0 && (
+          <div className="studio-swatch-strip" role="group" aria-label="Strand colors">
+            {strands.slice(0, MAX_SWATCHES).map((strand, i) => {
+              const pinned = strand.strandId === pinnedStrandId;
+              return (
+                <button
+                  key={strand.strandId}
+                  type="button"
+                  className={`studio-swatch${pinned ? " is-active" : ""}`}
+                  style={{ background: strandColors[i] }}
+                  aria-pressed={pinned}
+                  title={`Strand ${i + 1}${pinned ? " (pinned)" : ""}`}
+                  onClick={() => ctx.ui.getState().setPinnedStrandId(pinned ? null : strand.strandId)}
+                />
+              );
+            })}
+            {strands.length > MAX_SWATCHES && (
+              <span className="studio-field-label">+{strands.length - MAX_SWATCHES}</span>
+            )}
+          </div>
+        )}
+
+        {pinnedIndex !== null && (
+          <div className="studio-color-grid">
+            <ColorField
+              label={`Strand ${pinnedIndex + 1}`}
+              value={strandColors[pinnedIndex] ?? colors.inkColor}
+              live={live}
+              onLive={(doc, color) =>
+                doc.updateProjectStyleLive({
+                  strandColors: { ...doc.project.style.strandColors, [String(pinnedIndex)]: color },
+                })
+              }
+            />
+            <button
+              type="button"
+              className="studio-btn studio-btn-subtle"
+              disabled={!pinnedHasOverride}
+              onClick={() => ctx.doc.getState().setStrandColorOverride(pinnedIndex, null)}
+            >
+              Reset to palette
+            </button>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+const BOUNDARY_OPTIONS: readonly { readonly id: SubdivisionBoundaryMode; readonly label: string }[] = [
+  { id: "pinCorners", label: "Pin Corners" },
+  { id: "smooth", label: "Smooth" },
+];
+
+export function TopologySection({ ctx }: SectionProps) {
+  const [boundaryMode, setBoundaryMode] = useState<SubdivisionBoundaryMode>("pinCorners");
+  return (
+    <section className="studio-section">
+      <div className="studio-section-heading">Topology</div>
+      <div className="studio-section-content">
+        <Segmented label="Boundary" options={BOUNDARY_OPTIONS} value={boundaryMode} onChange={setBoundaryMode} />
+        <button
+          type="button"
+          className="studio-btn studio-btn-block"
+          onClick={() => subdivideMesh(ctx, boundaryMode)}
+        >
+          Subdivide (Catmull-Clark)
+        </button>
+      </div>
+    </section>
+  );
+}
+
+const SYMMETRY_OPTIONS: readonly { readonly id: SymmetryMode; readonly label: string }[] = [
+  { id: "off", label: "Off" },
+  { id: "d1", label: "D1" },
+  { id: "d2", label: "D2" },
+  { id: "cn", label: "Cn" },
+  { id: "dn", label: "Dn" },
+];
+
+export function SymmetrySection({ ctx }: SectionProps) {
+  const symmetry = useStore(ctx.ui, (s) => s.symmetry);
+  const setSymmetry = ctx.ui.getState().setSymmetry;
+  return (
+    <section className="studio-section">
+      <div className="studio-section-heading">Symmetry</div>
+      <div className="studio-section-content">
+        <Segmented label="Mode" options={SYMMETRY_OPTIONS} value={symmetry.mode} onChange={(mode) => setSymmetry({ mode })} />
+        {symmetry.mode !== "off" && (
+          <>
+            <div className="studio-grid-2">
+              {(symmetry.mode === "cn" || symmetry.mode === "dn") && (
+                <NumberField
+                  label="Order"
+                  min={MIN_SYMMETRY_ORDER}
+                  max={MAX_SYMMETRY_ORDER}
+                  value={symmetry.order}
+                  onChange={(order) => setSymmetry({ order })}
+                />
+              )}
+              <NumberField
+                label="X"
+                step={5}
+                value={symmetry.origin.x}
+                onChange={(x) => setSymmetry({ origin: { ...symmetry.origin, x } })}
+              />
+              <NumberField
+                label="Y"
+                step={5}
+                value={symmetry.origin.y}
+                onChange={(y) => setSymmetry({ origin: { ...symmetry.origin, y } })}
+              />
+              <NumberField
+                label="Angle"
+                step={15}
+                value={symmetry.angleDeg}
+                onChange={(angleDeg) => setSymmetry({ angleDeg })}
+              />
+            </div>
+            <div className="studio-grid-2">
+              <button type="button" className="studio-btn" onClick={() => centerSymmetryOnMesh(ctx)}>
+                Center on Mesh
+              </button>
+              <button type="button" className="studio-btn studio-btn-subtle" onClick={() => ctx.ui.getState().resetSymmetry()}>
+                Reset
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
+export const COONS_PRESET_OPTIONS: readonly { readonly id: CoonsPatchPreset; readonly label: string }[] = [
+  { id: "rectangle", label: "Rectangle" },
+  { id: "arch", label: "Arch" },
+  { id: "wave", label: "Wave" },
+  { id: "lens", label: "Lens" },
+  { id: "banner", label: "Banner" },
+];
+
+export interface CoonsStagingControlsProps {
+  readonly ctx: EditorContext;
+  readonly onApplied: () => void;
+}
+
+/** Controls bound to the live Coons draft (shown while staging). */
+export function CoonsStagingControls({ ctx, onApplied }: CoonsStagingControlsProps) {
+  const draft = useStore(ctx.transient, (s) => s.coonsDraft);
+  if (draft === null) {
+    return null;
+  }
+  return (
+    <>
+      <div className="studio-grid-2">
+        <NumberField label="Rows" min={1} max={24} value={draft.rows} onChange={(rows) => setCoonsGrid(ctx, rows, draft.cols)} />
+        <NumberField label="Cols" min={1} max={24} value={draft.cols} onChange={(cols) => setCoonsGrid(ctx, draft.rows, cols)} />
+      </div>
+      <div
+        className="studio-segmented"
+        style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }}
+        role="group"
+        aria-label="Coons Patch preset"
+      >
+        {COONS_PRESET_OPTIONS.map((preset) => {
+          const active = draft.preset === preset.id;
+          return (
+            <button
+              key={preset.id}
+              type="button"
+              className={`studio-seg-btn${active ? " is-active" : ""}`}
+              aria-pressed={active}
+              onClick={() => setCoonsPreset(ctx, preset.id)}
+            >
+              {preset.label}
+            </button>
+          );
+        })}
+      </div>
+      <div className="studio-grid-2">
+        <button
+          type="button"
+          className="studio-btn studio-btn-primary"
+          onClick={() => {
+            if (applyCoonsStaging(ctx).ok) {
+              onApplied();
+            }
+          }}
+        >
+          Apply
+        </button>
+        <button type="button" className="studio-btn studio-btn-subtle" onClick={() => cancelCoonsStaging(ctx)}>
+          Cancel
+        </button>
+      </div>
+    </>
+  );
+}

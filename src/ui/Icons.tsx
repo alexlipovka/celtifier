@@ -61,6 +61,17 @@ export function DeleteFaceIcon(props: IconProps) {
   );
 }
 
+export function ExtrudeIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M4 20h10" />
+      <path d="M4 20V12h10v8" strokeDasharray="2 2" />
+      <path d="M9 12V4" />
+      <path d="M6 7l3-3 3 3" />
+    </SvgIcon>
+  );
+}
+
 export function PanIcon(props: IconProps) {
   return (
     <SvgIcon {...props}>
