@@ -364,6 +364,7 @@ export class EditorToolController {
           up: (screenPt, worldPt, modifiers) => {
             if (isDirectInput(modifiers)) {
               this.handleDrawDown(screenPt, worldPt);
+              this.clearDrawPreview();
             }
           },
         };
@@ -436,7 +437,8 @@ export class EditorToolController {
         }
         const nextPoints = points.slice(0, -1);
         ui.clearWarning();
-        if (transient.pointerScreen !== null && transient.pointerWorld !== null) {
+        const previewShown = transient.drawDraft.cursorPos !== null;
+        if (previewShown && transient.pointerScreen !== null && transient.pointerWorld !== null) {
           this.updateDrawPreview(transient.pointerScreen, transient.pointerWorld, nextPoints);
         } else {
           transient.setDrawDraft({
@@ -555,6 +557,19 @@ export class EditorToolController {
     const nextPoints = [...currentPoints, nextPoint];
     ui.clearWarning();
     this.updateDrawPreview(screenPt, worldPt, nextPoints);
+  }
+
+  /** Drop the rubber band and snap marker, keeping placed corners; fingers and pens have no hover to drive it. */
+  private clearDrawPreview(): void {
+    const transient = this.ctx.transient.getState();
+    transient.setDrawDraft({
+      ...transient.drawDraft,
+      cursorPos: null,
+      snapTargetVertexId: null,
+      snappedToGrid: false,
+      previewValid: false,
+      previewError: null,
+    });
   }
 
   private handleDrawMove(screenPt: Vec2, worldPt: Vec2): void {

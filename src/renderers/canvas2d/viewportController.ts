@@ -319,10 +319,15 @@ export class ViewportController {
     if (this.pendingTouch?.pointerId === e.pointerId) {
       this.dropPendingTouch();
     }
-    this.handlePointerUp(e);
+    this.endPointer(e, "cancel");
   };
 
   private readonly handlePointerUp = (e: PointerEvent): void => {
+    this.endPointer(e, "up");
+  };
+
+  /** A system cancel ends the pointer like a lift but abandons the tool action instead of committing it. */
+  private endPointer(e: PointerEvent, how: "up" | "cancel"): void {
     if (this.disposed) {
       return;
     }
@@ -355,7 +360,11 @@ export class ViewportController {
     if (this.activeToolPointerId === e.pointerId) {
       this.activeToolPointerId = null;
       this.publishToolDrag();
-      this.tools.onPointerUp(pt, { pointerType: toPointerKind(e.pointerType) });
+      if (how === "cancel") {
+        this.tools.cancelActiveTool();
+      } else {
+        this.tools.onPointerUp(pt, { pointerType: toPointerKind(e.pointerType) });
+      }
     }
-  };
+  }
 }

@@ -40,6 +40,31 @@ describe("draw on touch", () => {
     ]);
   });
 
+  test("lifting a finger or pen clears the snap preview but keeps placed corners", () => {
+    for (const pointerType of ["touch", "pen"] as const) {
+      const { ctx, controller } = makeDrawContext();
+      const mods = { pointerType };
+      controller.onPointerDown({ x: 300, y: 50 }, mods);
+      controller.onPointerMove({ x: 203, y: 2 }, mods);
+      controller.onPointerUp({ x: 203, y: 2 }, mods);
+      const draft = ctx.transient.getState().drawDraft;
+      expect(draft.points).toHaveLength(1);
+      expect(draft.cursorPos).toBeNull();
+      expect(draft.snapTargetVertexId).toBeNull();
+      expect(draft.snappedToGrid).toBe(false);
+    }
+  });
+
+  test("undoing a point after a lift does not bring the snap preview back", () => {
+    const { ctx, controller } = makeDrawContext();
+    touchDrag(controller, { x: 300, y: 50 }, { x: 200, y: 0 });
+    touchDrag(controller, { x: 300, y: 50 }, { x: 300, y: 0 });
+    controller.onKeyDown("Backspace");
+    const draft = ctx.transient.getState().drawDraft;
+    expect(draft.points).toHaveLength(1);
+    expect(draft.cursorPos).toBeNull();
+  });
+
   test("a quad drawn by four touch drags commits on the last lift", () => {
     const { ctx, controller } = makeDrawContext();
     ctx.ui.getState().setDrawMode("quad");

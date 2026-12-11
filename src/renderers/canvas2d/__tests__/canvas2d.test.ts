@@ -1017,6 +1017,31 @@ describe("ViewportController", () => {
       controller.dispose();
     });
 
+    test("a system cancel after the tool started cancels it instead of releasing", () => {
+      for (const pointerType of ["touch", "pen", "mouse"]) {
+        const { ctx, forwarded, controller, send } = setup();
+        send("pointerdown", 1, 100, 100, pointerType);
+        send("pointermove", 1, 120, 100, pointerType);
+        send("pointercancel", 1, 120, 100, pointerType);
+        expect(forwarded).toEqual(["down:100,100", "move:120,100", "cancel"]);
+        expect(ctx.transient.getState().toolDrag).toBeNull();
+
+        send("pointerdown", 2, 200, 100, pointerType);
+        send("pointermove", 2, 220, 100, pointerType);
+        expect(forwarded.slice(3)).toEqual(["down:200,100", "move:220,100"]);
+        controller.dispose();
+      }
+    });
+
+    test("a system cancel of a pending touch never reaches the tool", () => {
+      const { forwarded, controller, send } = setup();
+      send("pointerdown", 1, 100, 100);
+      send("pointercancel", 1, 100, 100);
+      jest.advanceTimersByTime(200);
+      expect(forwarded).toEqual([]);
+      controller.dispose();
+    });
+
     test("tells the tool which pointer type pressed, moved and released", () => {
       const ctx = createEditorContext(createInitialProject());
       const seen: string[] = [];
