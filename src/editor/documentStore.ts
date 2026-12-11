@@ -12,12 +12,15 @@ import {
 } from "../core/index.ts";
 import type {
   CatmullClarkOptions,
+  KnotFabricationResult,
   ProjectData,
   ProjectStyle,
   RibbonParams,
   RibbonStrokeStyle,
   SingleStrandResult,
 } from "../core/index.ts";
+import { FabricationOutlineCache } from "./fabricationCache.ts";
+import type { FabricationCacheOptions } from "./fabricationCache.ts";
 import { withMesh } from "./projectEdits.ts";
 import { KnotPipeline, createInitialProject } from "./pipeline.ts";
 import type { DerivedKnotState } from "./pipeline.ts";
@@ -34,6 +37,7 @@ export interface DocumentStoreState {
   readonly project: ProjectData;
   readonly inTransaction: boolean;
   getDerived: () => DerivedKnotState;
+  getFabricationOutlines: (options?: FabricationCacheOptions) => KnotFabricationResult;
   setProject: (next: ProjectData) => void;
   setRibbonParams: (patch: Partial<RibbonParams>) => void;
   setProjectStyle: (patch: Partial<ProjectStyle>) => void;
@@ -89,6 +93,7 @@ function withStrandColorOverride(project: ProjectData, strandIndex: number, colo
 /** Create an undoable canonical document store backed by Zundo temporal history and an internal KnotPipeline. */
 export function createDocumentStore(initialProject?: ProjectData): DocumentStore {
   const pipeline = new KnotPipeline();
+  const fabricationCache = new FabricationOutlineCache();
   const initial = initialProject ?? createInitialProject();
   let txStartProject: ProjectData | null = null;
 
@@ -113,6 +118,8 @@ export function createDocumentStore(initialProject?: ProjectData): DocumentStore
           project: initial,
           inTransaction: false,
           getDerived: (): DerivedKnotState => pipeline.evaluate(get().project),
+          getFabricationOutlines: (options?: FabricationCacheOptions): KnotFabricationResult =>
+            fabricationCache.getOutlines(get().getDerived(), options),
           setProject: (next: ProjectData): void => {
             if (next === get().project) {
               return;

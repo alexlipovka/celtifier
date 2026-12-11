@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { STRAND_PALETTES, deserializeProject, generateMatrixMesh, meshToProjectData, serializeProject } from "../../core/index.ts";
 import {
+  exportProjectFabricationSvg,
   exportProjectJson,
   exportProjectSvg,
   importProjectJson,
@@ -559,6 +560,48 @@ describe("exportController - SVG export", () => {
     expect(svg).toContain('class="bridge-halo"');
     expect(svg).toContain('stroke="#ffffff"');
     expect(svg).toContain('class="bridge-stroke"');
+  });
+
+  test("exportProjectFabricationSvg exports hairline and filled fabrication SVGs with physical units and project style", () => {
+    const mesh2x2 = generateMatrixMesh({ rows: 2, cols: 2, width: 200, height: 100 });
+    const ctx = createEditorContext(meshToProjectData(mesh2x2));
+    ctx.doc.getState().setProjectStyle({ colorMode: "palette", backgroundColor: "#fafafa" });
+    ctx.doc.getState().setRibbonStroke({ ribbonStyle: "outlined", outlineColor: "#111111" });
+
+    const hairline = exportProjectFabricationSvg(ctx, {
+      appearance: "hairline",
+      unit: "mm",
+      targetWidth: 150,
+    });
+    expect(hairline).toContain('width="150mm"');
+    expect(hairline).not.toContain("<rect ");
+    expect(hairline).toContain('class="hairline-cut"');
+
+    const filled = exportProjectFabricationSvg(ctx, {
+      appearance: "filled",
+      unit: "in",
+      targetWidth: 5,
+      cornerJoin: "miter",
+      mergeSilhouette: true,
+    });
+    expect(filled).toContain('width="5in"');
+    expect(filled).toContain('<rect ');
+    expect(filled).toContain('fill="#fafafa"');
+    expect(filled).toContain('<g id="silhouette">');
+    expect(filled).toContain('class="contour-outline"');
+    expect(filled).toContain('class="contour-fill"');
+  });
+
+  test("loadWorkspace restores showFabricationOutlines from UiPreferences without altering ProjectData schema v2", () => {
+    const storage = createMemoryStorage({
+      [UI_PREFS_STORAGE_KEY]: JSON.stringify({
+        showFabricationOutlines: true,
+      }),
+    });
+    const loaded = loadWorkspace(storage);
+    expect(loaded.uiPrefs.showFabricationOutlines).toBe(true);
+    expect(loaded.project.version).toBe(2);
+    expect(loaded.project).not.toHaveProperty("showFabricationOutlines");
   });
 });
 

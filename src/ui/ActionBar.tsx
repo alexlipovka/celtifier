@@ -3,11 +3,11 @@ import type { ChangeEvent } from "react";
 import { useStore } from "zustand";
 import {
   exportProjectJson,
-  exportProjectSvg,
   importProjectJson,
   resetWorkspace,
 } from "../editor/index.ts";
 import type { EditorContext } from "../editor/index.ts";
+import { ExportPopover } from "./ExportPopover.tsx";
 import {
   ExportSvgIcon,
   FitIcon,
@@ -18,7 +18,7 @@ import {
   ThemeIcon,
   UndoIcon,
 } from "./Icons.tsx";
-import { cycleThemePreference, downloadTextFile, getThemeLabel, parseNumberInput } from "./studioHelpers.ts";
+import { cycleThemePreference, downloadTextFile, getThemeLabel } from "./studioHelpers.ts";
 
 export interface ActionBarProps {
   readonly ctx: EditorContext;
@@ -30,20 +30,18 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
   const canRedo = useStore(ctx.doc.temporal, (s) => s.futureStates.length > 0);
   const themePreference = useStore(ctx.ui, (s) => s.themePreference);
 
-  const [svgPopoverOpen, setSvgPopoverOpen] = useState(false);
-  const [svgPadding, setSvgPadding] = useState(16);
-  const [transparentBackground, setTransparentBackground] = useState(false);
+  const [exportPopoverOpen, setExportPopoverOpen] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const popoverWrapRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!svgPopoverOpen) {
+    if (!exportPopoverOpen) {
       return;
     }
     const handlePointerDown = (e: PointerEvent): void => {
       if (popoverWrapRef.current && !popoverWrapRef.current.contains(e.target as Node)) {
-        setSvgPopoverOpen(false);
+        setExportPopoverOpen(false);
       }
     };
     const handleKeyDown = (e: KeyboardEvent): void => {
@@ -51,7 +49,7 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
         e.preventDefault();
         e.stopPropagation();
         e.stopImmediatePropagation();
-        setSvgPopoverOpen(false);
+        setExportPopoverOpen(false);
       }
     };
     window.addEventListener("pointerdown", handlePointerDown);
@@ -60,7 +58,7 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
       window.removeEventListener("pointerdown", handlePointerDown);
       window.removeEventListener("keydown", handleKeyDown, true);
     };
-  }, [svgPopoverOpen]);
+  }, [exportPopoverOpen]);
 
   const themeLabel = getThemeLabel(themePreference);
 
@@ -86,16 +84,6 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
         .getState()
         .setWarningMessage(err instanceof Error ? err.message : "Could not read selected file");
     }
-  };
-
-  const handleDownloadSvg = (): void => {
-    const safePadding = Number.isFinite(svgPadding) && svgPadding >= 0 ? svgPadding : 16;
-    const svg = exportProjectSvg(ctx, {
-      padding: safePadding,
-      transparentBackground,
-    });
-    downloadTextFile("celtifier-knot.svg", svg, "image/svg+xml;charset=utf-8");
-    setSvgPopoverOpen(false);
   };
 
   const handleReset = (): void => {
@@ -187,55 +175,17 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
         <div className="studio-popover-anchor" ref={popoverWrapRef}>
           <button
             type="button"
-            className={`studio-btn${svgPopoverOpen ? " is-active" : ""}`}
-            aria-expanded={svgPopoverOpen}
-            title="Export SVG"
-            onClick={() => setSvgPopoverOpen((open) => !open)}
+            className={`studio-btn${exportPopoverOpen ? " is-active" : ""}`}
+            aria-expanded={exportPopoverOpen}
+            title="Export"
+            onClick={() => setExportPopoverOpen((open) => !open)}
           >
             <ExportSvgIcon />
-            <span className="studio-btn-label">Export SVG</span>
+            <span className="studio-btn-label">Export</span>
           </button>
 
-          {svgPopoverOpen && (
-            <div className="studio-panel studio-popover" role="dialog" aria-label="Export SVG options">
-              <div className="studio-popover-title">Export SVG</div>
-              <label className="studio-field-row">
-                <span className="studio-field-label">Padding (px)</span>
-                <input
-                  type="number"
-                  className="studio-input studio-input-sm"
-                  min={0}
-                  max={256}
-                  step={2}
-                  value={svgPadding}
-                  onChange={(e) => {
-                    const next = parseNumberInput(e.target.value);
-                    if (next !== null && next >= 0) {
-                      setSvgPadding(next);
-                    }
-                  }}
-                />
-              </label>
-
-              <label className="studio-checkbox-row">
-                <input
-                  type="checkbox"
-                  checked={transparentBackground}
-                  onChange={(e) => setTransparentBackground(e.target.checked)}
-                />
-                <span>Transparent background (white crossing halos)</span>
-              </label>
-
-              <div className="studio-popover-actions">
-                <button
-                  type="button"
-                  className="studio-btn studio-btn-primary"
-                  onClick={handleDownloadSvg}
-                >
-                  Download SVG
-                </button>
-              </div>
-            </div>
+          {exportPopoverOpen && (
+            <ExportPopover ctx={ctx} onClose={() => setExportPopoverOpen(false)} />
           )}
         </div>
 

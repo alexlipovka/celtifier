@@ -66,6 +66,7 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
   const gridSpacing = useStore(ctx.ui, (s) => s.gridSpacing);
   const showMeshOverlay = useStore(ctx.ui, (s) => s.showMeshOverlay);
   const showGrid = useStore(ctx.ui, (s) => s.showGrid);
+  const showFabricationOutlines = useStore(ctx.ui, (s) => s.showFabricationOutlines);
 
   const coonsStaging = useStore(ctx.transient, (s) => s.coonsDraft !== null);
   const loopCount = useStore(ctx.doc, (s) => s.getDerived().topology.loopCount);
@@ -429,6 +430,15 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
                 type="checkbox"
                 checked={showGrid}
                 onChange={(e) => ctx.ui.getState().setShowGrid(e.target.checked)}
+              />
+            </label>
+
+            <label className="studio-switch-row">
+              <span>Fabrication Outlines</span>
+              <input
+                type="checkbox"
+                checked={showFabricationOutlines}
+                onChange={(e) => ctx.ui.getState().setShowFabricationOutlines(e.target.checked)}
               />
             </label>
           </div>

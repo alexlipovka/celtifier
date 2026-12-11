@@ -22,6 +22,7 @@ export interface UiPreferences {
   readonly gridSpacing: number;
   readonly showMeshOverlay: boolean;
   readonly showGrid: boolean;
+  readonly showFabricationOutlines: boolean;
   readonly inspectorOpen: boolean;
   readonly symmetry: SymmetryConfig;
 }
@@ -52,6 +53,8 @@ export interface UiStoreState extends UiPreferences {
   toggleShowMeshOverlay: () => void;
   setShowGrid: (show: boolean) => void;
   toggleShowGrid: () => void;
+  setShowFabricationOutlines: (show: boolean) => void;
+  toggleShowFabricationOutlines: () => void;
   setInspectorOpen: (open: boolean) => void;
   toggleInspectorOpen: () => void;
   setSymmetry: (patch: Partial<SymmetryConfig>) => void;
@@ -113,6 +116,7 @@ export function createUiStore() {
     gridSpacing: 25,
     showMeshOverlay: true,
     showGrid: true,
+    showFabricationOutlines: false,
     inspectorOpen: true,
     symmetry: DEFAULT_SYMMETRY_CONFIG,
     warningMessage: null,
@@ -139,6 +143,9 @@ export function createUiStore() {
     toggleShowMeshOverlay: () => set((state) => ({ showMeshOverlay: !state.showMeshOverlay })),
     setShowGrid: (showGrid) => set({ showGrid }),
     toggleShowGrid: () => set((state) => ({ showGrid: !state.showGrid })),
+    setShowFabricationOutlines: (showFabricationOutlines) => set({ showFabricationOutlines }),
+    toggleShowFabricationOutlines: () =>
+      set((state) => ({ showFabricationOutlines: !state.showFabricationOutlines })),
     setInspectorOpen: (inspectorOpen) => set({ inspectorOpen }),
     toggleInspectorOpen: () => set((state) => ({ inspectorOpen: !state.inspectorOpen })),
     setSymmetry: (patch) => set({ symmetry: resolveSymmetryConfig({ ...get().symmetry, ...patch }) }),
@@ -163,6 +170,7 @@ export function createUiStore() {
         gridSpacing: s.gridSpacing,
         showMeshOverlay: s.showMeshOverlay,
         showGrid: s.showGrid,
+        showFabricationOutlines: s.showFabricationOutlines,
         inspectorOpen: s.inspectorOpen,
         symmetry: s.symmetry,
       };
@@ -180,6 +188,9 @@ export function createUiStore() {
       }
       if (prefs.showMeshOverlay !== undefined) next.showMeshOverlay = prefs.showMeshOverlay;
       if (prefs.showGrid !== undefined) next.showGrid = prefs.showGrid;
+      if (prefs.showFabricationOutlines !== undefined) {
+        next.showFabricationOutlines = prefs.showFabricationOutlines;
+      }
       if (prefs.inspectorOpen !== undefined) next.inspectorOpen = prefs.inspectorOpen;
       if (prefs.symmetry !== undefined) next.symmetry = resolveSymmetryConfig(prefs.symmetry);
       set(next);
