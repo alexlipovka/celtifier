@@ -9,6 +9,7 @@ import type { BreaklineMode, UiStoreState } from "../uiStore.ts";
 import { screenToWorld, worldToScreen } from "./coords.ts";
 import { applyExtrudeDraft, computeExtrudeDraft, findBoundaryEdgeAt } from "./extrude.ts";
 import { resolveSnap } from "./snap.ts";
+import { dragSymmetryAngle, dragSymmetryOrigin, hitTestSymmetryGizmo } from "./symmetryGizmo.ts";
 import {
   addSymmetricFaces,
   computeSymmetricVertexMoves,
@@ -277,7 +278,7 @@ export class EditorToolController {
     }
 
     if (ui.activeTool === "select") {
-      this.handleSelectMove(screenPt, worldPt);
+      this.handleSelectMove(screenPt, worldPt, modifiers);
       return;
     }
 
@@ -324,7 +325,9 @@ export class EditorToolController {
 
     if (key === "Escape") {
       if (ui.activeTool === "select") {
-        if (transient.vertexDrag !== null) {
+        if (transient.symmetryGizmoDrag !== null) {
+          this.restoreSymmetryGizmo();
+        } else if (transient.vertexDrag !== null) {
           this.ctx.doc.getState().cancelTransaction();
           this.dragMesh = null;
           this.dragStartMesh = null;
@@ -369,6 +372,7 @@ export class EditorToolController {
   }
 
   cancelActiveTool(): void {
+    this.restoreSymmetryGizmo();
     if (this.ctx.doc.getState().inTransaction) {
       this.ctx.doc.getState().cancelTransaction();
     }
@@ -377,6 +381,17 @@ export class EditorToolController {
     this.pendingStrandClick = null;
     this.ctx.transient.getState().resetTransientInteractions();
     this.ctx.ui.getState().clearWarning();
+  }
+
+  /** End a gizmo drag, putting origin and angle back where it started. */
+  private restoreSymmetryGizmo(): void {
+    const transient = this.ctx.transient.getState();
+    const drag = transient.symmetryGizmoDrag;
+    if (drag === null) {
+      return;
+    }
+    this.ctx.ui.getState().setSymmetry({ origin: drag.startOrigin, angleDeg: drag.startAngleDeg });
+    transient.setSymmetryGizmoDrag(null);
   }
 
   private isClosingPolygonAtStart(screenPt: Vec2, points: readonly DrawDraftPoint[]): boolean {
@@ -463,6 +478,19 @@ export class EditorToolController {
     const transient = this.ctx.transient.getState();
     const derived = doc.getDerived();
 
+    const symmetry = this.getSymmetry();
+    const gizmoKind = hitTestSymmetryGizmo(symmetry, transient.camera, screenPt);
+    if (gizmoKind !== null) {
+      this.pendingStrandClick = null;
+      transient.setSymmetryGizmoDrag({
+        kind: gizmoKind,
+        startPointer: worldPt,
+        startOrigin: symmetry.origin,
+        startAngleDeg: symmetry.angleDeg,
+      });
+      return;
+    }
+
     const hitVertex = findNearestVertexInScreenPx(
       derived.mesh,
       screenPt,
@@ -497,11 +525,21 @@ export class EditorToolController {
     };
   }
 
-  private handleSelectMove(screenPt: Vec2, worldPt: Vec2): void {
+  private handleSelectMove(screenPt: Vec2, worldPt: Vec2, modifiers: PointerModifiers): void {
     const doc = this.ctx.doc.getState();
     const ui = this.ctx.ui.getState();
     const transient = this.ctx.transient.getState();
     const drag = transient.vertexDrag;
+
+    const gizmoDrag = transient.symmetryGizmoDrag;
+    if (gizmoDrag !== null) {
+      if (gizmoDrag.kind === "origin") {
+        ui.setSymmetry({ origin: dragSymmetryOrigin(gizmoDrag, worldPt, ui) });
+      } else {
+        ui.setSymmetry({ angleDeg: dragSymmetryAngle(ui.symmetry.origin, worldPt, modifiers.shiftKey === true) });
+      }
+      return;
+    }
 
     if (drag !== null) {
       const candidateMesh = this.dragMesh ?? projectDataToMesh(doc.project);
@@ -583,6 +621,11 @@ export class EditorToolController {
     const ui = this.ctx.ui.getState();
     const transient = this.ctx.transient.getState();
     const drag = transient.vertexDrag;
+
+    if (transient.symmetryGizmoDrag !== null) {
+      transient.setSymmetryGizmoDrag(null);
+      return;
+    }
 
     if (drag !== null) {
       doc.commitTransaction();
