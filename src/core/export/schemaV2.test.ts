@@ -21,7 +21,7 @@ function styledMesh() {
   return { mesh, interiorId: interior.id, boundaryId: boundary.id };
 }
 
-/** A version-1 document exactly as Phase 2 wrote it (1x2 grid, interior edge set to wall). */
+/** A v1 document (1x2 grid, interior edge set to wall). */
 const V1_DOCUMENT = JSON.stringify({
   version: 1,
   vertices: [

@@ -39,7 +39,6 @@ export function getSymmetryTolerance(
   return ui.vertexSnapRadiusPx / camera.zoom;
 }
 
-/** Keyboard modifiers held during a pointer event. */
 export interface PointerModifiers {
   readonly shiftKey?: boolean;
 }

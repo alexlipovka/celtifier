@@ -145,7 +145,7 @@ function requireDraft(ctx: EditorContext): CoonsDraftState {
 export function setCoonsGrid(ctx: EditorContext, rows: number, cols: number): CoonsStagingResult {
   try {
     const draft = requireDraft(ctx);
-    createCoonsDraft("rectangle", rows, cols); // validates rows / cols
+    createCoonsDraft("rectangle", rows, cols);
     ctx.transient.getState().setCoonsDraft({ ...draft, rows, cols });
     ctx.ui.getState().clearWarning();
     return { ok: true };
