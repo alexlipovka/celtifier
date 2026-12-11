@@ -2,8 +2,14 @@ import { resolveRibbonParams } from "../curves/index.ts";
 import { cubicBezierBounds } from "../math/index.ts";
 import type { BoundingBox, CubicBezier } from "../math/index.ts";
 import type { KnotGeometry } from "../ribbon/index.ts";
-import { planKnotPaint, resolveRibbonStrokeStyle, resolveStrandColor, THEME_INK } from "../style/index.ts";
-import type { ProjectStyle, ResolvedTheme, RibbonStrokeStyle } from "../style/index.ts";
+import {
+  DEFAULT_MITER_LIMIT,
+  planKnotPaint,
+  resolveRibbonStrokeStyle,
+  resolveStrandColor,
+  THEME_INK,
+} from "../style/index.ts";
+import type { CornerJoin, ProjectStyle, ResolvedTheme, RibbonStrokeStyle } from "../style/index.ts";
 
 export interface SvgExportOptions {
   /** Ink color; overrides `style.inkColor` and the theme ink. */
@@ -27,9 +33,14 @@ function strokePath(
   d: string,
   layer: { readonly color: string; readonly width: number },
   linecap: "round" | "butt",
+  cornerJoin: CornerJoin,
 ): string {
   const classAttr = cls !== null ? `class="${cls}" ` : "";
-  return `<path ${classAttr}d="${d}" fill="none" stroke="${escapeXmlAttr(layer.color)}" stroke-width="${formatSvgNumber(layer.width)}" stroke-linecap="${linecap}" stroke-linejoin="round" />`;
+  const join =
+    cornerJoin === "miter"
+      ? `stroke-linejoin="miter" stroke-miterlimit="${formatSvgNumber(DEFAULT_MITER_LIMIT)}"`
+      : `stroke-linejoin="round"`;
+  return `<path ${classAttr}d="${d}" fill="none" stroke="${escapeXmlAttr(layer.color)}" stroke-width="${formatSvgNumber(layer.width)}" stroke-linecap="${linecap}" ${join} />`;
 }
 
 function assertFiniteBezier(b: CubicBezier): void {
@@ -151,7 +162,7 @@ export function exportToSvg(geometry: KnotGeometry, options?: SvgExportOptions):
       const d = closedBezierLoopPath(strand.segments);
       for (const layer of plan.strands[i]!) {
         const cls = layer.role === "stroke" ? null : `ribbon-${layer.role}`;
-        lines.push(`      ${strokePath(cls, d, layer, "round")}`);
+        lines.push(`      ${strokePath(cls, d, layer, "round", stroke.cornerJoin)}`);
       }
     }
     lines.push("    </g>");
@@ -161,11 +172,11 @@ export function exportToSvg(geometry: KnotGeometry, options?: SvgExportOptions):
   const bridgePaths = geometry.bridges.map((bridge) => openBridgePath(bridge.inSegment, bridge.outSegment));
   lines.push('  <g class="bridges">');
   for (const d of bridgePaths) {
-    lines.push(`    ${strokePath("bridge-halo", d, plan.halo, "butt")}`);
+    lines.push(`    ${strokePath("bridge-halo", d, plan.halo, "butt", stroke.cornerJoin)}`);
   }
   bridgePaths.forEach((d, i) => {
     for (const layer of plan.bridges[i]!) {
-      lines.push(`    ${strokePath(`bridge-${layer.role}`, d, layer, "butt")}`);
+      lines.push(`    ${strokePath(`bridge-${layer.role}`, d, layer, "butt", stroke.cornerJoin)}`);
     }
   });
   lines.push("  </g>");
