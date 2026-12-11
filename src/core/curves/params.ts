@@ -1,4 +1,9 @@
-import type { CornerStyle, RibbonParams } from "./types.ts";
+import type {
+  CornerStyle,
+  RibbonParams,
+  VertexCornerSetting,
+  VertexCornerStyle,
+} from "./types.ts";
 
 export const DEFAULT_RIBBON_PARAMS: RibbonParams = {
   ribbonWidth: 10,
@@ -6,14 +11,31 @@ export const DEFAULT_RIBBON_PARAMS: RibbonParams = {
   weaveAngleDeg: 45,
   tension: 0.55,
   cornerStyle: "round",
+  vertexCornerStyle: "inherit",
 };
 
-export const CORNER_STYLES: readonly CornerStyle[] = ["round", "sharp", "pike", "pinched"];
+export const CORNER_STYLES: readonly CornerStyle[] = ["round", "sharp", "pike", "pinched", "arc"];
+export const VERTEX_CORNER_STYLES: readonly VertexCornerStyle[] = [
+  "round",
+  "sharp",
+  "pike",
+  "pinched",
+  "bevel",
+];
 
 const VALID_CORNER_STYLES: ReadonlySet<CornerStyle> = new Set(CORNER_STYLES);
+const VALID_VERTEX_CORNER_STYLES: ReadonlySet<VertexCornerStyle> = new Set(VERTEX_CORNER_STYLES);
 
 export function isCornerStyle(value: unknown): value is CornerStyle {
   return typeof value === "string" && VALID_CORNER_STYLES.has(value as CornerStyle);
+}
+
+export function isVertexCornerStyle(value: unknown): value is VertexCornerStyle {
+  return typeof value === "string" && VALID_VERTEX_CORNER_STYLES.has(value as VertexCornerStyle);
+}
+
+export function isVertexCornerSetting(value: unknown): value is VertexCornerSetting {
+  return value === "inherit" || isVertexCornerStyle(value);
 }
 
 /** Merge partial ribbon parameters with defaults and validate all fields. */
@@ -23,7 +45,12 @@ export function resolveRibbonParams(params?: Partial<RibbonParams>): RibbonParam
     crossingGap: params?.crossingGap ?? DEFAULT_RIBBON_PARAMS.crossingGap,
     weaveAngleDeg: params?.weaveAngleDeg ?? DEFAULT_RIBBON_PARAMS.weaveAngleDeg,
     tension: params?.tension ?? DEFAULT_RIBBON_PARAMS.tension,
-    cornerStyle: params?.cornerStyle ?? DEFAULT_RIBBON_PARAMS.cornerStyle,
+    cornerStyle:
+      params?.cornerStyle !== undefined ? params.cornerStyle : DEFAULT_RIBBON_PARAMS.cornerStyle,
+    vertexCornerStyle:
+      params?.vertexCornerStyle !== undefined
+        ? params.vertexCornerStyle
+        : DEFAULT_RIBBON_PARAMS.vertexCornerStyle,
   };
 
   if (typeof resolved.ribbonWidth !== "number" || !Number.isFinite(resolved.ribbonWidth) || resolved.ribbonWidth <= 0) {
@@ -52,7 +79,12 @@ export function resolveRibbonParams(params?: Partial<RibbonParams>): RibbonParam
   }
   if (!isCornerStyle(resolved.cornerStyle)) {
     throw new Error(
-      `cornerStyle must be "round", "sharp", "pike", or "pinched", received ${String(resolved.cornerStyle)}`,
+      `cornerStyle must be "round", "sharp", "pike", "pinched", or "arc", received ${String(resolved.cornerStyle)}`,
+    );
+  }
+  if (!isVertexCornerSetting(resolved.vertexCornerStyle)) {
+    throw new Error(
+      `vertexCornerStyle must be "inherit", "round", "sharp", "pike", "pinched", or "bevel", received ${String(resolved.vertexCornerStyle)}`,
     );
   }
 

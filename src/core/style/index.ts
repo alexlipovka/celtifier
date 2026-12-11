@@ -14,15 +14,19 @@ export {
   getPaletteColors,
 } from "./palettes.ts";
 export {
+  CORNER_JOINS,
+  DEFAULT_MITER_LIMIT,
   DEFAULT_PROJECT_STYLE,
   DEFAULT_RIBBON_STROKE_STYLE,
   RIBBON_STYLES,
+  isCornerJoin,
   resolveProjectStyle,
   resolveRibbonStrokeStyle,
   resolveStrandColor,
 } from "./params.ts";
 export type {
   ColorMode,
+  CornerJoin,
   ProjectStyle,
   ResolvedTheme,
   RibbonStrokeStyle,

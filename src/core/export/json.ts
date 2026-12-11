@@ -1,5 +1,5 @@
-import { isCornerStyle, resolveRibbonParams } from "../curves/index.ts";
-import type { CornerStyle, RibbonParams } from "../curves/index.ts";
+import { isCornerStyle, isVertexCornerStyle, resolveRibbonParams } from "../curves/index.ts";
+import type { CornerStyle, RibbonParams, VertexCornerStyle } from "../curves/index.ts";
 import { HalfEdgeMesh } from "../mesh/index.ts";
 import type { EdgeState } from "../mesh/index.ts";
 import { resolveProjectStyle, resolveRibbonStrokeStyle } from "../style/index.ts";
@@ -41,6 +41,11 @@ export interface ProjectCornerOverride {
   readonly cornerStyle: CornerStyle;
 }
 
+export interface ProjectVertexCornerOverride {
+  readonly vertexId: string;
+  readonly cornerStyle: VertexCornerStyle;
+}
+
 export interface ProjectAppearance {
   readonly ribbonStroke?: Partial<RibbonStrokeStyle>;
   readonly style?: Partial<ProjectStyle>;
@@ -57,6 +62,7 @@ export interface ProjectData {
   readonly faces: readonly ProjectFace[];
   readonly edgeStates: readonly ProjectEdgeState[];
   readonly cornerOverrides: readonly ProjectCornerOverride[];
+  readonly vertexCornerOverrides?: readonly ProjectVertexCornerOverride[];
   readonly ribbon: RibbonParams;
   readonly ribbonStroke: RibbonStrokeStyle;
   readonly style: ProjectStyle;
@@ -109,6 +115,9 @@ function validateRibbonObject(raw: unknown): RibbonParams {
     weaveAngleDeg: raw.weaveAngleDeg as RibbonParams["weaveAngleDeg"],
     tension: raw.tension as RibbonParams["tension"],
     cornerStyle: raw.cornerStyle as RibbonParams["cornerStyle"],
+    ...(raw.vertexCornerStyle !== undefined
+      ? { vertexCornerStyle: raw.vertexCornerStyle as RibbonParams["vertexCornerStyle"] }
+      : {}),
   });
 }
 
@@ -180,6 +189,37 @@ function validateCornerOverrides(raw: unknown, vertexIds: ReadonlySet<string>): 
       throw new Error(`Invalid cornerStyle "${String(item.cornerStyle)}" at ${label}`);
     }
     overrides.push({ vertices, cornerStyle: item.cornerStyle });
+  }
+  return overrides;
+}
+
+function validateVertexCornerOverrides(
+  raw: unknown,
+  vertexIds: ReadonlySet<string>,
+): ProjectVertexCornerOverride[] {
+  if (!Array.isArray(raw)) {
+    throw new Error("vertexCornerOverrides must be an array");
+  }
+  const seenVertices = new Set<string>();
+  const overrides: ProjectVertexCornerOverride[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const item: unknown = raw[i];
+    if (!isPlainObject(item)) {
+      throw new Error(`vertexCornerOverrides[${i}] must be an object`);
+    }
+    const label = `vertexCornerOverrides[${i}]`;
+    const vertexId = assertNonEmptyString(item.vertexId, `${label}.vertexId`);
+    if (!vertexIds.has(vertexId)) {
+      throw new Error(`${label} references unknown vertex "${vertexId}"`);
+    }
+    if (seenVertices.has(vertexId)) {
+      throw new Error(`Duplicate vertexCornerOverrides entry for vertex "${vertexId}"`);
+    }
+    seenVertices.add(vertexId);
+    if (!isVertexCornerStyle(item.cornerStyle)) {
+      throw new Error(`Invalid cornerStyle "${String(item.cornerStyle)}" at ${label}`);
+    }
+    overrides.push({ vertexId, cornerStyle: item.cornerStyle });
   }
   return overrides;
 }
@@ -277,6 +317,10 @@ function validateProjectStructure(raw: unknown): ProjectData {
 
   const ribbon = validateRibbonObject(raw.ribbon);
   const cornerOverrides = isV1 ? [] : validateCornerOverrides(raw.cornerOverrides, vertexIds);
+  const vertexCornerOverrides =
+    isV1 || raw.vertexCornerOverrides === undefined
+      ? []
+      : validateVertexCornerOverrides(raw.vertexCornerOverrides, vertexIds);
   const ribbonStroke = isV1
     ? resolveRibbonStrokeStyle()
     : validateStyleObject(raw.ribbonStroke, "ribbonStroke", resolveRibbonStrokeStyle);
@@ -285,7 +329,16 @@ function validateProjectStructure(raw: unknown): ProjectData {
     raw.generator !== undefined ? validateGeneratorMetadata(raw.generator) : undefined;
 
   return createProjectData(
-    { vertices, faces, edgeStates, cornerOverrides, ribbon, ribbonStroke, style },
+    {
+      vertices,
+      faces,
+      edgeStates,
+      cornerOverrides,
+      vertexCornerOverrides,
+      ribbon,
+      ribbonStroke,
+      style,
+    },
     generator,
   );
 }
@@ -324,6 +377,13 @@ export function meshToProjectData(
     });
   }
 
+  const vertexCornerOverrides: ProjectVertexCornerOverride[] = [];
+  for (const v of mesh.getVertices()) {
+    if (v.cornerStyle !== undefined) {
+      vertexCornerOverrides.push({ vertexId: v.id, cornerStyle: v.cornerStyle });
+    }
+  }
+
   const validatedGen =
     generator !== undefined ? validateGeneratorMetadata(generator) : undefined;
 
@@ -333,6 +393,7 @@ export function meshToProjectData(
       faces,
       edgeStates,
       cornerOverrides,
+      vertexCornerOverrides,
       ribbon: resolveRibbonParams(ribbon),
       ribbonStroke: resolveRibbonStrokeStyle(appearance?.ribbonStroke),
       style: resolveProjectStyle(appearance?.style),
@@ -374,6 +435,9 @@ function buildMeshFromValidatedProject(validated: ProjectData): HalfEdgeMesh {
       throw new Error(`cornerOverrides entry [${vA}, ${vB}] must target a wall edge`);
     }
     mesh.setEdgeCornerStyle(edge.id, entry.cornerStyle);
+  }
+  for (const entry of validated.vertexCornerOverrides ?? []) {
+    mesh.setVertexCornerStyle(entry.vertexId, entry.cornerStyle);
   }
 
   return mesh;

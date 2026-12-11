@@ -1,11 +1,16 @@
-import { DEFAULT_RIBBON_STROKE_STYLE, resolveRibbonStrokeStyle } from "../style/index.ts";
+import {
+  CORNER_JOINS,
+  DEFAULT_MITER_LIMIT,
+  DEFAULT_RIBBON_STROKE_STYLE,
+  isCornerJoin,
+  resolveRibbonStrokeStyle,
+} from "../style/index.ts";
 import type { CornerJoin, FabricationOptions, ResolvedFabricationOptions } from "./types.ts";
 
-export const DEFAULT_FABRICATION_CHORD_TOLERANCE = 0.05;
-export const DEFAULT_FABRICATION_MITER_LIMIT = 2.5;
-export const CORNER_JOINS: readonly CornerJoin[] = ["round", "miter"];
+export { CORNER_JOINS, isCornerJoin };
 
-const VALID_CORNER_JOINS: ReadonlySet<CornerJoin> = new Set(CORNER_JOINS);
+export const DEFAULT_FABRICATION_CHORD_TOLERANCE = 0.05;
+export const DEFAULT_FABRICATION_MITER_LIMIT = DEFAULT_MITER_LIMIT;
 
 export const DEFAULT_FABRICATION_OPTIONS: ResolvedFabricationOptions = {
   chordTolerance: DEFAULT_FABRICATION_CHORD_TOLERANCE,
@@ -14,10 +19,6 @@ export const DEFAULT_FABRICATION_OPTIONS: ResolvedFabricationOptions = {
   ribbonStroke: DEFAULT_RIBBON_STROKE_STYLE,
   mergeSilhouette: false,
 };
-
-export function isCornerJoin(value: unknown): value is CornerJoin {
-  return typeof value === "string" && VALID_CORNER_JOINS.has(value as CornerJoin);
-}
 
 /** Merge partial fabrication options with defaults and validate all fields. */
 export function resolveFabricationOptions(

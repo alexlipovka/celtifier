@@ -1,8 +1,8 @@
 import type { KnotTopology } from "../knot/index.ts";
 import type { BoundingBox, Vec2 } from "../math/index.ts";
-import type { RibbonStrokeStyle } from "../style/index.ts";
+import type { CornerJoin, RibbonStrokeStyle } from "../style/index.ts";
 
-export type CornerJoin = "round" | "miter";
+export type { CornerJoin };
 
 export interface FabricationPolygon {
   /** Outer contour ordered counter-clockwise (positive signed area). */

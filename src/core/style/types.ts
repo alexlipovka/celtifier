@@ -1,4 +1,5 @@
 export type RibbonStyle = "solid" | "outlined" | "double";
+export type CornerJoin = "round" | "miter";
 
 export interface RibbonStrokeStyle {
   readonly ribbonStyle: RibbonStyle;
@@ -8,6 +9,8 @@ export interface RibbonStrokeStyle {
   readonly outlineColor: string | null;
   /** Hollow slit width of `"double"` ribbons as a fraction of `ribbonWidth`, in (0, 1). */
   readonly doubleGapRatio: number;
+  /** Outer join style for sharp corners (`"round"` or `"miter"`). */
+  readonly cornerJoin: CornerJoin;
 }
 
 export type ColorMode = "single" | "palette";
