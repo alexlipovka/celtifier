@@ -33,6 +33,12 @@ export const DARK_THEME_COLORS: ThemeColorDefaults = {
   ink: THEME_INK.dark,
 };
 
+/** Centerline colour of the highlighted strand, by theme. */
+export const HIGHLIGHT_ACCENT: Readonly<Record<ResolvedTheme, string>> = { light: "#38bdf8", dark: "#0284c7" };
+
+/** Highlight centerline colour for a strand already drawn in the accent colour. */
+export const HIGHLIGHT_ACCENT_ALTERNATE = "#f59e0b";
+
 /** Resolve a theme preference against the host dark-mode flag. */
 export function resolveTheme(preference: ThemePreference, systemDark: boolean): ResolvedTheme {
   if (preference === "system") {

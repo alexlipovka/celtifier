@@ -1,4 +1,5 @@
 import { planKnotPaint } from "../../core/index.ts";
+import { HIGHLIGHT_ACCENT, HIGHLIGHT_ACCENT_ALTERNATE } from "../../editor/theme.ts";
 import type { ResolvedTheme, RibbonStrokeStyle } from "../../core/index.ts";
 
 export const DIMMED_STRAND_ALPHA = 0.22;
@@ -58,9 +59,9 @@ export function planKnotRibbonStrokes(input: KnotRibbonPlanInput): RibbonStrokeO
   let centerline: { color: string; width: number } | null = null;
   if (highlightedIndex >= 0) {
     const baseColor = (input.strandColors[highlightedIndex] ?? inkColor).toLowerCase();
-    const accent = input.theme === "dark" ? "#0284c7" : "#38bdf8";
+    const accent = HIGHLIGHT_ACCENT[input.theme];
     centerline = {
-      color: baseColor === accent ? "#f59e0b" : accent,
+      color: baseColor === accent ? HIGHLIGHT_ACCENT_ALTERNATE : accent,
       width: Math.max(1.5, Math.min(3, ribbonWidth * 0.22)),
     };
     ops.push({ pass: "centerline", index: highlightedIndex, ...centerline, cap: "round", alpha: 1 });
