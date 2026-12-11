@@ -13,6 +13,7 @@ import { CanvasViewport } from "./ui/CanvasViewport.tsx";
 import type { CanvasViewportHandle } from "./ui/CanvasViewport.tsx";
 import { Inspector } from "./ui/Inspector.tsx";
 import { StatusPill } from "./ui/StatusPill.tsx";
+import { defaultInspectorOpen } from "./ui/studioHelpers.ts";
 import { ToolRail } from "./ui/ToolRail.tsx";
 import { useKeyboardShortcuts } from "./ui/useKeyboardShortcuts.ts";
 import "./index.css";
@@ -62,6 +63,14 @@ export function App({ ctx = defaultEditorContext }: AppProps) {
     if (!hydratedRef.current) {
       hydratedRef.current = true;
       const loaded = loadWorkspace(storage);
+      if (loaded.uiPrefs.inspectorOpen === undefined) {
+        ctx.ui.getState().setInspectorOpen(
+          defaultInspectorOpen({
+            coarsePointer: window.matchMedia?.("(pointer: coarse)").matches ?? false,
+            viewportWidth: window.innerWidth,
+          }),
+        );
+      }
       ctx.ui.getState().applyUiPreferences(loaded.uiPrefs);
       ctx.doc.getState().replaceProjectAndClearHistory(loaded.project);
       if (loaded.warning !== null) {
@@ -96,6 +105,20 @@ export function App({ ctx = defaultEditorContext }: AppProps) {
     media.addEventListener("change", onMediaChange);
     return () => {
       media.removeEventListener("change", onMediaChange);
+    };
+  }, [ctx]);
+
+  useEffect(() => {
+    const onPointerDown = (e: PointerEvent): void => {
+      const type = e.pointerType;
+      const transient = ctx.transient.getState();
+      if ((type === "mouse" || type === "touch" || type === "pen") && type !== transient.lastPointerType) {
+        transient.setLastPointerType(type);
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown, { capture: true });
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown, { capture: true });
     };
   }, [ctx]);
 

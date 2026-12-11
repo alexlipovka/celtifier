@@ -1,7 +1,7 @@
 .studio-shell {
   position: relative;
   width: 100vw;
-  height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   background: var(--studio-bg);
   color: var(--studio-text);
@@ -304,7 +304,7 @@
   top: 60px;
   right: 12px;
   width: 268px;
-  max-height: calc(100vh - 122px);
+  max-height: calc(100dvh - 122px);
   display: flex;
   flex-direction: column;
   z-index: 20;
@@ -639,4 +639,97 @@
 .studio-swatch.is-active {
   outline: 2px solid currentColor;
   outline-offset: 1px;
+}
+
+/* ===== Touch & coarse-pointer chrome ===== */
+
+.studio-shell {
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.studio-inspector-body {
+  overscroll-behavior: contain;
+}
+
+/* Fine pointers (incl. touch laptops driven by a mouse) keep the dense layout. */
+@media (pointer: coarse) {
+  .studio-btn,
+  .studio-pill-btn,
+  .studio-seg-btn,
+  .studio-view-switch .studio-seg-btn,
+  .studio-input,
+  .studio-select {
+    height: 44px;
+  }
+
+  .studio-popover-export .studio-seg-btn {
+    min-height: 44px;
+  }
+
+  .studio-icon-btn {
+    width: 44px;
+  }
+
+  .studio-section-toggle {
+    min-height: 44px;
+  }
+
+  .studio-color-input {
+    width: 44px;
+    height: 32px;
+  }
+
+  .studio-range {
+    height: 44px;
+  }
+
+  .studio-swatch-strip {
+    gap: 8px;
+  }
+
+  .studio-swatch {
+    width: 28px;
+    height: 28px;
+  }
+
+  .studio-status-pill {
+    height: 44px;
+  }
+
+  /* No keyboard to hint at; frees toolbar width for the larger targets. */
+  .studio-kbd {
+    display: none;
+  }
+
+  /* Toolbars are ~14px taller, so panels below them move down. */
+  .studio-inspector,
+  .studio-floating-inspector-collapsed {
+    top: 74px;
+  }
+
+  .studio-inspector {
+    max-height: calc(100dvh - 148px);
+  }
+
+  /* Crowded spots: keep the visual size and grow only an invisible centred 44px hit area. */
+  .studio-btn-compact,
+  .studio-warning-close,
+  .studio-swatch {
+    position: relative;
+  }
+
+  .studio-btn-compact {
+    height: 22px;
+  }
+
+  .studio-btn-compact::after,
+  .studio-warning-close::after,
+  .studio-swatch::after {
+    content: "";
+    position: absolute;
+    inset: min(0px, calc(50% - 22px));
+  }
 }
