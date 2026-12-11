@@ -127,10 +127,12 @@ export function applyGenerator<K extends GeneratorKind>(
       doc.cancelTransaction();
     }
 
-    const nextProject = meshToProjectData(mesh, doc.project.ribbon, {
-      kind,
-      options: { ...options },
-    });
+    const nextProject = meshToProjectData(
+      mesh,
+      doc.project.ribbon,
+      { kind, options: { ...options } },
+      doc.project,
+    );
     doc.setProject(nextProject);
     ui.setPinnedStrandId(null);
     ui.clearWarning();

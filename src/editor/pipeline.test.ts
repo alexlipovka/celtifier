@@ -1,6 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import {
+  DEFAULT_PROJECT_STYLE,
   DEFAULT_RIBBON_PARAMS,
+  DEFAULT_RIBBON_STROKE_STYLE,
   PROJECT_SCHEMA_VERSION,
   generateMatrixMesh,
   meshToProjectData,
@@ -71,7 +73,10 @@ describe("KnotPipeline", () => {
       vertices: [],
       faces: [],
       edgeStates: [],
+      cornerOverrides: [],
       ribbon: DEFAULT_RIBBON_PARAMS,
+      ribbonStroke: DEFAULT_RIBBON_STROKE_STYLE,
+      style: DEFAULT_PROJECT_STYLE,
     };
     const pipeline = new KnotPipeline();
     const state = pipeline.evaluate(emptyProject);

@@ -12,6 +12,8 @@ import {
   sub,
 } from "../math/index.ts";
 import type { Vec2 } from "../math/index.ts";
+import { isCornerStyle } from "../curves/params.ts";
+import type { CornerStyle } from "../curves/types.ts";
 import type { Edge, EdgeState, Face, HalfEdge, Vertex } from "./types.ts";
 
 const ANGLE_EPS = 1e-9;
@@ -324,6 +326,10 @@ export class HalfEdgeMesh {
       let he = existingDirected[i];
       if (he) {
         he.face = faceId;
+        const edge = this.requireEdge(he.edge);
+        if (edge.state !== "wall") {
+          delete edge.cornerStyle;
+        }
       } else {
         const heId = this.allocateId("he", this.halfEdges, () => this.nextHalfEdgeCounter++);
         const twinId = this.allocateId("he", this.halfEdges, () => this.nextHalfEdgeCounter++);
@@ -650,6 +656,9 @@ export class HalfEdgeMesh {
       return;
     }
     edge.state = state;
+    if (state !== "wall") {
+      delete edge.cornerStyle;
+    }
   }
 
   toggleEdgeState(edgeId: string): EdgeState {
@@ -657,8 +666,28 @@ export class HalfEdgeMesh {
     if (this.isBoundaryEdge(edgeId)) {
       return "wall";
     }
-    edge.state = edge.state === "cross" ? "wall" : "cross";
+    this.setEdgeState(edgeId, edge.state === "cross" ? "wall" : "cross");
     return edge.state;
+  }
+
+  getEdgeCornerStyle(edgeId: string): CornerStyle | undefined {
+    return this.requireEdge(edgeId).cornerStyle;
+  }
+
+  /** Override the global corner style on a boundary edge or interior wall; throws on non-wall edges. */
+  setEdgeCornerStyle(edgeId: string, cornerStyle: CornerStyle): void {
+    const edge = this.requireEdge(edgeId);
+    if (!isCornerStyle(cornerStyle)) {
+      throw new Error(`Invalid cornerStyle "${String(cornerStyle)}"`);
+    }
+    if (this.getEffectiveEdgeState(edgeId) !== "wall") {
+      throw new Error(`Corner overrides require a wall edge; edge "${edgeId}" is "${edge.state}"`);
+    }
+    edge.cornerStyle = cornerStyle;
+  }
+
+  clearEdgeCornerStyle(edgeId: string): void {
+    delete this.requireEdge(edgeId).cornerStyle;
   }
 
   findEdgeBetween(v0: string, v1: string): Edge | null {

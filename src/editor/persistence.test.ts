@@ -399,7 +399,7 @@ describe("exportController - JSON export and import", () => {
     const json = exportProjectJson(project);
     const parsed = JSON.parse(json) as Record<string, unknown>;
 
-    expect(parsed.version).toBe(1);
+    expect(parsed.version).toBe(2);
     expect(parsed.themePreference).toBeUndefined();
     expect(parsed.customInkColor).toBeUndefined();
     expect(parsed.colorByStrand).toBeUndefined();

@@ -2,16 +2,70 @@ import { resolveRibbonParams } from "../curves/index.ts";
 import { cubicBezierBounds } from "../math/index.ts";
 import type { BoundingBox, CubicBezier } from "../math/index.ts";
 import type { KnotGeometry } from "../ribbon/index.ts";
+import { resolveRibbonStrokeStyle, resolveStrandColor, THEME_INK } from "../style/index.ts";
+import type { ProjectStyle, ResolvedTheme, RibbonStrokeStyle } from "../style/index.ts";
 
 export interface SvgExportOptions {
+  /** Ink color; overrides `style.inkColor` and the theme ink. */
   readonly strokeColor?: string;
   readonly backgroundColor?: string;
   readonly padding?: number;
+  /** Explicit cycled strand colors; ignored when `style` is given. */
   readonly strandColors?: readonly string[];
+  readonly ribbonStroke?: Partial<RibbonStrokeStyle>;
+  /** Resolves strand colors from color mode, palette and per-strand overrides. */
+  readonly style?: ProjectStyle;
+  /** Theme used for theme-adaptive palettes and the default ink; defaults to `"light"`. */
+  readonly theme?: ResolvedTheme;
 }
 
-const DEFAULT_STROKE_COLOR = "#1e293b";
 const DEFAULT_HALO_COLOR = "#ffffff";
+
+type LayerRole = "stroke" | "outline" | "fill" | "rails" | "slit";
+
+interface StrokeLayer {
+  readonly role: LayerRole;
+  readonly color: string;
+  readonly width: number;
+}
+
+/** Concentric stroke layers, outermost first; the outermost always spans exactly `ribbonWidth`. */
+function ribbonLayers(
+  stroke: RibbonStrokeStyle,
+  ribbonWidth: number,
+  strandColor: string,
+  inkColor: string,
+  haloColor: string,
+): StrokeLayer[] {
+  if (stroke.ribbonStyle === "double") {
+    return [
+      { role: "rails", color: strandColor, width: ribbonWidth },
+      { role: "slit", color: haloColor, width: ribbonWidth * stroke.doubleGapRatio },
+    ];
+  }
+  if (stroke.ribbonStyle === "outlined") {
+    const outlineColor = stroke.outlineColor ?? inkColor;
+    const layers: StrokeLayer[] = [{ role: "outline", color: outlineColor, width: ribbonWidth }];
+    const innerWidth = ribbonWidth - 2 * stroke.outlineWidth;
+    if (innerWidth > 0) {
+      // A fill matching its outline would erase the border, so hollow it out instead.
+      const fillColor = strandColor === outlineColor ? haloColor : strandColor;
+      layers.push({ role: "fill", color: fillColor, width: innerWidth });
+    }
+    return layers;
+  }
+  return [{ role: "stroke", color: strandColor, width: ribbonWidth }];
+}
+
+function strokePath(
+  cls: string | null,
+  d: string,
+  layer: StrokeLayer,
+  linecap: "round" | "butt",
+): string {
+  const classAttr = cls !== null ? `class="${cls}" ` : "";
+  return `<path ${classAttr}d="${d}" fill="none" stroke="${escapeXmlAttr(layer.color)}" stroke-width="${formatNumber(layer.width)}" stroke-linecap="${linecap}" stroke-linejoin="round" />`;
+}
 
 function escapeXmlAttr(value: string): string {
   return value
@@ -105,7 +159,10 @@ export function exportToSvg(geometry: KnotGeometry, options?: SvgExportOptions):
     throw new Error(`padding must be a finite number >= 0, received ${String(padding)}`);
   }
 
-  const defaultStroke = options?.strokeColor ?? DEFAULT_STROKE_COLOR;
+  const stroke = resolveRibbonStrokeStyle(options?.ribbonStroke);
+  const theme = options?.theme ?? "light";
+  const style = options?.style;
+  const defaultStroke = options?.strokeColor ?? style?.inkColor ?? THEME_INK[theme];
   const strandColors = options?.strandColors;
   const backgroundColor = options?.backgroundColor;
   const haloColor =
@@ -136,17 +193,20 @@ export function exportToSvg(geometry: KnotGeometry, options?: SvgExportOptions):
   lines.push('  <g class="strands">');
   for (let i = 0; i < geometry.strands.length; i++) {
     const strand = geometry.strands[i]!;
-    const color =
-      strandColors && strandColors.length > 0
-        ? (strandColors[i % strandColors.length] ?? defaultStroke)
-        : defaultStroke;
+    let color = defaultStroke;
+    if (style !== undefined) {
+      color = resolveStrandColor(style, i, theme, defaultStroke);
+    } else if (strandColors && strandColors.length > 0) {
+      color = strandColors[i % strandColors.length] ?? defaultStroke;
+    }
     strandColorById.set(strand.strandId, color);
     lines.push(`    <g id="${escapeXmlAttr(strand.strandId)}">`);
     if (strand.segments.length > 0) {
       const d = closedBezierLoopPath(strand.segments);
-      lines.push(
-        `      <path d="${d}" fill="none" stroke="${escapeXmlAttr(color)}" stroke-width="${formatNumber(params.ribbonWidth)}" stroke-linecap="round" stroke-linejoin="round" />`,
-      );
+      for (const layer of ribbonLayers(stroke, params.ribbonWidth, color, defaultStroke, haloColor)) {
+        const cls = layer.role === "stroke" ? null : `ribbon-${layer.role}`;
+        lines.push(`      ${strokePath(cls, d, layer, "round")}`);
+      }
     }
     lines.push("    </g>");
   }
@@ -165,9 +225,9 @@ export function exportToSvg(geometry: KnotGeometry, options?: SvgExportOptions):
   }
   for (const { bridge, d } of bridgePaths) {
     const bridgeColor = strandColorById.get(bridge.overStrandId) ?? defaultStroke;
-    lines.push(
-      `    <path class="bridge-stroke" d="${d}" fill="none" stroke="${escapeXmlAttr(bridgeColor)}" stroke-width="${formatNumber(params.ribbonWidth)}" stroke-linecap="butt" stroke-linejoin="round" />`,
-    );
+    for (const layer of ribbonLayers(stroke, params.ribbonWidth, bridgeColor, defaultStroke, haloColor)) {
+      lines.push(`    ${strokePath(`bridge-${layer.role}`, d, layer, "butt")}`);
+    }
   }
   lines.push("  </g>");
 

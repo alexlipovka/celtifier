@@ -9,6 +9,7 @@ const HANDLE_SCALE = Math.SQRT1_2;
 const SHARP_HANDLE_SCALE = 0.2;
 const PIKE_HANDLE_SCALE = 0.6;
 const PIKE_FORWARD_WEIGHT = 0.25;
+const PINCHED_HANDLE_SCALE = 0.9;
 
 interface TransitionTangents {
   readonly tIn: Vec2;
@@ -73,6 +74,15 @@ function computeWallTangents(
     };
   }
 
+  if (cornerStyle === "pinched") {
+    return {
+      tIn: outNormal,
+      tOut: inNormal,
+      inScale: PINCHED_HANDLE_SCALE,
+      outScale: PINCHED_HANDLE_SCALE,
+    };
+  }
+
   if (cornerStyle === "pike") {
     const forwardBias = scale(wallForward, PIKE_FORWARD_WEIGHT);
     return {
@@ -127,7 +137,8 @@ function computeTransitionTangents(
   if (step.transition === "straight") {
     return computeStraightTangents(mesh, step, pPrev, pCurr, pNext);
   }
-  return computeWallTangents(mesh, step, pPrev, pCurr, pNext, params.cornerStyle);
+  const cornerStyle = mesh.getEdgeCornerStyle(step.targetEdgeId) ?? params.cornerStyle;
+  return computeWallTangents(mesh, step, pPrev, pCurr, pNext, cornerStyle);
 }
 
 function buildCurveForStrand(

@@ -1,6 +1,6 @@
 import type { CubicBezier } from "../math/index.ts";
 
-export type CornerStyle = "round" | "sharp" | "pike";
+export type CornerStyle = "round" | "sharp" | "pike" | "pinched";
 
 export interface RibbonParams {
   readonly ribbonWidth: number;

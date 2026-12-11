@@ -1,0 +1,128 @@
+import { getPaletteColors, STRAND_PALETTE_IDS } from "./palettes.ts";
+import type {
+  ColorMode,
+  ProjectStyle,
+  ResolvedTheme,
+  RibbonStrokeStyle,
+  RibbonStyle,
+} from "./types.ts";
+
+export const RIBBON_STYLES: readonly RibbonStyle[] = ["solid", "outlined", "double"];
+const COLOR_MODES: readonly ColorMode[] = ["single", "palette"];
+const STRAND_INDEX_KEY = /^(0|[1-9]\d*)$/;
+
+export const DEFAULT_RIBBON_STROKE_STYLE: RibbonStrokeStyle = {
+  ribbonStyle: "solid",
+  outlineWidth: 1.5,
+  outlineColor: null,
+  doubleGapRatio: 0.4,
+};
+
+export const DEFAULT_PROJECT_STYLE: ProjectStyle = {
+  colorMode: "single",
+  paletteId: "studio",
+  strandColors: {},
+  inkColor: null,
+  backgroundColor: null,
+};
+
+function isColor(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function assertNullableColor(value: unknown, label: string): string | null {
+  if (value !== null && !isColor(value)) {
+    throw new Error(`${label} must be a non-empty color string or null, received ${String(value)}`);
+  }
+  return value;
+}
+
+/** Merge partial ribbon stroke options with defaults and validate all fields. */
+export function resolveRibbonStrokeStyle(style?: Partial<RibbonStrokeStyle>): RibbonStrokeStyle {
+  const resolved: RibbonStrokeStyle = {
+    ribbonStyle: style?.ribbonStyle ?? DEFAULT_RIBBON_STROKE_STYLE.ribbonStyle,
+    outlineWidth: style?.outlineWidth ?? DEFAULT_RIBBON_STROKE_STYLE.outlineWidth,
+    outlineColor:
+      style?.outlineColor !== undefined ? style.outlineColor : DEFAULT_RIBBON_STROKE_STYLE.outlineColor,
+    doubleGapRatio: style?.doubleGapRatio ?? DEFAULT_RIBBON_STROKE_STYLE.doubleGapRatio,
+  };
+
+  if (!RIBBON_STYLES.includes(resolved.ribbonStyle)) {
+    throw new Error(
+      `ribbonStyle must be "solid", "outlined", or "double", received ${String(resolved.ribbonStyle)}`,
+    );
+  }
+  const { outlineWidth, doubleGapRatio } = resolved;
+  if (typeof outlineWidth !== "number" || !Number.isFinite(outlineWidth) || outlineWidth <= 0) {
+    throw new Error(`outlineWidth must be a finite number > 0, received ${String(outlineWidth)}`);
+  }
+  if (
+    typeof doubleGapRatio !== "number" ||
+    !Number.isFinite(doubleGapRatio) ||
+    doubleGapRatio <= 0 ||
+    doubleGapRatio >= 1
+  ) {
+    throw new Error(`doubleGapRatio must be a finite number strictly in (0, 1), received ${String(doubleGapRatio)}`);
+  }
+  assertNullableColor(resolved.outlineColor, "outlineColor");
+  return resolved;
+}
+
+/** Merge partial project style with defaults and validate all fields. */
+export function resolveProjectStyle(style?: Partial<ProjectStyle>): ProjectStyle {
+  const colorMode = style?.colorMode ?? DEFAULT_PROJECT_STYLE.colorMode;
+  if (!COLOR_MODES.includes(colorMode)) {
+    throw new Error(`colorMode must be "single" or "palette", received ${String(colorMode)}`);
+  }
+  const paletteId = style?.paletteId ?? DEFAULT_PROJECT_STYLE.paletteId;
+  if (!STRAND_PALETTE_IDS.includes(paletteId)) {
+    throw new Error(`paletteId must be one of ${STRAND_PALETTE_IDS.join(", ")}, received ${String(paletteId)}`);
+  }
+
+  const rawOverrides: unknown = style?.strandColors ?? {};
+  if (typeof rawOverrides !== "object" || rawOverrides === null || Array.isArray(rawOverrides)) {
+    throw new Error("strandColors must be an object keyed by strand index");
+  }
+  const strandColors: Record<string, string> = {};
+  for (const [key, color] of Object.entries(rawOverrides)) {
+    if (!STRAND_INDEX_KEY.test(key)) {
+      throw new Error(`strandColors key "${key}" must be a non-negative integer strand index`);
+    }
+    if (!isColor(color)) {
+      throw new Error(`strandColors["${key}"] must be a non-empty color string`);
+    }
+    strandColors[key] = color;
+  }
+
+  return {
+    colorMode,
+    paletteId,
+    strandColors,
+    inkColor: assertNullableColor(
+      style?.inkColor !== undefined ? style.inkColor : DEFAULT_PROJECT_STYLE.inkColor,
+      "inkColor",
+    ),
+    backgroundColor: assertNullableColor(
+      style?.backgroundColor !== undefined ? style.backgroundColor : DEFAULT_PROJECT_STYLE.backgroundColor,
+      "backgroundColor",
+    ),
+  };
+}
+
+/** Color of strand `index`: per-strand override, else ink in single mode, else the cycled palette color. */
+export function resolveStrandColor(
+  style: ProjectStyle,
+  index: number,
+  theme: ResolvedTheme,
+  inkColor: string,
+): string {
+  const override = style.strandColors[String(index)];
+  if (override !== undefined) {
+    return override;
+  }
+  if (style.colorMode === "single") {
+    return inkColor;
+  }
+  const colors = getPaletteColors(style.paletteId, theme);
+  return colors[index % colors.length]!;
+}

@@ -1,9 +1,11 @@
-import { resolveRibbonParams } from "../curves/index.ts";
-import type { RibbonParams } from "../curves/index.ts";
+import { isCornerStyle, resolveRibbonParams } from "../curves/index.ts";
+import type { CornerStyle, RibbonParams } from "../curves/index.ts";
 import { HalfEdgeMesh } from "../mesh/index.ts";
 import type { EdgeState } from "../mesh/index.ts";
+import { resolveProjectStyle, resolveRibbonStrokeStyle } from "../style/index.ts";
+import type { ProjectStyle, RibbonStrokeStyle } from "../style/index.ts";
 
-export const PROJECT_SCHEMA_VERSION = 1 as const;
+export const PROJECT_SCHEMA_VERSION = 2 as const;
 
 export interface ProjectVertex {
   readonly id: string;
@@ -21,6 +23,16 @@ export interface ProjectEdgeState {
   readonly state: EdgeState;
 }
 
+export interface ProjectCornerOverride {
+  readonly vertices: readonly [string, string];
+  readonly cornerStyle: CornerStyle;
+}
+
+export interface ProjectAppearance {
+  readonly ribbonStroke?: Partial<RibbonStrokeStyle>;
+  readonly style?: Partial<ProjectStyle>;
+}
+
 export interface ProjectGeneratorMetadata {
   readonly kind: string;
   readonly options?: Readonly<Record<string, unknown>>;
@@ -31,7 +43,10 @@ export interface ProjectData {
   readonly vertices: readonly ProjectVertex[];
   readonly faces: readonly ProjectFace[];
   readonly edgeStates: readonly ProjectEdgeState[];
+  readonly cornerOverrides: readonly ProjectCornerOverride[];
   readonly ribbon: RibbonParams;
+  readonly ribbonStroke: RibbonStrokeStyle;
+  readonly style: ProjectStyle;
   readonly generator?: ProjectGeneratorMetadata;
 }
 
@@ -85,28 +100,11 @@ function validateRibbonObject(raw: unknown): RibbonParams {
 }
 
 function createProjectData(
-  vertices: readonly ProjectVertex[],
-  faces: readonly ProjectFace[],
-  edgeStates: readonly ProjectEdgeState[],
-  ribbon: RibbonParams,
+  fields: Omit<ProjectData, "version" | "generator">,
   generator?: ProjectGeneratorMetadata,
 ): ProjectData {
-  return generator !== undefined
-    ? {
-        version: PROJECT_SCHEMA_VERSION,
-        vertices,
-        faces,
-        edgeStates,
-        ribbon,
-        generator,
-      }
-    : {
-        version: PROJECT_SCHEMA_VERSION,
-        vertices,
-        faces,
-        edgeStates,
-        ribbon,
-      };
+  const project: ProjectData = { version: PROJECT_SCHEMA_VERSION, ...fields };
+  return generator !== undefined ? { ...project, generator } : project;
 }
 
 function validateGeneratorMetadata(raw: unknown): ProjectGeneratorMetadata {
@@ -126,13 +124,69 @@ function validateGeneratorMetadata(raw: unknown): ProjectGeneratorMetadata {
   };
 }
 
+function validateVertexPair(
+  raw: unknown,
+  label: string,
+  collection: string,
+  vertexIds: ReadonlySet<string>,
+  seenPairs: Set<string>,
+): [string, string] {
+  if (!Array.isArray(raw) || raw.length !== 2) {
+    throw new Error(`${label}.vertices must be a [string, string] pair`);
+  }
+  const vA = assertNonEmptyString(raw[0], `${label}.vertices[0]`);
+  const vB = assertNonEmptyString(raw[1], `${label}.vertices[1]`);
+  if (vA === vB) {
+    throw new Error(`${label}.vertices must reference two distinct vertices`);
+  }
+  if (!vertexIds.has(vA) || !vertexIds.has(vB)) {
+    throw new Error(`${label} references unknown vertex pair [${vA}, ${vB}]`);
+  }
+  const key = vA < vB ? `${vA}\u0000${vB}` : `${vB}\u0000${vA}`;
+  if (seenPairs.has(key)) {
+    throw new Error(`Duplicate ${collection} entry for vertex pair [${vA}, ${vB}]`);
+  }
+  seenPairs.add(key);
+  return [vA, vB];
+}
+
+function validateCornerOverrides(raw: unknown, vertexIds: ReadonlySet<string>): ProjectCornerOverride[] {
+  if (!Array.isArray(raw)) {
+    throw new Error("cornerOverrides must be an array");
+  }
+  const seenPairs = new Set<string>();
+  const overrides: ProjectCornerOverride[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const item: unknown = raw[i];
+    if (!isPlainObject(item)) {
+      throw new Error(`cornerOverrides[${i}] must be an object`);
+    }
+    const label = `cornerOverrides[${i}]`;
+    const vertices = validateVertexPair(item.vertices, label, "cornerOverrides", vertexIds, seenPairs);
+    if (!isCornerStyle(item.cornerStyle)) {
+      throw new Error(`Invalid cornerStyle "${String(item.cornerStyle)}" at ${label}`);
+    }
+    overrides.push({ vertices, cornerStyle: item.cornerStyle });
+  }
+  return overrides;
+}
+
+function validateStyleObject<T>(raw: unknown, label: string, resolve: (partial: Partial<T>) => T): T {
+  if (!isPlainObject(raw)) {
+    throw new Error(`${label} must be an object`);
+  }
+  return resolve(raw as Partial<T>);
+}
+
 function validateProjectStructure(raw: unknown): ProjectData {
   if (!isPlainObject(raw)) {
     throw new Error("Project root must be an object");
   }
-  if (raw.version !== PROJECT_SCHEMA_VERSION) {
+  // Version 1 predates styling and corner overrides; it upgrades with defaults.
+  const isV1 = raw.version === 1;
+  if (!isV1 && raw.version !== PROJECT_SCHEMA_VERSION) {
     throw new Error(
-      `Unsupported project schema version: ${String(raw.version)} (expected ${PROJECT_SCHEMA_VERSION})`,
+      `Unsupported project schema version: ${String(raw.version)} (expected 1 or ${PROJECT_SCHEMA_VERSION})`,
     );
   }
 
@@ -188,34 +242,14 @@ function validateProjectStructure(raw: unknown): ProjectData {
   if (!Array.isArray(raw.edgeStates)) {
     throw new Error("edgeStates must be an array");
   }
-  const seenPairs = new Map<string, Set<string>>();
+  const seenPairs = new Set<string>();
   const edgeStates: ProjectEdgeState[] = [];
   for (let i = 0; i < raw.edgeStates.length; i++) {
     const item = raw.edgeStates[i];
     if (!isPlainObject(item)) {
       throw new Error(`edgeStates[${i}] must be an object`);
     }
-    if (!Array.isArray(item.vertices) || item.vertices.length !== 2) {
-      throw new Error(`edgeStates[${i}].vertices must be a [string, string] pair`);
-    }
-    const vA = assertNonEmptyString(item.vertices[0], `edgeStates[${i}].vertices[0]`);
-    const vB = assertNonEmptyString(item.vertices[1], `edgeStates[${i}].vertices[1]`);
-    if (vA === vB) {
-      throw new Error(`edgeStates[${i}].vertices must reference two distinct vertices`);
-    }
-    if (!vertexIds.has(vA) || !vertexIds.has(vB)) {
-      throw new Error(`edgeStates[${i}] references unknown vertex pair [${vA}, ${vB}]`);
-    }
-    const [lo, hi] = vA < vB ? [vA, vB] : [vB, vA];
-    let setForLo = seenPairs.get(lo);
-    if (!setForLo) {
-      setForLo = new Set<string>();
-      seenPairs.set(lo, setForLo);
-    }
-    if (setForLo.has(hi)) {
-      throw new Error(`Duplicate edgeStates entry for vertex pair [${vA}, ${vB}]`);
-    }
-    setForLo.add(hi);
+    const [vA, vB] = validateVertexPair(item.vertices, `edgeStates[${i}]`, "edgeStates", vertexIds, seenPairs);
 
     if (typeof item.state !== "string" || !VALID_EDGE_STATES.has(item.state as EdgeState)) {
       throw new Error(
@@ -229,10 +263,18 @@ function validateProjectStructure(raw: unknown): ProjectData {
   }
 
   const ribbon = validateRibbonObject(raw.ribbon);
+  const cornerOverrides = isV1 ? [] : validateCornerOverrides(raw.cornerOverrides, vertexIds);
+  const ribbonStroke = isV1
+    ? resolveRibbonStrokeStyle()
+    : validateStyleObject(raw.ribbonStroke, "ribbonStroke", resolveRibbonStrokeStyle);
+  const style = isV1 ? resolveProjectStyle() : validateStyleObject(raw.style, "style", resolveProjectStyle);
   const generator =
     raw.generator !== undefined ? validateGeneratorMetadata(raw.generator) : undefined;
 
-  return createProjectData(vertices, faces, edgeStates, ribbon, generator);
+  return createProjectData(
+    { vertices, faces, edgeStates, cornerOverrides, ribbon, ribbonStroke, style },
+    generator,
+  );
 }
 
 /** Extract a versioned, serializable `ProjectData` snapshot from `mesh` and optional ribbon/generator settings. */
@@ -240,6 +282,7 @@ export function meshToProjectData(
   mesh: HalfEdgeMesh,
   ribbon?: Partial<RibbonParams>,
   generator?: ProjectGeneratorMetadata,
+  appearance?: ProjectAppearance,
 ): ProjectData {
   const vertices: ProjectVertex[] = mesh.getVertices().map((v) => ({
     id: v.id,
@@ -253,22 +296,36 @@ export function meshToProjectData(
   }));
 
   const edgeStates: ProjectEdgeState[] = [];
+  const cornerOverrides: ProjectCornerOverride[] = [];
   for (const edge of mesh.getEdges()) {
+    const [v0, v1] = mesh.getEdgeEndpoints(edge.id);
+    if (edge.cornerStyle !== undefined) {
+      cornerOverrides.push({ vertices: [v0.id, v1.id], cornerStyle: edge.cornerStyle });
+    }
     if (mesh.isBoundaryEdge(edge.id)) {
       continue;
     }
-    const [v0, v1] = mesh.getEdgeEndpoints(edge.id);
     edgeStates.push({
       vertices: [v0.id, v1.id],
       state: edge.state,
     });
   }
 
-  const resolvedRibbon = resolveRibbonParams(ribbon);
   const validatedGen =
     generator !== undefined ? validateGeneratorMetadata(generator) : undefined;
 
-  return createProjectData(vertices, faces, edgeStates, resolvedRibbon, validatedGen);
+  return createProjectData(
+    {
+      vertices,
+      faces,
+      edgeStates,
+      cornerOverrides,
+      ribbon: resolveRibbonParams(ribbon),
+      ribbonStroke: resolveRibbonStrokeStyle(appearance?.ribbonStroke),
+      style: resolveProjectStyle(appearance?.style),
+    },
+    validatedGen,
+  );
 }
 
 function buildMeshFromValidatedProject(validated: ProjectData): HalfEdgeMesh {
@@ -293,6 +350,17 @@ function buildMeshFromValidatedProject(validated: ProjectData): HalfEdgeMesh {
       );
     }
     mesh.setEdgeState(edge.id, entry.state);
+  }
+  for (const entry of validated.cornerOverrides) {
+    const [vA, vB] = entry.vertices;
+    const edge = mesh.findEdgeBetween(vA, vB);
+    if (!edge) {
+      throw new Error(`cornerOverrides entry references non-existent mesh edge [${vA}, ${vB}]`);
+    }
+    if (mesh.getEffectiveEdgeState(edge.id) !== "wall") {
+      throw new Error(`cornerOverrides entry [${vA}, ${vB}] must target a wall edge`);
+    }
+    mesh.setEdgeCornerStyle(edge.id, entry.cornerStyle);
   }
 
   return mesh;
