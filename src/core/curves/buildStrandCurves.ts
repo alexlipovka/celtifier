@@ -1,7 +1,7 @@
 import type { KnotTopology, Strand, StrandStep } from "../knot/index.ts";
 import { add, dist, len, neg, normalize, perp, scale, sub } from "../math/index.ts";
 import type { CubicBezier, Vec2 } from "../math/index.ts";
-import type { HalfEdge, HalfEdgeMesh } from "../mesh/index.ts";
+import type { HalfEdgeMesh } from "../mesh/index.ts";
 import { resolveRibbonParams } from "./params.ts";
 import type { CornerStyle, RibbonParams, StrandCurve } from "./types.ts";
 
@@ -17,23 +17,12 @@ interface TransitionTangents {
   readonly outScale: number;
 }
 
-function requireHalfEdge(mesh: HalfEdgeMesh, id: string): HalfEdge {
-  const he = mesh.getHalfEdge(id);
-  if (!he) {
-    throw new Error(`Unknown half-edge "${id}"`);
-  }
-  return he;
-}
-
 function getEdgeFrame(
   mesh: HalfEdgeMesh,
   halfEdgeId: string,
 ): { edgeDir: Vec2; inNormal: Vec2; outNormal: Vec2 } {
-  const he = requireHalfEdge(mesh, halfEdgeId);
-  const origin = mesh.getVertex(he.origin);
-  if (!origin) {
-    throw new Error(`Unknown vertex "${he.origin}"`);
-  }
+  const he = mesh.requireHalfEdge(halfEdgeId);
+  const origin = mesh.requireVertex(he.origin);
   const dest = mesh.getHalfEdgeDest(he.id);
   const edgeDir = normalize(sub(dest, origin));
   const inNormal = perp(edgeDir);
@@ -155,7 +144,7 @@ function buildCurveForStrand(
   const points: Vec2[] = new Array<Vec2>(n);
   for (let i = 0; i < n; i++) {
     const step = steps[i]!;
-    const startHe = requireHalfEdge(mesh, step.halfEdgeId);
+    const startHe = mesh.requireHalfEdge(step.halfEdgeId);
     points[i] = mesh.getEdgeMidpoint(startHe.edge);
   }
 

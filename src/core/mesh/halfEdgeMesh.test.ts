@@ -29,7 +29,14 @@ describe("HalfEdgeMesh vertices", () => {
     expect(vNamed.id).toBe("custom-v");
     expect(mesh.getVertex("custom-v")).toEqual(vNamed);
     expect(mesh.addVertex({ x: 5, y: 6 }, undefined, "custom-v").id).toBe("custom-v");
+    expect(mesh.addVertex({ x: 5.02, y: 6.01 }, 0.1, "custom-v").id).toBe("custom-v");
     expect(() => mesh.addVertex({ x: 7, y: 8 }, undefined, "custom-v")).toThrow();
+
+    // Unused explicit id alongside mergeTolerance > 0 must not silently discard explicit id
+    expect(() => mesh.addVertex({ x: 5.02, y: 6.01 }, 0.1, "other-id")).toThrow(/custom-v|other-id/);
+    expect(mesh.getVertex("other-id")).toBeUndefined();
+    const vOther = mesh.addVertex({ x: 5.5, y: 6 }, 0.1, "other-id");
+    expect(vOther.id).toBe("other-id");
 
     // Non-finite coords rejected
     expect(() => mesh.addVertex({ x: Number.NaN, y: 0 })).toThrow();
@@ -357,6 +364,53 @@ describe("HalfEdgeMesh moveVertex deformation & rollback", () => {
     // Invalid: collinear edge (c at (2, 4) collapses top-left and top-right edges or aligns with v12)
     expect(() => mesh.moveVertex(c.id, { x: 2, y: 4 })).toThrow();
     expect(mesh.getVertex(c.id)).toMatchObject({ x: 2.3, y: 1.7 });
+  });
+
+  test("moveVertex rejects crossing non-incident edges/faces, landing in another face, or swallowing a face, and rolls back cleanly", () => {
+    // C-shaped mesh: bottom arm f0, left spine f1, top arm f2
+    const mesh = new HalfEdgeMesh();
+    const b0 = mesh.addVertex({ x: 0, y: 0 });
+    const b1 = mesh.addVertex({ x: 4, y: 0 });
+    const b2 = mesh.addVertex({ x: 4, y: 1 });
+    const b3 = mesh.addVertex({ x: 1, y: 1 });
+    const t0 = mesh.addVertex({ x: 0, y: 3 });
+    const t1 = mesh.addVertex({ x: 1, y: 3 });
+    const t2 = mesh.addVertex({ x: 6, y: 3.2 });
+    const t3 = mesh.addVertex({ x: 6, y: 4 });
+    const t4 = mesh.addVertex({ x: 0, y: 4 });
+
+    mesh.addFace([b0.id, b1.id, b2.id, b3.id]);
+    mesh.addFace([b0.id, b3.id, t1.id, t0.id]);
+    mesh.addFace([t0.id, t1.id, t2.id, t3.id, t4.id]);
+
+    // 1. Move b2 across gap so it lands inside top arm f2 (while f0 stays strictly convex)
+    expect(() => mesh.moveVertex(b2.id, { x: 4, y: 3.5 })).toThrow();
+    expect(mesh.getVertex(b2.id)).toMatchObject({ x: 4, y: 1 });
+
+    // 2. Move b2 completely past top arm f2 so b2 is outside f2, yet incident edges cross f2 (f0 stays strictly convex)
+    expect(() => mesh.moveVertex(b2.id, { x: 5.5, y: 5 })).toThrow();
+    expect(mesh.getVertex(b2.id)).toMatchObject({ x: 4, y: 1 });
+
+    // 3. Move b2 onto another face's vertex t2 (f0 stays strictly convex)
+    expect(() => mesh.moveVertex(b2.id, { x: 6, y: 3.2 })).toThrow();
+    expect(mesh.getVertex(b2.id)).toMatchObject({ x: 4, y: 1 });
+    assertDcelInvariants(mesh, 1);
+
+    // 4. Separate triangle f0 swallowing a smaller triangle f1 with zero edge intersections
+    const twoTris = new HalfEdgeMesh();
+    const p0 = twoTris.addVertex({ x: -2, y: 0 });
+    const p1 = twoTris.addVertex({ x: 4, y: 0 });
+    const tip = twoTris.addVertex({ x: 1, y: 1 });
+    twoTris.addFace([p0.id, p1.id, tip.id]);
+
+    const q0 = twoTris.addVertex({ x: 0, y: 2 });
+    const q1 = twoTris.addVertex({ x: 2, y: 2 });
+    const q2 = twoTris.addVertex({ x: 1, y: 3 });
+    twoTris.addFace([q0.id, q1.id, q2.id]);
+
+    expect(() => twoTris.moveVertex(tip.id, { x: 1, y: 10 })).toThrow();
+    expect(twoTris.getVertex(tip.id)).toMatchObject({ x: 1, y: 1 });
+    assertDcelInvariants(twoTris, 2);
   });
 });
 

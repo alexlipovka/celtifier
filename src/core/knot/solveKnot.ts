@@ -27,14 +27,6 @@ function flipDir(dir: DartDir): DartDir {
   return dir === 1 ? -1 : 1;
 }
 
-function requireHalfEdge(mesh: HalfEdgeMesh, id: string): HalfEdge {
-  const he = mesh.getHalfEdge(id);
-  if (!he) {
-    throw new Error(`Unknown half-edge "${id}"`);
-  }
-  return he;
-}
-
 /**
  * Trace closed Celtic knot strand loops and alternating crossing parity over `mesh`
  * using Mercat's medial-graph dart traversal.
@@ -65,7 +57,7 @@ export function solveKnot(mesh: HalfEdgeMesh): KnotTopology {
           throw new Error(`Medial dart entered boundary half-edge "${curHe.id}"`);
         }
 
-        const targetHe = requireHalfEdge(mesh, curDir === 1 ? curHe.next : curHe.prev);
+        const targetHe = mesh.requireHalfEdge(curDir === 1 ? curHe.next : curHe.prev);
         visited.add(dartKey(curHe.id, curDir));
         visited.add(dartKey(targetHe.id, flipDir(curDir)));
 
@@ -87,10 +79,10 @@ export function solveKnot(mesh: HalfEdgeMesh): KnotTopology {
           } else {
             rec.under = hit;
           }
-          nextHe = requireHalfEdge(mesh, targetHe.twin);
+          nextHe = mesh.requireHalfEdge(targetHe.twin);
           nextDir = flipDir(curDir);
         } else if (transition === "straight") {
-          nextHe = requireHalfEdge(mesh, targetHe.twin);
+          nextHe = mesh.requireHalfEdge(targetHe.twin);
           nextDir = curDir;
         }
 
