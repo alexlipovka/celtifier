@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
+  DEFAULT_PROJECT_STYLE,
   DEFAULT_RIBBON_PARAMS,
+  DEFAULT_RIBBON_STROKE_STYLE,
   deserializeProject,
   dist,
   projectDataToMesh,
@@ -52,11 +54,14 @@ class MemoryStorage implements StorageAdapter {
 
 function emptyProject(): ProjectData {
   return {
-    version: 1,
+    version: 2,
     vertices: [],
     faces: [],
     edgeStates: [],
+    cornerOverrides: [],
     ribbon: { ...DEFAULT_RIBBON_PARAMS },
+    ribbonStroke: DEFAULT_RIBBON_STROKE_STYLE,
+    style: DEFAULT_PROJECT_STYLE,
   };
 }
 

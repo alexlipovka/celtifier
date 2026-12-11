@@ -112,7 +112,7 @@ function findFaceAtPoint(mesh: HalfEdgeMesh, worldPt: Vec2): string | null {
 function deleteFaceFromProject(project: ProjectData, faceId: string): ProjectData {
   const mesh = projectDataToMesh(project);
   mesh.deleteFace(faceId);
-  return meshToProjectData(mesh, project.ribbon, project.generator);
+  return meshToProjectData(mesh, project.ribbon, project.generator, project);
 }
 
 function allocateUniqueId(prefix: string, used: Set<string>, start = 0): string {
@@ -162,7 +162,7 @@ function commitDrawFace(ctx: EditorContext, candidatePoints: readonly DrawDraftP
   const faceId = allocateUniqueId("f", usedFaceIds, usedFaceIds.size);
   mesh.addFace(faceVertexIds, faceId);
 
-  const nextProject = meshToProjectData(mesh, project.ribbon, project.generator);
+  const nextProject = meshToProjectData(mesh, project.ribbon, project.generator, project);
   doc.setProject(nextProject);
   transient.resetDrawDraft();
   ui.clearWarning();

@@ -38,7 +38,7 @@ describe("versioned JSON project serialization", () => {
 
     const project = meshToProjectData(mesh, ribbon, generator);
     expect(project.version).toBe(PROJECT_SCHEMA_VERSION);
-    expect(project.version).toBe(1);
+    expect(project.version).toBe(2);
     expect(project.vertices).toHaveLength(mesh.getVertices().length);
     expect(project.faces).toHaveLength(mesh.getFaces().length);
     expect(project.edgeStates).toHaveLength(4);
@@ -90,7 +90,7 @@ describe("versioned JSON project serialization", () => {
     expect(() => deserializeProject([])).toThrow();
 
     // Unsupported or missing version
-    expect(() => deserializeProject({ ...base, version: 2 })).toThrow(/version/i);
+    expect(() => deserializeProject({ ...base, version: 3 })).toThrow(/version/i);
     expect(() => deserializeProject({ ...base, version: 0 })).toThrow(/version/i);
     expect(() => deserializeProject({ ...base, version: "1" })).toThrow(/version/i);
 
