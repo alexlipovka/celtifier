@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "bun-react-template",
+      "name": "celtifier",
       "dependencies": {
         "clipper2-ts": "^3.0.0",
         "react": "^19",
