@@ -1,3 +1,5 @@
+import type { UiStoreState } from "./uiStore.ts";
+
 export type ThemePreference = "system" | "light" | "dark";
 export type ResolvedTheme = "light" | "dark";
 
@@ -78,6 +80,21 @@ export function resolveCanvasColors(input: CanvasColorInput): ResolvedCanvasColo
     backgroundColor: resolveColorOverride(input.customBackgroundColor, defaults.background),
     inkColor: resolveColorOverride(input.customInkColor, defaults.ink),
   };
+}
+
+/** Resolve effective canvas colors directly from UI store state fields. */
+export function resolveUiCanvasColors(
+  ui: Pick<
+    UiStoreState,
+    "themePreference" | "systemDark" | "customBackgroundColor" | "customInkColor"
+  >,
+): ResolvedCanvasColors {
+  return resolveCanvasColors({
+    themePreference: ui.themePreference,
+    systemDark: ui.systemDark,
+    customBackgroundColor: ui.customBackgroundColor,
+    customInkColor: ui.customInkColor,
+  });
 }
 
 /** Return the deterministic studio strand color palette for a resolved theme. */

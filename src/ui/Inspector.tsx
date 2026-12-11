@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useStore } from "zustand";
 import type { CornerStyle, RibbonParams } from "../core/index.ts";
 import {
@@ -6,7 +6,7 @@ import {
   MAX_VERTEX_SNAP_RADIUS_PX,
   MIN_VERTEX_SNAP_RADIUS_PX,
   applyGenerator,
-  resolveCanvasColors,
+  resolveUiCanvasColors,
 } from "../editor/index.ts";
 import type {
   EditorContext,
@@ -107,8 +107,8 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
   const showMeshOverlay = useStore(ctx.ui, (s) => s.showMeshOverlay);
   const showGrid = useStore(ctx.ui, (s) => s.showGrid);
 
-  const project = useStore(ctx.doc, (s) => s.project);
-  const loopCount = ctx.doc.getState().getDerived().topology.loopCount;
+  const ribbon = useStore(ctx.doc, (s) => s.project.ribbon);
+  const loopCount = useStore(ctx.doc, (s) => s.getDerived().topology.loopCount);
 
   const [generateOpen, setGenerateOpen] = useState(false);
   const [generatorKind, setGeneratorKind] = useState<GeneratorKind>("matrix");
@@ -120,6 +120,8 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
   }));
 
   const txCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => () => txCleanupRef.current?.(), []);
 
   if (!inspectorOpen) {
     return (
@@ -139,7 +141,7 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
     );
   }
 
-  const colors = resolveCanvasColors({
+  const colors = resolveUiCanvasColors({
     themePreference,
     systemDark,
     customBackgroundColor,
@@ -148,14 +150,14 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
   const hasCustomColors = customInkColor !== null || customBackgroundColor !== null;
 
   const startSliderTransaction = (): void => {
+    txCleanupRef.current?.();
     const doc = ctx.doc.getState();
     doc.beginTransaction();
-    txCleanupRef.current?.();
     const finish = (): void => {
-      ctx.doc.getState().commitTransaction();
       window.removeEventListener("pointerup", finish);
       window.removeEventListener("pointercancel", finish);
       txCleanupRef.current = null;
+      ctx.doc.getState().commitTransaction();
     };
     window.addEventListener("pointerup", finish);
     window.addEventListener("pointercancel", finish);
@@ -180,6 +182,17 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
     } else {
       doc.setRibbonParams({ [key]: value });
     }
+  };
+
+  const updateGenField = <K extends GeneratorKind, F extends keyof GeneratorOptionsState[K]>(
+    kind: K,
+    field: F,
+    value: GeneratorOptionsState[K][F],
+  ): void => {
+    setGenOptions((prev) => ({
+      ...prev,
+      [kind]: { ...prev[kind], [field]: value },
+    }));
   };
 
   const handleApplyGenerator = (): void => {
@@ -246,36 +259,28 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
                     min={1}
                     max={24}
                     value={genOptions.matrix.rows}
-                    onChange={(rows) =>
-                      setGenOptions((prev) => ({ ...prev, matrix: { ...prev.matrix, rows } }))
-                    }
+                    onChange={(rows) => updateGenField("matrix", "rows", rows)}
                   />
                   <NumberField
                     label="Cols"
                     min={1}
                     max={24}
                     value={genOptions.matrix.cols}
-                    onChange={(cols) =>
-                      setGenOptions((prev) => ({ ...prev, matrix: { ...prev.matrix, cols } }))
-                    }
+                    onChange={(cols) => updateGenField("matrix", "cols", cols)}
                   />
                   <NumberField
                     label="Width"
                     min={20}
                     step={20}
                     value={genOptions.matrix.width ?? 400}
-                    onChange={(width) =>
-                      setGenOptions((prev) => ({ ...prev, matrix: { ...prev.matrix, width } }))
-                    }
+                    onChange={(width) => updateGenField("matrix", "width", width)}
                   />
                   <NumberField
                     label="Height"
                     min={20}
                     step={20}
                     value={genOptions.matrix.height ?? 300}
-                    onChange={(height) =>
-                      setGenOptions((prev) => ({ ...prev, matrix: { ...prev.matrix, height } }))
-                    }
+                    onChange={(height) => updateGenField("matrix", "height", height)}
                   />
                 </div>
               )}
@@ -287,48 +292,28 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
                     min={1}
                     max={16}
                     value={genOptions.polarRing.rings}
-                    onChange={(rings) =>
-                      setGenOptions((prev) => ({
-                        ...prev,
-                        polarRing: { ...prev.polarRing, rings },
-                      }))
-                    }
+                    onChange={(rings) => updateGenField("polarRing", "rings", rings)}
                   />
                   <NumberField
                     label="Sectors"
                     min={3}
                     max={36}
                     value={genOptions.polarRing.sectors}
-                    onChange={(sectors) =>
-                      setGenOptions((prev) => ({
-                        ...prev,
-                        polarRing: { ...prev.polarRing, sectors },
-                      }))
-                    }
+                    onChange={(sectors) => updateGenField("polarRing", "sectors", sectors)}
                   />
                   <NumberField
                     label="Inner R"
                     min={5}
                     step={5}
                     value={genOptions.polarRing.innerRadius ?? 50}
-                    onChange={(innerRadius) =>
-                      setGenOptions((prev) => ({
-                        ...prev,
-                        polarRing: { ...prev.polarRing, innerRadius },
-                      }))
-                    }
+                    onChange={(innerRadius) => updateGenField("polarRing", "innerRadius", innerRadius)}
                   />
                   <NumberField
                     label="Outer R"
                     min={10}
                     step={10}
                     value={genOptions.polarRing.outerRadius ?? 200}
-                    onChange={(outerRadius) =>
-                      setGenOptions((prev) => ({
-                        ...prev,
-                        polarRing: { ...prev.polarRing, outerRadius },
-                      }))
-                    }
+                    onChange={(outerRadius) => updateGenField("polarRing", "outerRadius", outerRadius)}
                   />
                 </div>
               )}
@@ -340,48 +325,28 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
                     min={1}
                     max={24}
                     value={genOptions.perspective.rows}
-                    onChange={(rows) =>
-                      setGenOptions((prev) => ({
-                        ...prev,
-                        perspective: { ...prev.perspective, rows },
-                      }))
-                    }
+                    onChange={(rows) => updateGenField("perspective", "rows", rows)}
                   />
                   <NumberField
                     label="Cols"
                     min={1}
                     max={24}
                     value={genOptions.perspective.cols}
-                    onChange={(cols) =>
-                      setGenOptions((prev) => ({
-                        ...prev,
-                        perspective: { ...prev.perspective, cols },
-                      }))
-                    }
+                    onChange={(cols) => updateGenField("perspective", "cols", cols)}
                   />
                   <NumberField
                     label="Width"
                     min={20}
                     step={20}
                     value={genOptions.perspective.width ?? 400}
-                    onChange={(width) =>
-                      setGenOptions((prev) => ({
-                        ...prev,
-                        perspective: { ...prev.perspective, width },
-                      }))
-                    }
+                    onChange={(width) => updateGenField("perspective", "width", width)}
                   />
                   <NumberField
                     label="Height"
                     min={20}
                     step={20}
                     value={genOptions.perspective.height ?? 300}
-                    onChange={(height) =>
-                      setGenOptions((prev) => ({
-                        ...prev,
-                        perspective: { ...prev.perspective, height },
-                      }))
-                    }
+                    onChange={(height) => updateGenField("perspective", "height", height)}
                   />
                   <NumberField
                     label="Top Scale"
@@ -389,12 +354,7 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
                     max={1}
                     step={0.05}
                     value={genOptions.perspective.topScale ?? 0.5}
-                    onChange={(topScale) =>
-                      setGenOptions((prev) => ({
-                        ...prev,
-                        perspective: { ...prev.perspective, topScale },
-                      }))
-                    }
+                    onChange={(topScale) => updateGenField("perspective", "topScale", topScale)}
                   />
                 </div>
               )}
@@ -406,36 +366,21 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
                     min={1}
                     max={16}
                     value={genOptions.hexagonal.rows}
-                    onChange={(rows) =>
-                      setGenOptions((prev) => ({
-                        ...prev,
-                        hexagonal: { ...prev.hexagonal, rows },
-                      }))
-                    }
+                    onChange={(rows) => updateGenField("hexagonal", "rows", rows)}
                   />
                   <NumberField
                     label="Cols"
                     min={1}
                     max={16}
                     value={genOptions.hexagonal.cols}
-                    onChange={(cols) =>
-                      setGenOptions((prev) => ({
-                        ...prev,
-                        hexagonal: { ...prev.hexagonal, cols },
-                      }))
-                    }
+                    onChange={(cols) => updateGenField("hexagonal", "cols", cols)}
                   />
                   <NumberField
                     label="Radius"
                     min={8}
                     step={4}
                     value={genOptions.hexagonal.radius ?? 40}
-                    onChange={(radius) =>
-                      setGenOptions((prev) => ({
-                        ...prev,
-                        hexagonal: { ...prev.hexagonal, radius },
-                      }))
-                    }
+                    onChange={(radius) => updateGenField("hexagonal", "radius", radius)}
                   />
                 </div>
               )}
@@ -455,7 +400,7 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
           <div className="studio-section-heading">Ribbon</div>
           <div className="studio-section-content">
             {RIBBON_SLIDERS.map((spec) => {
-              const val = project.ribbon[spec.key];
+              const val = ribbon[spec.key];
               return (
                 <label key={spec.key} className="studio-slider-row">
                   <div className="studio-slider-header">
@@ -485,7 +430,7 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
               <span className="studio-field-label">Corner Style</span>
               <div className="studio-segmented" role="group" aria-label="Corner Style">
                 {CORNER_STYLES.map((style) => {
-                  const active = project.ribbon.cornerStyle === style.id;
+                  const active = ribbon.cornerStyle === style.id;
                   return (
                     <button
                       key={style.id}

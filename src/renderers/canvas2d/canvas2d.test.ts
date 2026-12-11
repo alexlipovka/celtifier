@@ -383,6 +383,86 @@ describe("Canvas2DRenderer", () => {
     }
   });
 
+  test("draws contrasting centerline highlight stroke on hovered/pinned strand only in select mode", () => {
+    const origRaf = globalThis.requestAnimationFrame;
+    const origCancelRaf = globalThis.cancelAnimationFrame;
+    globalThis.requestAnimationFrame = (() => 1) as unknown as typeof requestAnimationFrame;
+    globalThis.cancelAnimationFrame = (() => {}) as typeof cancelAnimationFrame;
+
+    try {
+      // Initial 3x4 matrix has 1 continuous strand
+      const ctx = createEditorContext(createInitialProject());
+      ctx.ui.getState().setShowGrid(false);
+      ctx.ui.getState().setShowMeshOverlay(false);
+      const derived = ctx.doc.getState().getDerived();
+      expect(derived.geometry.strands).toHaveLength(1);
+      const strandId = derived.geometry.strands[0]!.strandId;
+      const expectedCenterlineWidth = Math.max(
+        1.5,
+        Math.min(3, derived.geometry.params.ribbonWidth * 0.22),
+      );
+      const baseStrokeCount =
+        derived.geometry.strands.length + 2 * derived.geometry.bridges.length;
+
+      const { canvas, calls } = createMockCanvas(800, 600);
+      const renderer = new Canvas2DRenderer(canvas, ctx);
+
+      // Baseline (no hover, no pin): no centerline stroke
+      calls.length = 0;
+      renderer.renderNow();
+      const baselinePathStrokes = calls.filter(
+        (c) => c.op === "stroke" && c.args[0] instanceof FakePath2D,
+      );
+      expect(baselinePathStrokes).toHaveLength(baseStrokeCount);
+
+      // Hovered in select mode: draws centerline stroke along strand Path2D (and its over-bridges)
+      ctx.transient.getState().setHover({ hoveredStrandId: strandId });
+      calls.length = 0;
+      renderer.renderNow();
+      const hoveredPathStrokes = calls.filter(
+        (c) => c.op === "stroke" && c.args[0] instanceof FakePath2D,
+      );
+      const hoveredCenterlines = hoveredPathStrokes.filter(
+        (c) => c.state.lineWidth === expectedCenterlineWidth,
+      );
+      expect(hoveredCenterlines.length).toBe(1 + derived.geometry.bridges.length);
+      expect(hoveredCenterlines[0]!.state.globalAlpha).toBe(1);
+      expect(hoveredCenterlines[0]!.state.strokeStyle).not.toBe("#1e293b");
+
+      // Pinned in select mode: still draws centerline stroke even without hover
+      ctx.transient.getState().clearHover();
+      ctx.ui.getState().setPinnedStrandId(strandId);
+      calls.length = 0;
+      renderer.renderNow();
+      const pinnedPathStrokes = calls.filter(
+        (c) => c.op === "stroke" && c.args[0] instanceof FakePath2D,
+      );
+      const pinnedCenterlines = pinnedPathStrokes.filter(
+        (c) => c.state.lineWidth === expectedCenterlineWidth,
+      );
+      expect(pinnedCenterlines.length).toBe(1 + derived.geometry.bridges.length);
+
+      // Outside select mode (draw, breakline, deleteFace): centerline is NOT drawn
+      for (const tool of ["draw", "breakline", "deleteFace"] as const) {
+        ctx.ui.getState().setActiveTool(tool);
+        calls.length = 0;
+        renderer.renderNow();
+        const toolPathStrokes = calls.filter(
+          (c) => c.op === "stroke" && c.args[0] instanceof FakePath2D,
+        );
+        expect(toolPathStrokes).toHaveLength(baseStrokeCount);
+        expect(
+          toolPathStrokes.some((c) => c.state.lineWidth === expectedCenterlineWidth),
+        ).toBe(false);
+      }
+
+      renderer.dispose();
+    } finally {
+      globalThis.requestAnimationFrame = origRaf;
+      globalThis.cancelAnimationFrame = origCancelRaf;
+    }
+  });
+
   test("renders grid, mesh overlay edge/vertex styles, and all tool overlays, and cleans up on dispose", () => {
     const cancelledIds: number[] = [];
     let disconnected = false;

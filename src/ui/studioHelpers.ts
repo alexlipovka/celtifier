@@ -3,6 +3,8 @@ import type {
   DrawMode,
   EditorTool,
   ThemePreference,
+  TransientStoreState,
+  UiStoreState,
 } from "../editor/index.ts";
 
 export interface ToolHintContext {
@@ -10,6 +12,13 @@ export interface ToolHintContext {
   readonly drawMode: DrawMode;
   readonly breaklineMode: BreaklineMode;
   readonly pinnedStrandId: string | null;
+}
+
+export interface StatusReadout {
+  readonly zoomText: string;
+  readonly strandText: string | null;
+  readonly hintText: string;
+  readonly isHintError: boolean;
 }
 
 const THEME_CYCLE_ORDER: readonly ThemePreference[] = ["system", "light", "dark"];
@@ -65,6 +74,38 @@ export function getToolHint(ctx: ToolHintContext): string {
     case "pan":
       return "Drag to pan · Scroll to zoom";
   }
+}
+
+/** Resolve the live status-pill zoom, strand readout, and contextual/error hint text. */
+export function resolveStatusReadout(
+  ui: Pick<UiStoreState, "activeTool" | "drawMode" | "breaklineMode" | "pinnedStrandId">,
+  transient: Pick<TransientStoreState, "camera" | "hoveredStrandId" | "drawDraft">,
+): StatusReadout {
+  const zoomText = formatZoomPercent(transient.camera.zoom);
+
+  let strandText: string | null = null;
+  if (ui.activeTool === "select") {
+    if (ui.pinnedStrandId !== null) {
+      strandText = `Pinned: ${ui.pinnedStrandId}`;
+    } else if (transient.hoveredStrandId !== null) {
+      strandText = `Strand: ${transient.hoveredStrandId}`;
+    }
+  }
+
+  const isHintError =
+    ui.activeTool === "draw" &&
+    !transient.drawDraft.previewValid &&
+    transient.drawDraft.previewError !== null;
+  const hintText = isHintError
+    ? transient.drawDraft.previewError!
+    : getToolHint({
+        activeTool: ui.activeTool,
+        drawMode: ui.drawMode,
+        breaklineMode: ui.breaklineMode,
+        pinnedStrandId: ui.pinnedStrandId,
+      });
+
+  return { zoomText, strandText, hintText, isHintError };
 }
 
 /** Trigger a browser file download from an in-memory string payload. */

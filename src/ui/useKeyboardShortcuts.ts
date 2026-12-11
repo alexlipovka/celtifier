@@ -3,6 +3,7 @@ import type { EditorContext, EditorTool, EditorToolController } from "../editor/
 
 export interface ShortcutTargetLike {
   readonly tagName?: string;
+  readonly type?: string;
   readonly isContentEditable?: boolean;
   getAttribute?: (name: string) => string | null;
 }
@@ -15,6 +16,7 @@ export interface ShortcutKeyboardEvent {
   readonly altKey: boolean;
   readonly shiftKey: boolean;
   readonly repeat: boolean;
+  readonly defaultPrevented?: boolean;
   readonly target: unknown;
   preventDefault(): void;
 }
@@ -24,7 +26,19 @@ export interface KeyboardShortcutActions {
   readonly toolController: Pick<EditorToolController, "onKeyDown" | "cancelActiveTool"> | null;
 }
 
-const EDITABLE_TAG_NAMES = new Set(["INPUT", "TEXTAREA", "SELECT"]);
+const ALWAYS_EDITABLE_TAG_NAMES = new Set(["TEXTAREA", "SELECT"]);
+const NON_TEXT_INPUT_TYPES = new Set([
+  "range",
+  "checkbox",
+  "radio",
+  "color",
+  "button",
+  "submit",
+  "reset",
+  "file",
+  "image",
+  "hidden",
+]);
 
 const SINGLE_KEY_TOOL_MAP: Readonly<Record<string, EditorTool>> = {
   v: "select",
@@ -41,8 +55,18 @@ export function isEditableTarget(target: unknown): boolean {
   }
   const el = target as ShortcutTargetLike;
   const tagName = typeof el.tagName === "string" ? el.tagName.toUpperCase() : "";
-  if (EDITABLE_TAG_NAMES.has(tagName)) {
+  if (ALWAYS_EDITABLE_TAG_NAMES.has(tagName)) {
     return true;
+  }
+  if (tagName === "INPUT") {
+    const rawType =
+      typeof el.type === "string"
+        ? el.type
+        : typeof el.getAttribute === "function"
+          ? el.getAttribute("type")
+          : null;
+    const inputType = typeof rawType === "string" ? rawType.trim().toLowerCase() : "text";
+    return !NON_TEXT_INPUT_TYPES.has(inputType === "" ? "text" : inputType);
   }
   if (el.isContentEditable === true) {
     return true;
@@ -81,7 +105,7 @@ export function handleEditorKeyDown(
   ctx: EditorContext,
   actions: KeyboardShortcutActions,
 ): boolean {
-  if (isEditableTarget(event.target)) {
+  if (event.defaultPrevented || isEditableTarget(event.target)) {
     return false;
   }
 

@@ -72,7 +72,13 @@ function createEmptyDrawDraft(): DrawDraftState {
   };
 }
 
-function validateCamera(camera: CameraState): CameraState {
+/** Collapse IEEE-754 negative zero (`-0`) to canonical `+0`. */
+export function normalizeZero(n: number): number {
+  return n === 0 ? 0 : n;
+}
+
+/** Validate that `camera` has finite coordinates and strictly positive finite zoom. */
+export function assertValidCamera(camera: CameraState): CameraState {
   if (
     !Number.isFinite(camera.x) ||
     !Number.isFinite(camera.y) ||
@@ -101,7 +107,7 @@ export function createTransientStore() {
     brushStroke: null,
     spacePanning: false,
 
-    setCamera: (camera) => set({ camera: validateCamera(camera) }),
+    setCamera: (camera) => set({ camera: assertValidCamera(camera) }),
     setPointer: (pointerScreen, pointerWorld) => set({ pointerScreen, pointerWorld }),
     setHover: (patch) => set(patch),
     clearHover: () =>

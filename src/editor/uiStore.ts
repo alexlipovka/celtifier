@@ -59,18 +59,38 @@ export interface UiStoreState extends UiPreferences {
   applyUiPreferences: (prefs: Partial<UiPreferences>) => void;
 }
 
-function clampSnapRadius(radiusPx: number): number {
-  if (typeof radiusPx !== "number" || !Number.isFinite(radiusPx)) {
-    throw new Error(`vertexSnapRadiusPx must be a finite number, received ${String(radiusPx)}`);
+/** Return a clamped snap radius in `[MIN_VERTEX_SNAP_RADIUS_PX, MAX_VERTEX_SNAP_RADIUS_PX]`, or `null` if invalid. */
+export function sanitizeSnapRadius(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return null;
   }
-  return Math.min(MAX_VERTEX_SNAP_RADIUS_PX, Math.max(MIN_VERTEX_SNAP_RADIUS_PX, radiusPx));
+  return Math.min(MAX_VERTEX_SNAP_RADIUS_PX, Math.max(MIN_VERTEX_SNAP_RADIUS_PX, value));
 }
 
-function validateGridSpacing(spacing: number): number {
-  if (typeof spacing !== "number" || !Number.isFinite(spacing) || spacing <= 0) {
+/** Clamp a finite vertex snap radius to allowed bounds, throwing on non-finite values. */
+export function clampSnapRadius(radiusPx: number): number {
+  const sanitized = sanitizeSnapRadius(radiusPx);
+  if (sanitized === null) {
+    throw new Error(`vertexSnapRadiusPx must be a finite number, received ${String(radiusPx)}`);
+  }
+  return sanitized;
+}
+
+/** Return `value` if it is a finite positive grid spacing, or `null` if invalid. */
+export function sanitizeGridSpacing(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+    return null;
+  }
+  return value;
+}
+
+/** Validate that `spacing` is a finite number > 0, throwing otherwise. */
+export function validateGridSpacing(spacing: number): number {
+  const sanitized = sanitizeGridSpacing(spacing);
+  if (sanitized === null) {
     throw new Error(`gridSpacing must be a finite number > 0, received ${String(spacing)}`);
   }
-  return spacing;
+  return sanitized;
 }
 
 /** Create the low-frequency studio UI store, completely outside undo history. */

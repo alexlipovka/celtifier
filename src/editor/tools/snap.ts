@@ -1,5 +1,6 @@
 import { dist } from "../../core/index.ts";
 import type { HalfEdgeMesh, Vec2, Vertex } from "../../core/index.ts";
+import { normalizeZero } from "../transientStore.ts";
 import type { CameraState } from "../transientStore.ts";
 import type { UiStoreState } from "../uiStore.ts";
 import { worldToScreen } from "./coords.ts";
@@ -18,10 +19,6 @@ export type SnapUiSettings = Pick<
 export interface ResolveSnapOptions {
   readonly excludeVertexId?: string;
   readonly allowVertexSnap?: boolean;
-}
-
-function normalizeZero(n: number): number {
-  return n === 0 ? 0 : n;
 }
 
 /**

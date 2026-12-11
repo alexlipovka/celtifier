@@ -1,29 +1,13 @@
 import type { BoundingBox, HalfEdgeMesh, Vec2 } from "../../core/index.ts";
+import { assertValidCamera, normalizeZero } from "../../editor/transientStore.ts";
 import type { CameraState } from "../../editor/transientStore.ts";
 
 export const DEFAULT_MIN_ZOOM = 0.08;
 export const DEFAULT_MAX_ZOOM = 24;
 
-function normalizeZero(n: number): number {
-  return n === 0 ? 0 : n;
-}
-
 function assertFinitePoint(pt: Vec2, label: string): void {
   if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) {
     throw new Error(`${label} must have finite coordinates, received (${String(pt.x)}, ${String(pt.y)})`);
-  }
-}
-
-function assertValidCamera(camera: CameraState): void {
-  if (
-    !Number.isFinite(camera.x) ||
-    !Number.isFinite(camera.y) ||
-    !Number.isFinite(camera.zoom) ||
-    camera.zoom <= 0
-  ) {
-    throw new Error(
-      `Camera must have finite x, y and zoom > 0, received (${String(camera.x)}, ${String(camera.y)}, ${String(camera.zoom)})`,
-    );
   }
 }
 

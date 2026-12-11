@@ -1,7 +1,7 @@
 import { deserializeProject, exportToSvg, serializeProject } from "../core/index.ts";
 import type { ProjectData } from "../core/index.ts";
 import type { EditorContext } from "./index.ts";
-import { getStrandPalette, resolveCanvasColors } from "./theme.ts";
+import { getStrandPalette, resolveUiCanvasColors } from "./theme.ts";
 
 export type ImportProjectResult =
   | { readonly ok: true }
@@ -48,12 +48,7 @@ export function exportProjectSvg(ctx: EditorContext, options?: ExportSvgOptions)
   const { geometry } = ctx.doc.getState().getDerived();
   const ui = ctx.ui.getState();
 
-  const colors = resolveCanvasColors({
-    themePreference: ui.themePreference,
-    systemDark: ui.systemDark,
-    customBackgroundColor: ui.customBackgroundColor,
-    customInkColor: ui.customInkColor,
-  });
+  const colors = resolveUiCanvasColors(ui);
 
   const strandColors = ui.colorByStrand ? getStrandPalette(colors.resolvedTheme) : undefined;
   const padding = options?.padding ?? DEFAULT_SVG_PADDING;

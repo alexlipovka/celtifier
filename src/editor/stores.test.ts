@@ -7,6 +7,7 @@ import {
   getStrandPalette,
   resolveCanvasColors,
   resolveTheme,
+  resolveUiCanvasColors,
 } from "./theme.ts";
 import { createTransientStore } from "./transientStore.ts";
 import { createUiStore } from "./uiStore.ts";
@@ -59,6 +60,15 @@ describe("theme", () => {
       resolvedTheme: "dark",
       backgroundColor: "#111111",
       inkColor: "#ffeedd",
+    });
+
+    const ui = createUiStore();
+    ui.getState().setThemePreference("dark");
+    ui.getState().setCustomInkColor("#abcdef");
+    expect(resolveUiCanvasColors(ui.getState())).toEqual({
+      resolvedTheme: "dark",
+      backgroundColor: "#0f172a",
+      inkColor: "#abcdef",
     });
   });
 
@@ -221,6 +231,18 @@ describe("documentStore", () => {
     store.getState().commitTransaction();
     expect(store.getState().project).toBe(replacement);
     expect(store.getState().canUndo()).toBe(false);
+
+    // Live vertex position updates preserve ribbon reference and topology loopCount
+    const ribbonBefore = store.getState().project.ribbon;
+    const loopCountBefore = store.getState().getDerived().topology.loopCount;
+    store.getState().updateProjectLive({
+      ...store.getState().project,
+      vertices: store.getState().project.vertices.map((v, idx) =>
+        idx === 0 ? { ...v, x: v.x + 5 } : v,
+      ),
+    });
+    expect(store.getState().project.ribbon).toBe(ribbonBefore);
+    expect(store.getState().getDerived().topology.loopCount).toBe(loopCountBefore);
 
     // Normal edits after replacement track history again
     store.getState().setRibbonParams({ ribbonWidth: 11 });
