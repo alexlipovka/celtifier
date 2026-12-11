@@ -1,5 +1,15 @@
-import { deserializeProject, exportToSvg, serializeProject } from "../core/index.ts";
-import type { ProjectData } from "../core/index.ts";
+import {
+  deserializeProject,
+  exportToSvg,
+  formatFabricationResultToSvg,
+  serializeProject,
+} from "../core/index.ts";
+import type {
+  CornerJoin,
+  FabricationSvgAppearance,
+  FabricationSvgUnit,
+  ProjectData,
+} from "../core/index.ts";
 import type { EditorContext } from "./index.ts";
 import { resolveUiCanvasColors } from "./theme.ts";
 
@@ -10,6 +20,16 @@ export type ImportProjectResult =
 export interface ExportSvgOptions {
   readonly padding?: number;
   readonly transparentBackground?: boolean;
+}
+
+export interface ExportFabricationSvgOptions {
+  readonly appearance?: FabricationSvgAppearance;
+  readonly cornerJoin?: CornerJoin;
+  readonly mergeSilhouette?: boolean;
+  readonly padding?: number;
+  readonly transparentBackground?: boolean;
+  readonly unit?: FabricationSvgUnit;
+  readonly targetWidth?: number;
 }
 
 const DEFAULT_SVG_PADDING = 16;
@@ -49,6 +69,40 @@ export function exportProjectSvg(ctx: EditorContext, options?: ExportSvgOptions)
     strokeColor: colors.inkColor,
     backgroundColor: options?.transparentBackground === true ? undefined : colors.backgroundColor,
     padding: options?.padding ?? DEFAULT_SVG_PADDING,
+    ribbonStroke: project.ribbonStroke,
+    style: project.style,
+    theme: colors.resolvedTheme,
+  });
+}
+
+/**
+ * Export trimmed zero-overlap fabrication SVG using the document's lazy fabrication cache
+ * and resolved project/theme colors.
+ */
+export function exportProjectFabricationSvg(
+  ctx: EditorContext,
+  options?: ExportFabricationSvgOptions,
+): string {
+  const docState = ctx.doc.getState();
+  const { geometry, project } = docState.getDerived();
+  const colors = resolveUiCanvasColors(ctx.ui.getState(), project.style);
+  const appearance = options?.appearance ?? "hairline";
+  const transparent = options?.transparentBackground ?? appearance === "hairline";
+
+  const fabrication = docState.getFabricationOutlines({
+    cornerJoin: options?.cornerJoin,
+    mergeSilhouette: options?.mergeSilhouette,
+  });
+
+  return formatFabricationResultToSvg(fabrication, geometry.params.ribbonWidth, {
+    appearance,
+    cornerJoin: options?.cornerJoin,
+    mergeSilhouette: options?.mergeSilhouette,
+    padding: options?.padding ?? 0,
+    unit: options?.unit ?? "px",
+    targetWidth: options?.targetWidth,
+    strokeColor: colors.inkColor,
+    backgroundColor: transparent ? undefined : colors.backgroundColor,
     ribbonStroke: project.ribbonStroke,
     style: project.style,
     theme: colors.resolvedTheme,

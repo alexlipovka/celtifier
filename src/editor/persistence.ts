@@ -115,6 +115,9 @@ function parseUiPreferences(parsed: Record<string, unknown>): Partial<UiPreferen
   if (typeof parsed.showGrid === "boolean") {
     prefs.showGrid = parsed.showGrid;
   }
+  if (typeof parsed.showFabricationOutlines === "boolean") {
+    prefs.showFabricationOutlines = parsed.showFabricationOutlines;
+  }
   if (typeof parsed.inspectorOpen === "boolean") {
     prefs.inspectorOpen = parsed.inspectorOpen;
   }

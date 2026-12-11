@@ -626,6 +626,58 @@ describe("Canvas2DRenderer", () => {
       globalThis.requestAnimationFrame = origRaf;
     }
   });
+
+  test("lazily renders fabrication outlines wireframe only when showFabricationOutlines is enabled", () => {
+    const origRaf = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = (() => 1) as unknown as typeof requestAnimationFrame;
+    try {
+      const ctx = createEditorContext(createInitialProject());
+      ctx.ui.getState().setShowGrid(false);
+      ctx.ui.getState().setShowMeshOverlay(false);
+
+      let fabCalls = 0;
+      const origGetFab = ctx.doc.getState().getFabricationOutlines;
+      ctx.doc.setState({
+        getFabricationOutlines: (opts) => {
+          fabCalls += 1;
+          return origGetFab(opts);
+        },
+      });
+
+      const { canvas, calls } = createMockCanvas(800, 600);
+      const renderer = new Canvas2DRenderer(canvas, ctx);
+
+      // Default (false): zero fabrication work
+      calls.length = 0;
+      renderer.renderNow();
+      expect(fabCalls).toBe(0);
+      expect(calls.some((c) => c.op === "stroke" && c.state.strokeStyle === "#059669")).toBe(false);
+
+      // Enable showFabricationOutlines: computes and strokes wireframe in light theme
+      ctx.ui.getState().setShowFabricationOutlines(true);
+      calls.length = 0;
+      renderer.renderNow();
+      expect(fabCalls).toBe(1);
+      const lightWireframeStrokes = calls.filter(
+        (c) => c.op === "stroke" && c.args.length === 0 && c.state.strokeStyle === "#059669",
+      );
+      expect(lightWireframeStrokes.length).toBe(1);
+      expect(calls.some((c) => c.op === "closePath")).toBe(true);
+
+      // Dark theme uses dark fabrication wireframe color
+      ctx.ui.getState().setThemePreference("dark");
+      calls.length = 0;
+      renderer.renderNow();
+      const darkWireframeStrokes = calls.filter(
+        (c) => c.op === "stroke" && c.args.length === 0 && c.state.strokeStyle === "#10b981",
+      );
+      expect(darkWireframeStrokes.length).toBe(1);
+
+      renderer.dispose();
+    } finally {
+      globalThis.requestAnimationFrame = origRaf;
+    }
+  });
 });
 
 describe("ViewportController", () => {

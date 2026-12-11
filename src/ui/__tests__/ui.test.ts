@@ -2,6 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { EditorToolController, createEditorContext, startCoonsStaging } from "../../editor/index.ts";
 import { createInitialProject } from "../../editor/pipeline.ts";
 import {
+  EXPORT_TABS,
+  parseTargetWidthInput,
+  resolveFabricationFilename,
+  resolveTargetWidthOnUnitChange,
+} from "../ExportPopover.tsx";
+import {
   cycleThemePreference,
   formatStrandCount,
   formatZoomPercent,
@@ -393,5 +399,26 @@ describe("studioHelpers", () => {
     const readout = resolveStatusReadout(ctx.ui.getState(), ctx.transient.getState());
     expect(readout.hintText).toBe("Drag handles to shape the patch · Enter applies · Esc cancels");
     expect(readout.isHintError).toBe(false);
+  });
+});
+
+describe("ExportPopover helpers", () => {
+  test("exposes Visual SVG and Fabrication SVG tabs and validates targetWidth + unit transitions", () => {
+    expect(EXPORT_TABS.map((t) => t.id)).toEqual(["visual", "fabrication"]);
+
+    expect(parseTargetWidthInput("")).toEqual({ valid: true, value: undefined });
+    expect(parseTargetWidthInput("  ")).toEqual({ valid: true, value: undefined });
+    expect(parseTargetWidthInput("120.5")).toEqual({ valid: true, value: 120.5 });
+    expect(parseTargetWidthInput("0")).toEqual({ valid: false });
+    expect(parseTargetWidthInput("-10")).toEqual({ valid: false });
+    expect(parseTargetWidthInput("abc")).toEqual({ valid: false });
+
+    expect(resolveTargetWidthOnUnitChange("", "px", "mm")).toBe("100");
+    expect(resolveTargetWidthOnUnitChange("100", "mm", "in")).toBe("4");
+    expect(resolveTargetWidthOnUnitChange("4", "in", "px")).toBe("");
+    expect(resolveTargetWidthOnUnitChange("250", "mm", "in")).toBe("250");
+
+    expect(resolveFabricationFilename("hairline")).toBe("celtifier-fabrication-hairline.svg");
+    expect(resolveFabricationFilename("filled")).toBe("celtifier-fabrication-filled.svg");
   });
 });

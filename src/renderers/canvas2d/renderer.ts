@@ -1,5 +1,13 @@
 import { resolveRibbonStrokeStyle } from "../../core/index.ts";
-import type { BoundingBox, CornerStyle, HalfEdgeMesh, KnotGeometry, RibbonParams, Vec2 } from "../../core/index.ts";
+import type {
+  BoundingBox,
+  CornerStyle,
+  HalfEdgeMesh,
+  KnotFabricationResult,
+  KnotGeometry,
+  RibbonParams,
+  Vec2,
+} from "../../core/index.ts";
 import type { EditorContext } from "../../editor/index.ts";
 import type { DerivedKnotState } from "../../editor/pipeline.ts";
 import { resolveStrandColors, resolveUiCanvasColors } from "../../editor/theme.ts";
@@ -40,6 +48,7 @@ interface MeshOverlayPalette {
   readonly vertexHighlightFill: string;
   readonly edgeHover: string;
   readonly cornerOverride: string;
+  readonly fabricationOutline: string;
   readonly symmetryAxis: string;
   readonly gizmo: string;
   readonly coonsGrid: string;
@@ -58,6 +67,7 @@ function getMeshOverlayPalette(theme: ResolvedTheme): MeshOverlayPalette {
       vertexHighlightFill: "#38bdf8",
       edgeHover: "#f43f5e",
       cornerOverride: "#e879f9",
+      fabricationOutline: "#10b981",
       symmetryAxis: "rgba(167, 139, 250, 0.55)",
       gizmo: "#a78bfa",
       coonsGrid: "rgba(56, 189, 248, 0.7)",
@@ -74,6 +84,7 @@ function getMeshOverlayPalette(theme: ResolvedTheme): MeshOverlayPalette {
     vertexHighlightFill: "#0284c7",
     edgeHover: "#e11d48",
     cornerOverride: "#c026d3",
+    fabricationOutline: "#059669",
     symmetryAxis: "rgba(124, 58, 237, 0.45)",
     gizmo: "#7c3aed",
     coonsGrid: "rgba(2, 132, 199, 0.7)",
@@ -407,6 +418,38 @@ function drawExtrudePreview(
     ctx2d.strokeStyle = VALID_DRAW_COLOR;
     ctx2d.stroke();
   }
+}
+
+function drawFabricationOutlines(
+  ctx2d: CanvasRenderingContext2D,
+  fabrication: KnotFabricationResult,
+  zoom: number,
+  palette: MeshOverlayPalette,
+): void {
+  let hasLoop = false;
+  ctx2d.beginPath();
+  for (const strand of fabrication.strands) {
+    for (const loop of strand.hairlineLoops) {
+      if (loop.length < 2) {
+        continue;
+      }
+      hasLoop = true;
+      ctx2d.moveTo(loop[0]!.x, loop[0]!.y);
+      for (let i = 1; i < loop.length; i++) {
+        ctx2d.lineTo(loop[i]!.x, loop[i]!.y);
+      }
+      ctx2d.closePath();
+    }
+  }
+  if (!hasLoop) {
+    return;
+  }
+  ctx2d.setLineDash([]);
+  ctx2d.lineCap = "round";
+  ctx2d.lineJoin = "round";
+  ctx2d.lineWidth = 1.25 / zoom;
+  ctx2d.strokeStyle = palette.fabricationOutline;
+  ctx2d.stroke();
 }
 
 function drawMeshOverlay(
@@ -795,6 +838,10 @@ export class Canvas2DRenderer {
     const coonsDraft = transient.coonsDraft;
     // Symmetry is suspended while a Coons Patch is staged.
     const symmetryActive = ui.symmetry.mode !== "off" && coonsDraft === null;
+
+    if (ui.showFabricationOutlines && coonsDraft === null) {
+      drawFabricationOutlines(ctx2d, doc.getFabricationOutlines(), camera.zoom, overlayPalette);
+    }
 
     if (symmetryActive) {
       drawSymmetryAxes(ctx2d, ui.symmetry, viewBounds, camera.zoom, overlayPalette);
