@@ -5,14 +5,17 @@ import {
   defaultEditorContext,
   loadWorkspace,
   resolveTheme,
+  toPointerKind,
 } from "./editor/index.ts";
 import type { EditorContext } from "./editor/index.ts";
 import type { Viewport3DHandle } from "./renderers/three3d/Viewport3D.tsx";
 import { ActionBar } from "./ui/ActionBar.tsx";
+import { ActionStrip } from "./ui/ActionStrip.tsx";
 import { CanvasViewport } from "./ui/CanvasViewport.tsx";
 import type { CanvasViewportHandle } from "./ui/CanvasViewport.tsx";
 import { Inspector } from "./ui/Inspector.tsx";
 import { StatusPill } from "./ui/StatusPill.tsx";
+import { defaultInspectorOpen } from "./ui/studioHelpers.ts";
 import { ToolRail } from "./ui/ToolRail.tsx";
 import { useKeyboardShortcuts } from "./ui/useKeyboardShortcuts.ts";
 import "./index.css";
@@ -62,6 +65,14 @@ export function App({ ctx = defaultEditorContext }: AppProps) {
     if (!hydratedRef.current) {
       hydratedRef.current = true;
       const loaded = loadWorkspace(storage);
+      if (loaded.uiPrefs.inspectorOpen === undefined) {
+        ctx.ui.getState().setInspectorOpen(
+          defaultInspectorOpen({
+            coarsePointer: window.matchMedia?.("(pointer: coarse)").matches ?? false,
+            viewportWidth: window.innerWidth,
+          }),
+        );
+      }
       ctx.ui.getState().applyUiPreferences(loaded.uiPrefs);
       ctx.doc.getState().replaceProjectAndClearHistory(loaded.project);
       if (loaded.warning !== null) {
@@ -100,6 +111,20 @@ export function App({ ctx = defaultEditorContext }: AppProps) {
   }, [ctx]);
 
   useEffect(() => {
+    const onPointerDown = (e: PointerEvent): void => {
+      const type = toPointerKind(e.pointerType);
+      const transient = ctx.transient.getState();
+      if (type !== transient.lastPointerType) {
+        transient.setLastPointerType(type);
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown, { capture: true });
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown, { capture: true });
+    };
+  }, [ctx]);
+
+  useEffect(() => {
     if (typeof document !== "undefined") {
       document.documentElement.dataset.theme = resolveTheme(themePreference, systemDark);
     }
@@ -119,7 +144,9 @@ export function App({ ctx = defaultEditorContext }: AppProps) {
       {viewMode === "2d" && <ToolRail ctx={ctx} getToolController={getToolController} />}
       <ActionBar ctx={ctx} fitToView={fitToView} />
       <Inspector ctx={ctx} fitToView={fitToView} />
-      <StatusPill ctx={ctx} />
+      <StatusPill ctx={ctx}>
+        <ActionStrip ctx={ctx} getToolController={getToolController} />
+      </StatusPill>
     </main>
   );
 }

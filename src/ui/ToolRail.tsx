@@ -64,6 +64,9 @@ export function ToolRail({ ctx, getToolController }: ToolRailProps) {
   const drawMode = useStore(ctx.ui, (s) => s.drawMode);
   const breaklineMode = useStore(ctx.ui, (s) => s.breaklineMode);
   const cornerBrushStyle = useStore(ctx.ui, (s) => s.cornerBrushStyle);
+  const symmetryOn = useStore(ctx.ui, (s) => s.symmetry.mode !== "off");
+  const snapAngle = useStore(ctx.ui, (s) => s.snapAngle);
+  const lockToNormal = useStore(ctx.ui, (s) => s.lockToNormal);
 
   return (
     <div className="studio-floating-top-left">
@@ -86,6 +89,36 @@ export function ToolRail({ ctx, getToolController }: ToolRailProps) {
           );
         })}
       </nav>
+
+      {activeTool === "select" && symmetryOn && (
+        <div className="studio-panel studio-submode-pill" role="group" aria-label="Symmetry gizmo">
+          <span className="studio-submode-label">Gizmo</span>
+          <button
+            type="button"
+            className={`studio-pill-btn${snapAngle ? " is-active" : ""}`}
+            aria-pressed={snapAngle}
+            title="Snap the symmetry angle to 15° steps (hold Shift to invert)"
+            onClick={() => ctx.ui.getState().setSnapAngle(!snapAngle)}
+          >
+            Snap angle
+          </button>
+        </div>
+      )}
+
+      {activeTool === "extrude" && (
+        <div className="studio-panel studio-submode-pill" role="group" aria-label="Extrude mode">
+          <span className="studio-submode-label">Extrude</span>
+          <button
+            type="button"
+            className={`studio-pill-btn${lockToNormal ? " is-active" : ""}`}
+            aria-pressed={lockToNormal}
+            title="Lock the extrusion to the edge normal (hold Shift to invert)"
+            onClick={() => ctx.ui.getState().setLockToNormal(!lockToNormal)}
+          >
+            Lock to normal
+          </button>
+        </div>
+      )}
 
       {activeTool === "draw" && (
         <div className="studio-panel studio-submode-pill" role="group" aria-label="Draw mode">

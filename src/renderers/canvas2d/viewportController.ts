@@ -1,8 +1,8 @@
 import type { Vec2 } from "../../core/index.ts";
 import type { EditorContext } from "../../editor/index.ts";
 import { screenToWorld } from "../../editor/tools/coords.ts";
-import type { EditorToolController } from "../../editor/tools/toolController.ts";
-import type { CameraState } from "../../editor/transientStore.ts";
+import { CLICK_DRAG_THRESHOLD_PX, type EditorToolController } from "../../editor/tools/toolController.ts";
+import { toPointerKind, type CameraState, type PointerKind } from "../../editor/transientStore.ts";
 import {
   computeFitBounds,
   computeFitToViewCamera,
@@ -13,6 +13,14 @@ import {
 const WHEEL_ZOOM_SENSITIVITY = 0.0015;
 const LINE_SCROLL_PX = 16;
 const PAGE_SCROLL_PX = 400;
+const TOUCH_HOLD_MS = 100;
+
+interface PendingTouch {
+  readonly pointerId: number;
+  readonly downPt: Vec2;
+  readonly shiftKey: boolean;
+  readonly timer: ReturnType<typeof setTimeout>;
+}
 
 function normalizeWheelDeltaY(e: WheelEvent): number {
   if (e.deltaMode === 1) {
@@ -44,6 +52,12 @@ export class ViewportController {
   private panPointerId: number | null = null;
   private lastPanPt: Vec2 | null = null;
   private activeToolPointerId: number | null = null;
+  private activeToolPointerType: PointerKind = "mouse";
+  private pendingTouch: PendingTouch | null = null;
+  /** Two-finger pan/zoom owns every pointer until all of them lift. */
+  private pinching = false;
+  /** Pointers pressed after the tool started; they hold Shift and pinch stays off until all lift. */
+  private readonly modifierPointerIds = new Set<number>();
   private disposed = false;
 
   constructor(canvas: HTMLCanvasElement, ctx: EditorContext, tools: EditorToolController) {
@@ -55,7 +69,7 @@ export class ViewportController {
     canvas.addEventListener("pointerdown", this.handlePointerDown);
     canvas.addEventListener("pointermove", this.handlePointerMove);
     canvas.addEventListener("pointerup", this.handlePointerUp);
-    canvas.addEventListener("pointercancel", this.handlePointerUp);
+    canvas.addEventListener("pointercancel", this.handlePointerCancel);
   }
 
   /** Fit the staged Coons Patch, else the active knot (or mesh vertices fallback), inside the canvas viewport. */
@@ -79,11 +93,15 @@ export class ViewportController {
     this.canvas.removeEventListener("pointerdown", this.handlePointerDown);
     this.canvas.removeEventListener("pointermove", this.handlePointerMove);
     this.canvas.removeEventListener("pointerup", this.handlePointerUp);
-    this.canvas.removeEventListener("pointercancel", this.handlePointerUp);
+    this.canvas.removeEventListener("pointercancel", this.handlePointerCancel);
     this.activePointers.clear();
     this.panPointerId = null;
     this.lastPanPt = null;
     this.activeToolPointerId = null;
+    this.dropPendingTouch();
+    this.pinching = false;
+    this.modifierPointerIds.clear();
+    this.publishToolDrag();
   }
 
   private clientToCanvas(clientX: number, clientY: number): Vec2 {
@@ -139,11 +157,20 @@ export class ViewportController {
     const pt = this.clientToCanvas(e.clientX, e.clientY);
     this.activePointers.set(e.pointerId, pt);
 
+    if (this.pinching) {
+      this.capturePointer(e.pointerId);
+      return;
+    }
+
+    if (this.activeToolPointerId !== null || this.modifierPointerIds.size > 0) {
+      this.modifierPointerIds.add(e.pointerId);
+      this.capturePointer(e.pointerId);
+      return;
+    }
+
     if (this.activePointers.size >= 2) {
-      if (this.activeToolPointerId !== null) {
-        this.tools.cancelActiveTool();
-        this.activeToolPointerId = null;
-      }
+      this.dropPendingTouch();
+      this.pinching = true;
       this.panPointerId = null;
       this.lastPanPt = null;
       this.capturePointer(e.pointerId);
@@ -169,50 +196,94 @@ export class ViewportController {
       return;
     }
 
-    this.activeToolPointerId = e.pointerId;
     this.capturePointer(e.pointerId);
-    this.tools.onPointerDown(pt, { shiftKey: e.shiftKey });
+    if (e.pointerType === "touch") {
+      const timer = setTimeout(() => this.startPendingTouch(), TOUCH_HOLD_MS);
+      this.pendingTouch = { pointerId: e.pointerId, downPt: pt, shiftKey: e.shiftKey, timer };
+      return;
+    }
+    this.startTool(e.pointerId, toPointerKind(e.pointerType), pt, e.shiftKey);
   };
+
+  private startTool(pointerId: number, pointerType: PointerKind, pt: Vec2, shiftKey: boolean): void {
+    this.activeToolPointerId = pointerId;
+    this.activeToolPointerType = pointerType;
+    this.publishToolDrag();
+    this.tools.onPointerDown(pt, { shiftKey, pointerType });
+  }
+
+  private publishToolDrag(): void {
+    const toolDrag = this.activeToolPointerId === null ? null : { pointerType: this.activeToolPointerType };
+    this.ctx.transient.getState().setToolDrag(toolDrag);
+  }
+
+  private dropPendingTouch(): void {
+    if (this.pendingTouch !== null) {
+      clearTimeout(this.pendingTouch.timer);
+      this.pendingTouch = null;
+    }
+  }
+
+  private startPendingTouch(): void {
+    const pending = this.pendingTouch;
+    if (pending === null) {
+      return;
+    }
+    this.dropPendingTouch();
+    this.startTool(pending.pointerId, "touch", pending.downPt, pending.shiftKey);
+  }
+
+  private pinchMove(pointerId: number, pt: Vec2): void {
+    const entries = Array.from(this.activePointers.entries());
+    const first = entries[0];
+    const second = entries[1];
+    if (!first || !second || (first[0] !== pointerId && second[0] !== pointerId)) {
+      this.activePointers.set(pointerId, pt);
+      return;
+    }
+    const prevMid = midpoint(first[1], second[1]);
+    const prevDist = pairDistance(first[1], second[1]);
+
+    this.activePointers.set(pointerId, pt);
+    const nextA = this.activePointers.get(first[0])!;
+    const nextB = this.activePointers.get(second[0])!;
+    const nextMid = midpoint(nextA, nextB);
+    const nextDist = pairDistance(nextA, nextB);
+
+    let nextCam = panByScreenDelta(this.ctx.transient.getState().camera, nextMid.x - prevMid.x, nextMid.y - prevMid.y);
+    if (prevDist > 1e-6 && nextDist > 1e-6) {
+      nextCam = zoomAtScreenPoint(nextCam, nextMid, nextDist / prevDist);
+    }
+    this.ctx.transient.getState().setCamera(nextCam);
+  }
 
   private readonly handlePointerMove = (e: PointerEvent): void => {
     if (this.disposed) {
       return;
     }
     const pt = this.clientToCanvas(e.clientX, e.clientY);
+    const tracked = this.activePointers.has(e.pointerId);
 
-    if (this.activePointers.size >= 2 && this.activePointers.has(e.pointerId)) {
-      const entries = Array.from(this.activePointers.entries());
-      const first = entries[0];
-      const second = entries[1];
-      if (first && second && (first[0] === e.pointerId || second[0] === e.pointerId)) {
-        const prevA = first[1];
-        const prevB = second[1];
-        const prevMid = midpoint(prevA, prevB);
-        const prevDist = pairDistance(prevA, prevB);
-
-        this.activePointers.set(e.pointerId, pt);
-        const nextA = this.activePointers.get(first[0])!;
-        const nextB = this.activePointers.get(second[0])!;
-        const nextMid = midpoint(nextA, nextB);
-        const nextDist = pairDistance(nextA, nextB);
-
-        let nextCam = panByScreenDelta(
-          this.ctx.transient.getState().camera,
-          nextMid.x - prevMid.x,
-          nextMid.y - prevMid.y,
-        );
-        if (prevDist > 1e-6 && nextDist > 1e-6) {
-          nextCam = zoomAtScreenPoint(nextCam, nextMid, nextDist / prevDist);
-        }
-        this.ctx.transient.getState().setCamera(nextCam);
-        return;
+    if (this.pinching) {
+      if (tracked) {
+        this.pinchMove(e.pointerId, pt);
       }
-      this.activePointers.set(e.pointerId, pt);
       return;
     }
 
-    if (this.activePointers.has(e.pointerId)) {
+    if (tracked) {
       this.activePointers.set(e.pointerId, pt);
+    }
+    if (this.modifierPointerIds.has(e.pointerId)) {
+      return;
+    }
+
+    const pending = this.pendingTouch;
+    if (pending !== null && pending.pointerId === e.pointerId) {
+      if (pairDistance(pending.downPt, pt) <= CLICK_DRAG_THRESHOLD_PX) {
+        return;
+      }
+      this.startPendingTouch();
     }
 
     if (this.panPointerId === e.pointerId && this.lastPanPt !== null) {
@@ -226,17 +297,46 @@ export class ViewportController {
       return;
     }
 
-    this.tools.onPointerMove(pt, { shiftKey: e.shiftKey });
+    if (this.activeToolPointerId !== null && this.activeToolPointerId !== e.pointerId) {
+      return;
+    }
+
+    this.tools.onPointerMove(pt, {
+      shiftKey: e.shiftKey || this.modifierPointerIds.size > 0,
+      pointerType: toPointerKind(e.pointerType),
+    });
+  };
+
+  private readonly handlePointerCancel = (e: PointerEvent): void => {
+    if (this.pendingTouch?.pointerId === e.pointerId) {
+      this.dropPendingTouch();
+    }
+    this.endPointer(e, "cancel");
   };
 
   private readonly handlePointerUp = (e: PointerEvent): void => {
+    this.endPointer(e, "up");
+  };
+
+  /** A system cancel ends the pointer like a lift but abandons the tool action instead of committing it. */
+  private endPointer(e: PointerEvent, how: "up" | "cancel"): void {
     if (this.disposed) {
       return;
     }
     const pt = this.clientToCanvas(e.clientX, e.clientY);
-    const wasMultiPointer = this.activePointers.size >= 2;
     this.activePointers.delete(e.pointerId);
     this.releasePointer(e.pointerId);
+
+    if (this.modifierPointerIds.delete(e.pointerId)) {
+      return;
+    }
+
+    if (this.pinching) {
+      if (this.activePointers.size === 0) {
+        this.pinching = false;
+      }
+      return;
+    }
 
     if (this.panPointerId === e.pointerId) {
       this.panPointerId = null;
@@ -244,16 +344,18 @@ export class ViewportController {
       return;
     }
 
-    if (wasMultiPointer) {
-      if (this.activeToolPointerId === e.pointerId) {
-        this.activeToolPointerId = null;
-      }
-      return;
+    if (this.pendingTouch?.pointerId === e.pointerId) {
+      this.startPendingTouch();
     }
 
     if (this.activeToolPointerId === e.pointerId) {
       this.activeToolPointerId = null;
-      this.tools.onPointerUp(pt);
+      this.publishToolDrag();
+      if (how === "cancel") {
+        this.tools.onPointerCancel({ pointerType: toPointerKind(e.pointerType) });
+      } else {
+        this.tools.onPointerUp(pt, { pointerType: toPointerKind(e.pointerType) });
+      }
     }
-  };
+  }
 }

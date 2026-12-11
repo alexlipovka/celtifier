@@ -1,10 +1,12 @@
-import type {
-  BreaklineMode,
-  DrawMode,
-  EditorTool,
-  ThemePreference,
-  TransientStoreState,
-  UiStoreState,
+import {
+  isDirectInput,
+  type BreaklineMode,
+  type DrawMode,
+  type EditorTool,
+  type PointerKind,
+  type ThemePreference,
+  type TransientStoreState,
+  type UiStoreState,
 } from "../editor/index.ts";
 
 export interface ToolHintContext {
@@ -12,7 +14,17 @@ export interface ToolHintContext {
   readonly drawMode: DrawMode;
   readonly breaklineMode: BreaklineMode;
   readonly pinnedStrandId: string | null;
+  readonly input?: HintInput;
 }
+
+/** Wording family for hints: pen shares touch wording, since neither has keys or hover. */
+export type HintInput = "mouse" | "touch";
+
+export function hintInputFor(pointerType: PointerKind): HintInput {
+  return isDirectInput(pointerType) ? "touch" : "mouse";
+}
+
+type Wording = Readonly<Record<HintInput, string>>;
 
 export interface StatusReadout {
   readonly zoomText: string;
@@ -21,9 +33,14 @@ export interface StatusReadout {
   readonly isHintError: boolean;
 }
 
-const COONS_STAGING_HINT = "Drag handles to shape the patch · Enter applies · Esc cancels";
-const VIEWPORT_3D_HINT =
-  "Drag to orbit · Right-drag or Shift-drag to pan · Scroll to zoom · F fits view";
+const COONS_STAGING_HINT: Wording = {
+  mouse: "Drag handles to shape the patch · Enter applies · Esc cancels",
+  touch: "Drag handles to shape the patch · Apply or Cancel to finish",
+};
+const VIEWPORT_3D_HINT: Wording = {
+  mouse: "Drag to orbit · Right-drag or Shift-drag to pan · Scroll to zoom · F fits view",
+  touch: "Drag to orbit · Two fingers to pan/zoom",
+};
 
 const THEME_CYCLE_ORDER: readonly ThemePreference[] = ["system", "light", "dark"];
 
@@ -69,43 +86,95 @@ export function formatZoomPercent(zoom: number): string {
 
 /** Return a concise contextual hint for the active studio tool and sub-mode. */
 export function getToolHint(ctx: ToolHintContext): string {
+  return toolHintWording(ctx)[ctx.input ?? "mouse"];
+}
+
+function toolHintWording(ctx: ToolHintContext): Wording {
   switch (ctx.activeTool) {
     case "select":
       return ctx.pinnedStrandId !== null
-        ? "Esc clears pin · Drag vertices to reshape"
-        : "Drag vertices · Click strand to pin";
+        ? {
+            mouse: "Esc clears pin · Drag vertices to reshape",
+            touch: "Drag vertices to reshape · Unpin clears the pin",
+          }
+        : { mouse: "Drag vertices · Click strand to pin", touch: "Drag vertices · Tap strand to pin" };
     case "draw":
       return ctx.drawMode === "quad"
-        ? "Click 4 corners to add quad · Esc cancels"
-        : "Click 3+ corners · Enter or click start to close · Backspace undoes";
-    case "breakline":
-      if (ctx.breaklineMode === "corner") {
-        return "Click or brush wall edges to paint corner styles";
-      }
-      return ctx.breaklineMode === "toggle"
-        ? "Click or brush interior edges to toggle wall/cross"
-        : `Click or brush interior edges to paint ${ctx.breaklineMode}`;
+        ? { mouse: "Click 4 corners to add quad · Esc cancels", touch: "Press and drag to place 4 corners" }
+        : {
+            mouse: "Click 3+ corners · Enter or click start to close · Backspace undoes",
+            touch: "Press and drag to place 3+ corners · Tap start or Close to finish",
+          };
+    case "breakline": {
+      const rest = breaklineHintRest(ctx.breaklineMode);
+      return { mouse: `Click ${rest}`, touch: `Tap ${rest}` };
+    }
     case "deleteFace":
-      return "Click or brush faces to delete";
+      return { mouse: "Click or brush faces to delete", touch: "Tap or brush faces to delete" };
     case "extrude":
-      return "Drag a boundary edge to extrude · Shift locks to normal · Esc cancels";
+      return {
+        mouse: "Drag a boundary edge to extrude · Shift locks to normal · Esc cancels",
+        touch: "Drag a boundary edge to extrude",
+      };
     case "pan":
-      return "Drag to pan · Scroll to zoom";
+      return { mouse: "Drag to pan · Scroll to zoom", touch: "Drag to pan · Pinch to zoom" };
   }
+}
+
+function breaklineHintRest(mode: BreaklineMode): string {
+  if (mode === "corner") {
+    return "or brush wall edges to paint corner styles";
+  }
+  return mode === "toggle"
+    ? "or brush interior edges to toggle wall/cross"
+    : `or brush interior edges to paint ${mode}`;
+}
+
+/** Whether a touch or pen drag owns the active tool, so a second finger acts as Shift. */
+export function isDirectToolDrag(toolDrag: TransientStoreState["toolDrag"]): boolean {
+  return toolDrag !== null && isDirectInput(toolDrag.pointerType);
+}
+
+/** What a second finger (Shift) does in the current drag, or null when the drag ignores Shift. */
+export function getModifierFingerHint(
+  ui: Pick<UiStoreState, "snapAngle" | "lockToNormal">,
+  transient: Pick<TransientStoreState, "extrudeDraft" | "symmetryGizmoDrag">,
+): string | null {
+  if (transient.symmetryGizmoDrag?.kind === "angle") {
+    return ui.snapAngle ? "+ finger: free angle" : "+ finger: snap angle";
+  }
+  if (transient.extrudeDraft !== null) {
+    return ui.lockToNormal ? "+ finger: free offset" : "+ finger: lock to normal";
+  }
+  return null;
 }
 
 /** Resolve the live status-pill zoom, strand readout, and contextual/error hint text. */
 export function resolveStatusReadout(
-  ui: Pick<UiStoreState, "activeTool" | "drawMode" | "breaklineMode" | "pinnedStrandId"> & {
+  ui: Pick<
+    UiStoreState,
+    "activeTool" | "drawMode" | "breaklineMode" | "pinnedStrandId" | "snapAngle" | "lockToNormal"
+  > & {
     readonly viewMode?: UiStoreState["viewMode"];
   },
-  transient: Pick<TransientStoreState, "camera" | "hoveredStrandId" | "drawDraft" | "coonsDraft">,
+  transient: Pick<
+    TransientStoreState,
+    | "camera"
+    | "hoveredStrandId"
+    | "drawDraft"
+    | "coonsDraft"
+    | "lastPointerType"
+    | "extrudeDraft"
+    | "symmetryGizmoDrag"
+  >,
+  directToolDrag = false,
 ): StatusReadout {
+  const input = hintInputFor(transient.lastPointerType);
   if (ui.viewMode === "3d") {
     return {
       zoomText: "3D",
       strandText: null,
-      hintText: VIEWPORT_3D_HINT,
+      hintText: VIEWPORT_3D_HINT[input],
       isHintError: false,
     };
   }
@@ -122,23 +191,37 @@ export function resolveStatusReadout(
   }
 
   if (transient.coonsDraft !== null) {
-    return { zoomText, strandText: null, hintText: COONS_STAGING_HINT, isHintError: false };
+    return { zoomText, strandText: null, hintText: COONS_STAGING_HINT[input], isHintError: false };
   }
 
   const isHintError =
     ui.activeTool === "draw" &&
     !transient.drawDraft.previewValid &&
     transient.drawDraft.previewError !== null;
-  const hintText = isHintError
+  const toolHint = isHintError
     ? transient.drawDraft.previewError!
     : getToolHint({
         activeTool: ui.activeTool,
         drawMode: ui.drawMode,
         breaklineMode: ui.breaklineMode,
         pinnedStrandId: ui.pinnedStrandId,
+        input,
       });
+  const fingerHint = directToolDrag ? getModifierFingerHint(ui, transient) : null;
+  const hintText = fingerHint !== null && !isHintError ? `${toolHint} · ${fingerHint}` : toolHint;
 
   return { zoomText, strandText, hintText, isHintError };
+}
+
+/** Below this width a coarse-pointer device (tablet) needs the canvas more than the open Inspector. */
+const COARSE_INSPECTOR_COLLAPSE_WIDTH = 1100;
+
+/** Inspector open state for a first visit with no saved preference. */
+export function defaultInspectorOpen(env: {
+  readonly coarsePointer: boolean;
+  readonly viewportWidth: number;
+}): boolean {
+  return !(env.coarsePointer && env.viewportWidth < COARSE_INSPECTOR_COLLAPSE_WIDTH);
 }
 
 function triggerBlobDownload(filename: string, blob: Blob): void {

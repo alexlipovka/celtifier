@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { HalfEdgeMesh, STRAND_PALETTES, meshToProjectData } from "../../../core/index.ts";
 import { createInitialProject } from "../../../editor/pipeline.ts";
 import { screenToWorld } from "../../../editor/tools/coords.ts";
@@ -857,23 +857,232 @@ describe("ViewportController", () => {
 
     // Two-finger pinch doubles distance from 100 to 200 and shifts midpoint by (+20, +10)
     ctx.transient.getState().setCamera({ x: 0, y: 0, zoom: 1 });
-    canvas.dispatchEvent({ type: "pointerdown", pointerId: 10, button: 0, clientX: 150, clientY: 225 }); // canvas (100, 200)
-    canvas.dispatchEvent({ type: "pointerdown", pointerId: 11, button: 0, clientX: 250, clientY: 225 }); // canvas (200, 200)
+    canvas.dispatchEvent({ type: "pointerdown", pointerId: 10, pointerType: "touch", button: 0, clientX: 150, clientY: 225 }); // canvas (100, 200)
+    canvas.dispatchEvent({ type: "pointerdown", pointerId: 11, pointerType: "touch", button: 0, clientX: 250, clientY: 225 }); // canvas (200, 200)
     // Move pointer 11 so span goes from 100 to 200 and midpoint goes from (150, 200) to (170, 210):
     // -> pointer 10 at (70, 210), pointer 11 at (270, 210)
-    canvas.dispatchEvent({ type: "pointermove", pointerId: 10, button: 0, clientX: 120, clientY: 235 }); // canvas (70, 210)
-    canvas.dispatchEvent({ type: "pointermove", pointerId: 11, button: 0, clientX: 320, clientY: 235 }); // canvas (270, 210)
+    canvas.dispatchEvent({ type: "pointermove", pointerId: 10, pointerType: "touch", button: 0, clientX: 120, clientY: 235 }); // canvas (70, 210)
+    canvas.dispatchEvent({ type: "pointermove", pointerId: 11, pointerType: "touch", button: 0, clientX: 320, clientY: 235 }); // canvas (270, 210)
     const camAfterPinch = ctx.transient.getState().camera;
     expect(camAfterPinch.zoom).toBeCloseTo(2, 6);
     expect(camAfterPinch.x).toBeCloseTo(-130, 6);
     expect(camAfterPinch.y).toBeCloseTo(-190, 6);
 
-    canvas.dispatchEvent({ type: "pointerup", pointerId: 10, button: 0, clientX: 120, clientY: 235 });
-    canvas.dispatchEvent({ type: "pointerup", pointerId: 11, button: 0, clientX: 320, clientY: 235 });
+    canvas.dispatchEvent({ type: "pointerup", pointerId: 10, pointerType: "touch", button: 0, clientX: 120, clientY: 235 });
+    canvas.dispatchEvent({ type: "pointerup", pointerId: 11, pointerType: "touch", button: 0, clientX: 320, clientY: 235 });
 
     controller.dispose();
     for (const set of listeners.values()) {
       expect(set.size).toBe(0);
     }
+  });
+
+  describe("touch arbitration", () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    function setup() {
+      const ctx = createEditorContext(createInitialProject());
+      ctx.transient.getState().setCamera({ x: 0, y: 0, zoom: 1 });
+      const forwarded: string[] = [];
+      const stubTools = {
+        onPointerDown: (pt: { x: number; y: number }, mods: { shiftKey?: boolean } = {}) =>
+          forwarded.push(`down:${pt.x},${pt.y}${mods.shiftKey ? ":shift" : ""}`),
+        onPointerMove: (pt: { x: number; y: number }, mods: { shiftKey?: boolean } = {}) =>
+          forwarded.push(`move:${pt.x},${pt.y}${mods.shiftKey ? ":shift" : ""}`),
+        onPointerUp: (pt: { x: number; y: number }) => forwarded.push(`up:${pt.x},${pt.y}`),
+        onPointerCancel: (mods: { pointerType?: string } = {}) => forwarded.push(`cancel:${mods.pointerType}`),
+      } as unknown as EditorToolController;
+      const { canvas } = createMockCanvasWithRect(0, 0, 800, 600);
+      const controller = new ViewportController(canvas, ctx, stubTools);
+      const send = (type: string, pointerId: number, x: number, y: number, pointerType = "touch") =>
+        canvas.dispatchEvent({ type, pointerId, pointerType, button: 0, clientX: x, clientY: y });
+      return { ctx, forwarded, controller, send };
+    }
+
+    test("touch press reaches the tool only after the hold delay", () => {
+      const { forwarded, controller, send } = setup();
+      send("pointerdown", 1, 100, 100);
+      jest.advanceTimersByTime(50);
+      expect(forwarded).toEqual([]);
+      jest.advanceTimersByTime(60);
+      expect(forwarded).toEqual(["down:100,100"]);
+      send("pointermove", 1, 101, 100);
+      send("pointerup", 1, 101, 100);
+      expect(forwarded).toEqual(["down:100,100", "move:101,100", "up:101,100"]);
+      controller.dispose();
+    });
+
+    test("touch drag past the threshold starts the tool before the hold delay", () => {
+      const { forwarded, controller, send } = setup();
+      send("pointerdown", 1, 100, 100);
+      send("pointermove", 1, 102, 100);
+      expect(forwarded).toEqual([]);
+      send("pointermove", 1, 110, 100);
+      expect(forwarded).toEqual(["down:100,100", "move:110,100"]);
+      jest.advanceTimersByTime(200);
+      expect(forwarded).toEqual(["down:100,100", "move:110,100"]);
+      controller.dispose();
+    });
+
+    test("quick touch tap reaches the tool as press and release", () => {
+      const { forwarded, controller, send } = setup();
+      send("pointerdown", 1, 100, 100);
+      send("pointerup", 1, 100, 100);
+      expect(forwarded).toEqual(["down:100,100", "up:100,100"]);
+      jest.advanceTimersByTime(200);
+      expect(forwarded).toEqual(["down:100,100", "up:100,100"]);
+      controller.dispose();
+    });
+
+    test("second finger before the tool starts pinches without the tool seeing the press", () => {
+      const { ctx, forwarded, controller, send } = setup();
+      send("pointerdown", 1, 100, 200);
+      send("pointerdown", 2, 200, 200);
+      send("pointermove", 1, 70, 210);
+      send("pointermove", 2, 270, 210);
+      jest.advanceTimersByTime(200);
+      send("pointerup", 1, 70, 210);
+      send("pointermove", 2, 300, 210);
+      send("pointerup", 2, 300, 210);
+      jest.advanceTimersByTime(200);
+      expect(forwarded).toEqual([]);
+      expect(ctx.transient.getState().camera.zoom).toBeCloseTo(2, 6);
+      controller.dispose();
+    });
+
+    test("second finger after the tool starts holds Shift until it lifts", () => {
+      const { forwarded, controller, send } = setup();
+      send("pointerdown", 1, 100, 100);
+      jest.advanceTimersByTime(110);
+      send("pointerdown", 2, 300, 300);
+      send("pointermove", 2, 350, 300);
+      send("pointermove", 1, 120, 100);
+      send("pointerup", 2, 350, 300);
+      send("pointermove", 1, 130, 100);
+      send("pointerup", 1, 130, 100);
+      expect(forwarded).toEqual(["down:100,100", "move:120,100:shift", "move:130,100", "up:130,100"]);
+      controller.dispose();
+    });
+
+    test("fingers left down after the tool drag ends neither pinch nor reach the tool until all lift", () => {
+      const { ctx, forwarded, controller, send } = setup();
+      const camBefore = ctx.transient.getState().camera;
+      send("pointerdown", 1, 100, 100);
+      jest.advanceTimersByTime(110);
+      send("pointerdown", 2, 300, 300);
+      send("pointerup", 1, 100, 100);
+      send("pointerdown", 3, 400, 300);
+      send("pointermove", 2, 250, 300);
+      send("pointermove", 3, 500, 300);
+      send("pointerup", 2, 250, 300);
+      send("pointerup", 3, 500, 300);
+      jest.advanceTimersByTime(200);
+      expect(forwarded).toEqual(["down:100,100", "up:100,100"]);
+      expect(ctx.transient.getState().camera).toEqual(camBefore);
+
+      send("pointerdown", 4, 100, 100);
+      send("pointerdown", 5, 200, 100);
+      send("pointermove", 5, 300, 100);
+      expect(ctx.transient.getState().camera.zoom).toBeCloseTo(2, 6);
+      controller.dispose();
+    });
+
+    test("pen presses reach the tool at once and a finger modifies a pen or mouse drag", () => {
+      for (const pointerType of ["pen", "mouse"]) {
+        const { forwarded, controller, send } = setup();
+        send("pointerdown", 1, 100, 100, pointerType);
+        expect(forwarded).toEqual(["down:100,100"]);
+        send("pointerdown", 2, 300, 300);
+        send("pointermove", 1, 120, 100, pointerType);
+        send("pointerup", 2, 300, 300);
+        send("pointerup", 1, 120, 100, pointerType);
+        expect(forwarded).toEqual(["down:100,100", "move:120,100:shift", "up:120,100"]);
+        controller.dispose();
+      }
+    });
+
+    test("mouse hover does not reach the tool during a finger drag", () => {
+      const { forwarded, controller, send } = setup();
+      send("pointerdown", 1, 100, 100);
+      send("pointermove", 1, 120, 100);
+      send("pointermove", 9, 500, 500, "mouse");
+      send("pointerup", 1, 120, 100);
+      send("pointermove", 9, 510, 500, "mouse");
+      expect(forwarded).toEqual(["down:100,100", "move:120,100", "up:120,100", "move:510,500"]);
+      controller.dispose();
+    });
+
+    test("a system cancel after the tool started cancels it instead of releasing", () => {
+      for (const pointerType of ["touch", "pen", "mouse"]) {
+        const { ctx, forwarded, controller, send } = setup();
+        send("pointerdown", 1, 100, 100, pointerType);
+        send("pointermove", 1, 120, 100, pointerType);
+        send("pointercancel", 1, 120, 100, pointerType);
+        expect(forwarded).toEqual(["down:100,100", "move:120,100", `cancel:${pointerType}`]);
+        expect(ctx.transient.getState().toolDrag).toBeNull();
+
+        send("pointerdown", 2, 200, 100, pointerType);
+        send("pointermove", 2, 220, 100, pointerType);
+        expect(forwarded.slice(3)).toEqual(["down:200,100", "move:220,100"]);
+        controller.dispose();
+      }
+    });
+
+    test("a system cancel of a pending touch never reaches the tool", () => {
+      const { forwarded, controller, send } = setup();
+      send("pointerdown", 1, 100, 100);
+      send("pointercancel", 1, 100, 100);
+      jest.advanceTimersByTime(200);
+      expect(forwarded).toEqual([]);
+      controller.dispose();
+    });
+
+    test("tells the tool which pointer type pressed, moved and released", () => {
+      const ctx = createEditorContext(createInitialProject());
+      const seen: string[] = [];
+      const record = (kind: string) => (_pt: unknown, mods: { pointerType?: string } = {}) =>
+        seen.push(`${kind}:${mods.pointerType}`);
+      const stubTools = {
+        onPointerDown: record("down"),
+        onPointerMove: record("move"),
+        onPointerUp: record("up"),
+        cancelActiveTool: () => {},
+      } as unknown as EditorToolController;
+      const { canvas } = createMockCanvasWithRect(0, 0, 800, 600);
+      const controller = new ViewportController(canvas, ctx, stubTools);
+      const send = (type: string, pointerId: number, pointerType?: string) =>
+        canvas.dispatchEvent({ type, pointerId, pointerType, button: 0, clientX: 100, clientY: 100 });
+
+      send("pointerdown", 1, "touch");
+      jest.advanceTimersByTime(110);
+      send("pointermove", 1, "touch");
+      send("pointerup", 1, "touch");
+      send("pointerdown", 2, "pen");
+      send("pointerup", 2, "pen");
+      send("pointermove", 3);
+      expect(seen).toEqual(["down:touch", "move:touch", "up:touch", "down:pen", "up:pen", "move:mouse"]);
+      controller.dispose();
+    });
+
+    test("publishes the pointer type of the tool drag while it lasts", () => {
+      const { ctx, controller, send } = setup();
+      const toolDrag = () => ctx.transient.getState().toolDrag;
+      expect(toolDrag()).toBeNull();
+      send("pointerdown", 1, 100, 100);
+      expect(toolDrag()).toBeNull();
+      jest.advanceTimersByTime(110);
+      expect(toolDrag()).toEqual({ pointerType: "touch" });
+      send("pointerdown", 2, 300, 300);
+      send("pointerup", 2, 300, 300);
+      expect(toolDrag()).toEqual({ pointerType: "touch" });
+      send("pointerup", 1, 100, 100);
+      expect(toolDrag()).toBeNull();
+      controller.dispose();
+    });
   });
 });

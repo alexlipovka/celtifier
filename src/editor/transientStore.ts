@@ -80,8 +80,27 @@ export interface HoverState {
   readonly hoveredStrandId: string | null;
 }
 
+export type PointerKind = "mouse" | "touch" | "pen";
+
+/** Missing or unknown `PointerEvent.pointerType` (synthetic events) counts as mouse. */
+export function toPointerKind(pointerType: string | undefined): PointerKind {
+  return pointerType === "touch" || pointerType === "pen" ? pointerType : "mouse";
+}
+
+/** Touch and pen have no hover: a press stands in for it and the release is the click. */
+export function isDirectInput(pointerType: PointerKind | undefined): boolean {
+  return pointerType === "touch" || pointerType === "pen";
+}
+
+/** Pointer driving the active tool on canvas. */
+export interface ToolDragState {
+  readonly pointerType: PointerKind;
+}
+
 export interface TransientStoreState extends HoverState {
   readonly camera: CameraState;
+  /** `pointerType` of the latest pointerdown anywhere on the page; drives input-aware hints. */
+  readonly lastPointerType: PointerKind;
   readonly pointerScreen: Vec2 | null;
   readonly pointerWorld: Vec2 | null;
   readonly vertexDrag: VertexDragState | null;
@@ -91,8 +110,10 @@ export interface TransientStoreState extends HoverState {
   readonly coonsDraft: CoonsDraftState | null;
   readonly extrudeDraft: ExtrudeDraftState | null;
   readonly symmetryGizmoDrag: SymmetryGizmoDragState | null;
+  readonly toolDrag: ToolDragState | null;
   setCamera: (camera: CameraState) => void;
   setPointer: (pointerScreen: Vec2 | null, pointerWorld: Vec2 | null) => void;
+  setLastPointerType: (lastPointerType: PointerKind) => void;
   setHover: (patch: Partial<HoverState>) => void;
   clearHover: () => void;
   setVertexDrag: (vertexDrag: VertexDragState | null) => void;
@@ -103,6 +124,7 @@ export interface TransientStoreState extends HoverState {
   setCoonsDraft: (coonsDraft: CoonsDraftState | null) => void;
   setExtrudeDraft: (extrudeDraft: ExtrudeDraftState | null) => void;
   setSymmetryGizmoDrag: (symmetryGizmoDrag: SymmetryGizmoDragState | null) => void;
+  setToolDrag: (toolDrag: ToolDragState | null) => void;
   resetTransientInteractions: () => void;
 }
 
@@ -164,6 +186,7 @@ export function assertValidCamera(camera: CameraState): CameraState {
 export function createTransientStore() {
   return createStore<TransientStoreState>()((set) => ({
     camera: { x: 0, y: 0, zoom: 1 },
+    lastPointerType: "mouse",
     pointerScreen: null,
     pointerWorld: null,
     hoveredVertexId: null,
@@ -177,9 +200,11 @@ export function createTransientStore() {
     coonsDraft: null,
     extrudeDraft: null,
     symmetryGizmoDrag: null,
+    toolDrag: null,
 
     setCamera: (camera) => set({ camera: assertValidCamera(camera) }),
     setPointer: (pointerScreen, pointerWorld) => set({ pointerScreen, pointerWorld }),
+    setLastPointerType: (lastPointerType) => set({ lastPointerType }),
     setHover: (patch) => set(patch),
     clearHover: () =>
       set({
@@ -196,6 +221,7 @@ export function createTransientStore() {
     setCoonsDraft: (coonsDraft) => set({ coonsDraft }),
     setExtrudeDraft: (extrudeDraft) => set({ extrudeDraft }),
     setSymmetryGizmoDrag: (symmetryGizmoDrag) => set({ symmetryGizmoDrag }),
+    setToolDrag: (toolDrag) => set({ toolDrag }),
     resetTransientInteractions: () =>
       set({
         hoveredVertexId: null,

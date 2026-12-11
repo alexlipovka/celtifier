@@ -46,9 +46,10 @@ export function hitTestCoonsHandle(
   controls: CoonsPatchControls,
   camera: CameraState,
   screenPt: Vec2,
+  pickRadiusPx = COONS_HANDLE_PICK_RADIUS_PX,
 ): CoonsHandleRef | null {
   let best: CoonsHandleRef | null = null;
-  let bestDist = COONS_HANDLE_PICK_RADIUS_PX;
+  let bestDist = pickRadiusPx;
   for (const { ref, position } of getCoonsHandlePoints(controls)) {
     const d = dist(worldToScreen(position, camera), screenPt);
     if (d < bestDist || (best === null && d <= bestDist)) {
@@ -200,13 +201,17 @@ export function cancelCoonsStaging(ctx: EditorContext): void {
 }
 
 /** Pointer handling while staging; the controller routes every tool here while a draft exists. */
-export function coonsPointerDown(ctx: EditorContext, screenPt: Vec2): void {
+export function coonsPointerDown(
+  ctx: EditorContext,
+  screenPt: Vec2,
+  pickRadiusPx = COONS_HANDLE_PICK_RADIUS_PX,
+): void {
   const transient = ctx.transient.getState();
   const draft = transient.coonsDraft;
   if (draft === null) {
     return;
   }
-  const activeHandle = hitTestCoonsHandle(draft.controls, transient.camera, screenPt);
+  const activeHandle = hitTestCoonsHandle(draft.controls, transient.camera, screenPt, pickRadiusPx);
   transient.setCoonsDraft({ ...draft, activeHandle });
 }
 

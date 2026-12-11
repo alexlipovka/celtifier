@@ -1,0 +1,156 @@
+import { describe, expect, test } from "bun:test";
+import { createEditorContext, startCoonsStaging } from "../../editor/index.ts";
+import { createInitialProject } from "../../editor/pipeline.ts";
+import {
+  defaultInspectorOpen,
+  getModifierFingerHint,
+  getToolHint,
+  isDirectToolDrag,
+  resolveStatusReadout,
+} from "../studioHelpers.ts";
+
+describe("input-aware status hints", () => {
+  test("3D hint switches to finger gestures after a touch press", () => {
+    const ctx = createEditorContext(createInitialProject());
+    ctx.ui.getState().setViewMode("3d");
+    ctx.transient.getState().setLastPointerType("touch");
+    const readout = resolveStatusReadout(ctx.ui.getState(), ctx.transient.getState());
+    expect(readout.hintText).toBe("Drag to orbit · Two fingers to pan/zoom");
+  });
+
+  test("2D tool hints name taps and on-screen buttons instead of clicks and keys for touch", () => {
+    const base = { drawMode: "quad", breaklineMode: "toggle", pinnedStrandId: null, input: "touch" } as const;
+    expect(getToolHint({ ...base, activeTool: "select" })).toBe("Drag vertices · Tap strand to pin");
+    expect(getToolHint({ ...base, activeTool: "select", pinnedStrandId: "s0" })).toBe(
+      "Drag vertices to reshape · Unpin clears the pin",
+    );
+    expect(getToolHint({ ...base, activeTool: "draw" })).toBe("Press and drag to place 4 corners");
+    expect(getToolHint({ ...base, activeTool: "draw", drawMode: "polygon" })).toBe(
+      "Press and drag to place 3+ corners · Tap start or Close to finish",
+    );
+    expect(getToolHint({ ...base, activeTool: "breakline" })).toBe(
+      "Tap or brush interior edges to toggle wall/cross",
+    );
+    expect(getToolHint({ ...base, activeTool: "deleteFace" })).toBe("Tap or brush faces to delete");
+    expect(getToolHint({ ...base, activeTool: "extrude" })).toBe("Drag a boundary edge to extrude");
+    expect(getToolHint({ ...base, activeTool: "pan" })).toBe("Drag to pan · Pinch to zoom");
+  });
+
+  test("status hint follows the last pointer type and keeps mouse wording for mouse", () => {
+    const ctx = createEditorContext(createInitialProject());
+    ctx.ui.getState().setActiveTool("deleteFace");
+    expect(resolveStatusReadout(ctx.ui.getState(), ctx.transient.getState()).hintText).toBe(
+      "Click or brush faces to delete",
+    );
+    ctx.transient.getState().setLastPointerType("pen");
+    expect(resolveStatusReadout(ctx.ui.getState(), ctx.transient.getState()).hintText).toBe(
+      "Tap or brush faces to delete",
+    );
+  });
+
+  test("Coons staging hint points at the Apply and Cancel buttons for touch", () => {
+    const ctx = createEditorContext(createInitialProject());
+    startCoonsStaging(ctx, { rows: 2, cols: 2 });
+    ctx.transient.getState().setLastPointerType("touch");
+    expect(resolveStatusReadout(ctx.ui.getState(), ctx.transient.getState()).hintText).toBe(
+      "Drag handles to shape the patch · Apply or Cancel to finish",
+    );
+  });
+
+  test("a touch drag with a Shift-aware tool advertises the modifier finger", () => {
+    const ctx = createEditorContext(createInitialProject());
+    ctx.transient.getState().setLastPointerType("touch");
+    ctx.transient.getState().setSymmetryGizmoDrag({
+      kind: "angle",
+      startPointer: { x: 0, y: 0 },
+      startOrigin: { x: 0, y: 0 },
+      startAngleDeg: 0,
+    });
+    const hint = (directToolDrag: boolean) =>
+      resolveStatusReadout(ctx.ui.getState(), ctx.transient.getState(), directToolDrag).hintText;
+    expect(hint(true)).toBe("Drag vertices · Tap strand to pin · + finger: snap angle");
+    expect(hint(false)).toBe("Drag vertices · Tap strand to pin");
+    expect(resolveStatusReadout(ctx.ui.getState(), ctx.transient.getState()).hintText).toBe(
+      "Drag vertices · Tap strand to pin",
+    );
+  });
+
+  test("modifier-finger hint names the Shift behaviour of the active drag", () => {
+    const ctx = createEditorContext(createInitialProject());
+    const transient = ctx.transient.getState();
+    expect(getModifierFingerHint(ctx.ui.getState(), transient)).toBeNull();
+    transient.setSymmetryGizmoDrag({
+      kind: "origin",
+      startPointer: { x: 0, y: 0 },
+      startOrigin: { x: 0, y: 0 },
+      startAngleDeg: 0,
+    });
+    expect(getModifierFingerHint(ctx.ui.getState(), ctx.transient.getState())).toBeNull();
+    transient.setSymmetryGizmoDrag(null);
+    transient.setExtrudeDraft({
+      edgeId: "e0",
+      v0Id: "v0",
+      v1Id: "v1",
+      anchor: { x: 0, y: 0 },
+      offset: { x: 0, y: 0 },
+      normalLocked: false,
+      p0: { x: 0, y: 0 },
+      p1: { x: 0, y: 0 },
+      weldV0Id: null,
+      weldV1Id: null,
+      valid: true,
+      error: null,
+    });
+    expect(getModifierFingerHint(ctx.ui.getState(), ctx.transient.getState())).toBe("+ finger: lock to normal");
+  });
+});
+
+describe("modifier-finger hint with toggles on", () => {
+  test("names the inverse of an enabled toggle", () => {
+    const ctx = createEditorContext(createInitialProject());
+    ctx.ui.getState().setSnapAngle(true);
+    ctx.ui.getState().setLockToNormal(true);
+    ctx.transient.getState().setSymmetryGizmoDrag({
+      kind: "angle",
+      startPointer: { x: 0, y: 0 },
+      startOrigin: { x: 0, y: 0 },
+      startAngleDeg: 0,
+    });
+    expect(getModifierFingerHint(ctx.ui.getState(), ctx.transient.getState())).toBe("+ finger: free angle");
+    ctx.transient.getState().setSymmetryGizmoDrag(null);
+    ctx.transient.getState().setExtrudeDraft({
+      edgeId: "e0",
+      v0Id: "v0",
+      v1Id: "v1",
+      anchor: { x: 0, y: 0 },
+      offset: { x: 0, y: 0 },
+      normalLocked: true,
+      p0: { x: 0, y: 0 },
+      p1: { x: 0, y: 0 },
+      weldV0Id: null,
+      weldV1Id: null,
+      valid: true,
+      error: null,
+    });
+    expect(getModifierFingerHint(ctx.ui.getState(), ctx.transient.getState())).toBe("+ finger: free offset");
+  });
+});
+
+describe("direct tool drag", () => {
+  test("counts touch and pen drags, not mouse drags or no drag", () => {
+    expect(isDirectToolDrag({ pointerType: "touch" })).toBe(true);
+    expect(isDirectToolDrag({ pointerType: "pen" })).toBe(true);
+    expect(isDirectToolDrag({ pointerType: "mouse" })).toBe(false);
+    expect(isDirectToolDrag(null)).toBe(false);
+  });
+});
+
+describe("inspector default", () => {
+  test("starts collapsed only on a coarse pointer narrower than 1100px", () => {
+    expect(defaultInspectorOpen({ coarsePointer: true, viewportWidth: 1024 })).toBe(false);
+    expect(defaultInspectorOpen({ coarsePointer: true, viewportWidth: 1099 })).toBe(false);
+    expect(defaultInspectorOpen({ coarsePointer: true, viewportWidth: 1100 })).toBe(true);
+    expect(defaultInspectorOpen({ coarsePointer: true, viewportWidth: 1366 })).toBe(true);
+    expect(defaultInspectorOpen({ coarsePointer: false, viewportWidth: 800 })).toBe(true);
+  });
+});
