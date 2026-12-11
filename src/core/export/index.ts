@@ -6,6 +6,8 @@ export {
   serializeProject,
 } from "./json.ts";
 export type {
+  ProjectAppearance,
+  ProjectCornerOverride,
   ProjectData,
   ProjectEdgeState,
   ProjectFace,
