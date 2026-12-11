@@ -5,6 +5,7 @@ import {
   STRAND_PALETTE_IDS,
   computeRibbonStrokeLayers,
   getPaletteColors,
+  planKnotPaint,
   resolveProjectStyle,
   resolveRibbonStrokeStyle,
   resolveStrandColor,
@@ -84,14 +85,14 @@ describe("ribbon stroke layers", () => {
   const stroke = resolveRibbonStrokeStyle;
 
   test("solid is one stroke spanning the ribbon width", () => {
-    expect(computeRibbonStrokeLayers(stroke({}), 10, "#123456", "#000000", "#ffffff")).toEqual([
+    expect(computeRibbonStrokeLayers(stroke({}), 10, { strand: "#123456", ink: "#000000", halo: "#ffffff" })).toEqual([
       { role: "stroke", color: "#123456", width: 10 },
     ]);
   });
 
   test("outlined is an ink border around a narrower strand fill", () => {
     expect(
-      computeRibbonStrokeLayers(stroke({ ribbonStyle: "outlined", outlineWidth: 2 }), 10, "#aa0000", "#111111", "#ffffff"),
+      computeRibbonStrokeLayers(stroke({ ribbonStyle: "outlined", outlineWidth: 2 }), 10, { strand: "#aa0000", ink: "#111111", halo: "#ffffff" }),
     ).toEqual([
       { role: "outline", color: "#111111", width: 10 },
       { role: "fill", color: "#aa0000", width: 6 },
@@ -99,25 +100,50 @@ describe("ribbon stroke layers", () => {
   });
 
   test("outlined hollows a fill matching the outline and drops a non-positive fill", () => {
-    const layers = computeRibbonStrokeLayers(
-      stroke({ ribbonStyle: "outlined", outlineWidth: 1 }),
-      4,
-      "#111111",
-      "#111111",
-      "#fafafa",
-    );
+    const layers = computeRibbonStrokeLayers(stroke({ ribbonStyle: "outlined", outlineWidth: 1 }), 4, {
+      strand: "#111111",
+      ink: "#111111",
+      halo: "#fafafa",
+    });
     expect(layers[1]).toEqual({ role: "fill", color: "#fafafa", width: 2 });
     expect(
-      computeRibbonStrokeLayers(stroke({ ribbonStyle: "outlined", outlineWidth: 5 }), 10, "#a", "#b", "#c"),
+      computeRibbonStrokeLayers(stroke({ ribbonStyle: "outlined", outlineWidth: 5 }), 10, { strand: "#a", ink: "#b", halo: "#c" }),
     ).toEqual([{ role: "outline", color: "#b", width: 10 }]);
   });
 
   test("double is strand-colored rails with a halo slit of gapRatio * width", () => {
     expect(
-      computeRibbonStrokeLayers(stroke({ ribbonStyle: "double", doubleGapRatio: 0.25 }), 8, "#aa0000", "#111111", "#ffffff"),
+      computeRibbonStrokeLayers(stroke({ ribbonStyle: "double", doubleGapRatio: 0.25 }), 8, { strand: "#aa0000", ink: "#111111", halo: "#ffffff" }),
     ).toEqual([
       { role: "rails", color: "#aa0000", width: 8 },
       { role: "slit", color: "#ffffff", width: 2 },
     ]);
+  });
+});
+
+describe("knot paint plan", () => {
+  test("strand layers, one halo width, then bridge layers in the over-strand's colour", () => {
+    const plan = planKnotPaint({
+      strandIds: ["s0", "s1"],
+      bridgeOverStrandIds: ["s1", "s0", "gone"],
+      strandColors: ["#aa0000", "#00aa00"],
+      ribbonWidth: 10,
+      crossingGap: 3,
+      stroke: resolveRibbonStrokeStyle({}),
+      inkColor: "#111111",
+      haloColor: "#ffffff",
+    });
+    expect(plan).toEqual({
+      strands: [
+        [{ role: "stroke", color: "#aa0000", width: 10 }],
+        [{ role: "stroke", color: "#00aa00", width: 10 }],
+      ],
+      halo: { color: "#ffffff", width: 16 },
+      bridges: [
+        [{ role: "stroke", color: "#00aa00", width: 10 }],
+        [{ role: "stroke", color: "#aa0000", width: 10 }],
+        [{ role: "stroke", color: "#111111", width: 10 }],
+      ],
+    });
   });
 });
