@@ -69,7 +69,8 @@ function meshCentroid(mesh: HalfEdgeMesh): Vec2 {
   return vertices.length === 0 ? { x: 0, y: 0 } : { x: x / vertices.length, y: y / vertices.length };
 }
 
-function countFaceComponents(mesh: HalfEdgeMesh): number {
+/** Number of face groups connected through shared edges. */
+export function countFaceComponents(mesh: HalfEdgeMesh): number {
   const faces = mesh.getFaces();
   const index = new Map(faces.map((f, i) => [f.id, i]));
   const uf = new UnionFind(faces.length);

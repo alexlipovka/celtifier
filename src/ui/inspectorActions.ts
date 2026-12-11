@@ -1,5 +1,6 @@
-import type { SubdivisionBoundaryMode } from "../core/index.ts";
+import { countFaceComponents, type SubdivisionBoundaryMode } from "../core/index.ts";
 import type { EditorContext } from "../editor/index.ts";
+import type { DerivedKnotState } from "../editor/pipeline.ts";
 
 /** Palette index of `strandId` (strand colours are indexed by strand order), or null if absent. */
 export function findStrandIndex(
@@ -13,8 +14,16 @@ export function findStrandIndex(
   return index < 0 ? null : index;
 }
 
+/** False once every face component already forms exactly one strand. */
+export function canMakeSingleStrand(derived: Pick<DerivedKnotState, "mesh" | "topology">): boolean {
+  return derived.topology.loopCount > countFaceComponents(derived.mesh);
+}
+
 /** Run the single-strand solver as one undo step; a disconnected mesh leaves a note. */
 export function makeSingleStrand(ctx: EditorContext): void {
+  if (!canMakeSingleStrand(ctx.doc.getState().getDerived())) {
+    return;
+  }
   const result = ctx.doc.getState().applySingleStrandSolver();
   ctx.ui.getState().setPinnedStrandId(null);
   if (result.afterLoopCount > 1) {

@@ -18,7 +18,7 @@ import {
   ChevronRightIcon,
   InspectorToggleIcon,
 } from "./Icons.tsx";
-import { makeSingleStrand } from "./inspectorActions.ts";
+import { canMakeSingleStrand, makeSingleStrand } from "./inspectorActions.ts";
 import { NumberField, Segmented } from "./inspectorControls.tsx";
 import {
   AppearanceSection,
@@ -69,6 +69,7 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
 
   const coonsStaging = useStore(ctx.transient, (s) => s.coonsDraft !== null);
   const loopCount = useStore(ctx.doc, (s) => s.getDerived().topology.loopCount);
+  const singleStrandAvailable = useStore(ctx.doc, (s) => canMakeSingleStrand(s.getDerived()));
 
   const [generateOpen, setGenerateOpen] = useState(false);
   const [generatorKind, setGeneratorKind] = useState<PatternKind>("matrix");
@@ -132,7 +133,7 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
           <button
             type="button"
             className="studio-btn studio-btn-subtle studio-btn-compact"
-            disabled={loopCount <= 1}
+            disabled={!singleStrandAvailable}
             title="Flip edges until the knot is one continuous strand"
             onClick={() => makeSingleStrand(ctx)}
           >
