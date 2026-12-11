@@ -1,0 +1,210 @@
+import { useEffect, useRef } from "react";
+import type { DocumentStoreState, EditorContext } from "../editor/index.ts";
+import { createLiveEditCommitter } from "./liveEdit.ts";
+import type { LiveEditCommitter } from "./liveEdit.ts";
+
+interface NumberFieldProps {
+  readonly label: string;
+  readonly value: number;
+  readonly min?: number;
+  readonly max?: number;
+  readonly step?: number;
+  readonly onChange: (value: number) => void;
+}
+
+export function NumberField({ label, value, min, max, step = 1, onChange }: NumberFieldProps) {
+  return (
+    <label className="studio-field-row">
+      <span className="studio-field-label">{label}</span>
+      <input
+        type="number"
+        className="studio-input studio-input-sm"
+        value={value}
+        min={min}
+        max={max}
+        step={step}
+        onChange={(e) => {
+          const parsed = Number(e.target.value);
+          if (Number.isFinite(parsed)) {
+            onChange(parsed);
+          }
+        }}
+      />
+    </label>
+  );
+}
+
+interface SegmentedOption<T extends string> {
+  readonly id: T;
+  readonly label: string;
+}
+
+interface SegmentedProps<T extends string> {
+  readonly label: string;
+  readonly options: readonly SegmentedOption<T>[];
+  readonly value: T;
+  readonly onChange: (value: T) => void;
+  readonly columns?: number;
+}
+
+export function Segmented<T extends string>({ label, options, value, onChange, columns }: SegmentedProps<T>) {
+  return (
+    <div className="studio-field-stack">
+      <span className="studio-field-label">{label}</span>
+      <div
+        className="studio-segmented"
+        style={{ gridTemplateColumns: `repeat(${columns ?? options.length}, minmax(0, 1fr))` }}
+        role="group"
+        aria-label={label}
+      >
+        {options.map((option) => {
+          const active = value === option.id;
+          return (
+            <button
+              key={option.id}
+              type="button"
+              className={`studio-seg-btn${active ? " is-active" : ""}`}
+              aria-pressed={active}
+              onClick={() => onChange(option.id)}
+            >
+              {option.label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+export interface SliderTransaction {
+  readonly start: () => void;
+  readonly finish: () => void;
+  /** Live-update inside a drag transaction, or record one undo step (keyboard input). */
+  readonly change: (live: (doc: DocumentStoreState) => void, recorded: (doc: DocumentStoreState) => void) => void;
+}
+
+/** Wrap a range-slider drag (pointerdown..pointerup) in one document transaction. */
+export function useSliderTransaction(ctx: EditorContext): SliderTransaction {
+  const cleanupRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => cleanupRef.current?.(), []);
+
+  const start = (): void => {
+    cleanupRef.current?.();
+    ctx.doc.getState().beginTransaction();
+    const finish = (): void => {
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+      cleanupRef.current = null;
+      ctx.doc.getState().commitTransaction();
+    };
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
+    cleanupRef.current = finish;
+  };
+
+  const finish = (): void => {
+    if (cleanupRef.current) {
+      cleanupRef.current();
+    } else {
+      ctx.doc.getState().commitTransaction();
+    }
+  };
+
+  const change: SliderTransaction["change"] = (live, recorded) => {
+    const doc = ctx.doc.getState();
+    if (doc.inTransaction) {
+      live(doc);
+    } else {
+      recorded(doc);
+    }
+  };
+
+  return { start, finish, change };
+}
+
+interface SliderRowProps {
+  readonly label: string;
+  readonly value: number;
+  readonly min: number;
+  readonly max: number;
+  readonly step: number;
+  readonly decimals: number;
+  readonly unit?: string;
+  readonly tx: SliderTransaction;
+  readonly onChange: (value: number) => void;
+}
+
+export function SliderRow({ label, value, min, max, step, decimals, unit, tx, onChange }: SliderRowProps) {
+  return (
+    <label className="studio-slider-row">
+      <div className="studio-slider-header">
+        <span>{label}</span>
+        <span className="studio-mono">
+          {value.toFixed(decimals)}
+          {unit ?? ""}
+        </span>
+      </div>
+      <input
+        type="range"
+        className="studio-range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onPointerDown={tx.start}
+        onPointerUp={tx.finish}
+        onBlur={tx.finish}
+        onChange={(e) => {
+          const parsed = Number(e.target.value);
+          if (Number.isFinite(parsed)) {
+            onChange(parsed);
+          }
+        }}
+      />
+    </label>
+  );
+}
+
+/** One committer per component: colour picker bursts become one undo step each. */
+export function useLiveEditCommitter(ctx: EditorContext): LiveEditCommitter {
+  const ref = useRef<LiveEditCommitter | null>(null);
+  ref.current ??= createLiveEditCommitter(ctx);
+  const committer = ref.current;
+  useEffect(() => {
+    // Commit before any other interaction (canvas tool, undo key) can touch the open transaction.
+    const flush = (): void => committer.flush();
+    window.addEventListener("pointerdown", flush, true);
+    window.addEventListener("keydown", flush, true);
+    return () => {
+      window.removeEventListener("pointerdown", flush, true);
+      window.removeEventListener("keydown", flush, true);
+      committer.flush();
+    };
+  }, [committer]);
+  return committer;
+}
+
+interface ColorFieldProps {
+  readonly label: string;
+  readonly value: string;
+  readonly live: LiveEditCommitter;
+  readonly onLive: (doc: DocumentStoreState, color: string) => void;
+}
+
+export function ColorField({ label, value, live, onLive }: ColorFieldProps) {
+  return (
+    <label className="studio-color-field">
+      <span>{label}</span>
+      <input
+        type="color"
+        className="studio-color-input"
+        value={value}
+        onChange={(e) => {
+          const color = e.target.value;
+          live.edit((doc) => onLive(doc, color));
+        }}
+        onBlur={live.flush}
+      />
+    </label>
+  );
+}

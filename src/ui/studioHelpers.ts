@@ -21,6 +21,8 @@ export interface StatusReadout {
   readonly isHintError: boolean;
 }
 
+const COONS_STAGING_HINT = "Drag handles to shape the patch · Enter applies · Esc cancels";
+
 const THEME_CYCLE_ORDER: readonly ThemePreference[] = ["system", "light", "dark"];
 
 /** Cycle theme preference through `system -> light -> dark -> system`. */
@@ -84,7 +86,7 @@ export function getToolHint(ctx: ToolHintContext): string {
 /** Resolve the live status-pill zoom, strand readout, and contextual/error hint text. */
 export function resolveStatusReadout(
   ui: Pick<UiStoreState, "activeTool" | "drawMode" | "breaklineMode" | "pinnedStrandId">,
-  transient: Pick<TransientStoreState, "camera" | "hoveredStrandId" | "drawDraft">,
+  transient: Pick<TransientStoreState, "camera" | "hoveredStrandId" | "drawDraft" | "coonsDraft">,
 ): StatusReadout {
   const zoomText = formatZoomPercent(transient.camera.zoom);
 
@@ -95,6 +97,10 @@ export function resolveStatusReadout(
     } else if (transient.hoveredStrandId !== null) {
       strandText = `Strand: ${transient.hoveredStrandId}`;
     }
+  }
+
+  if (transient.coonsDraft !== null) {
+    return { zoomText, strandText: null, hintText: COONS_STAGING_HINT, isHintError: false };
   }
 
   const isHintError =

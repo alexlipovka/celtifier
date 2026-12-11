@@ -1,12 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useStore } from "zustand";
-import type { CornerStyle, RibbonParams } from "../core/index.ts";
+import type { CoonsPatchPreset } from "../core/index.ts";
 import {
   DEFAULT_GENERATOR_OPTIONS,
   MAX_VERTEX_SNAP_RADIUS_PX,
   MIN_VERTEX_SNAP_RADIUS_PX,
   applyGenerator,
-  resolveUiCanvasColors,
+  startCoonsStaging,
 } from "../editor/index.ts";
 import type {
   EditorContext,
@@ -18,6 +18,16 @@ import {
   ChevronRightIcon,
   InspectorToggleIcon,
 } from "./Icons.tsx";
+import { makeSingleStrand } from "./inspectorActions.ts";
+import { NumberField, Segmented } from "./inspectorControls.tsx";
+import {
+  AppearanceSection,
+  COONS_PRESET_OPTIONS,
+  CoonsStagingControls,
+  RibbonSection,
+  SymmetrySection,
+  TopologySection,
+} from "./InspectorSections.tsx";
 import { formatStrandCount } from "./studioHelpers.ts";
 
 export interface InspectorProps {
@@ -32,72 +42,24 @@ interface GeneratorOptionsState {
   hexagonal: GeneratorOptionsMap["hexagonal"];
 }
 
-interface NumericSliderSpec {
-  readonly key: "ribbonWidth" | "crossingGap" | "weaveAngleDeg" | "tension";
-  readonly label: string;
-  readonly min: number;
-  readonly max: number;
-  readonly step: number;
-  readonly unit?: string;
-  readonly decimals: number;
-}
+type PatternKind = GeneratorKind | "coonsPatch";
 
-const RIBBON_SLIDERS: readonly NumericSliderSpec[] = [
-  { key: "ribbonWidth", label: "Width", min: 2, max: 36, step: 0.5, unit: "px", decimals: 1 },
-  { key: "crossingGap", label: "Gap", min: 0, max: 20, step: 0.5, unit: "px", decimals: 1 },
-  { key: "weaveAngleDeg", label: "Weave Angle", min: 15, max: 75, step: 1, unit: "°", decimals: 0 },
-  { key: "tension", label: "Tension", min: 0.1, max: 1.2, step: 0.05, decimals: 2 },
-];
-
-const CORNER_STYLES: readonly { readonly id: CornerStyle; readonly label: string }[] = [
-  { id: "round", label: "Round" },
-  { id: "sharp", label: "Sharp" },
-  { id: "pike", label: "Pike" },
-];
-
-const GENERATOR_KINDS: readonly { readonly id: GeneratorKind; readonly label: string }[] = [
+const PATTERN_KINDS: readonly { readonly id: PatternKind; readonly label: string }[] = [
   { id: "matrix", label: "Matrix" },
   { id: "polarRing", label: "Polar Ring" },
   { id: "perspective", label: "Perspective" },
   { id: "hexagonal", label: "Hexagonal" },
+  { id: "coonsPatch", label: "Coons Patch" },
 ];
 
-interface NumberFieldProps {
-  readonly label: string;
-  readonly value: number;
-  readonly min?: number;
-  readonly max?: number;
-  readonly step?: number;
-  readonly onChange: (value: number) => void;
-}
-
-function NumberField({ label, value, min, max, step = 1, onChange }: NumberFieldProps) {
-  return (
-    <label className="studio-field-row">
-      <span className="studio-field-label">{label}</span>
-      <input
-        type="number"
-        className="studio-input studio-input-sm"
-        value={value}
-        min={min}
-        max={max}
-        step={step}
-        onChange={(e) => {
-          const parsed = Number(e.target.value);
-          if (Number.isFinite(parsed)) {
-            onChange(parsed);
-          }
-        }}
-      />
-    </label>
-  );
+interface CoonsSetup {
+  readonly rows: number;
+  readonly cols: number;
+  readonly preset: CoonsPatchPreset;
 }
 
 export function Inspector({ ctx, fitToView }: InspectorProps) {
   const inspectorOpen = useStore(ctx.ui, (s) => s.inspectorOpen);
-  const themePreference = useStore(ctx.ui, (s) => s.themePreference);
-  const systemDark = useStore(ctx.ui, (s) => s.systemDark);
-  const projectStyle = useStore(ctx.doc, (s) => s.project.style);
   const vertexSnapEnabled = useStore(ctx.ui, (s) => s.vertexSnapEnabled);
   const vertexSnapRadiusPx = useStore(ctx.ui, (s) => s.vertexSnapRadiusPx);
   const gridSnapEnabled = useStore(ctx.ui, (s) => s.gridSnapEnabled);
@@ -105,21 +67,18 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
   const showMeshOverlay = useStore(ctx.ui, (s) => s.showMeshOverlay);
   const showGrid = useStore(ctx.ui, (s) => s.showGrid);
 
-  const ribbon = useStore(ctx.doc, (s) => s.project.ribbon);
+  const coonsStaging = useStore(ctx.transient, (s) => s.coonsDraft !== null);
   const loopCount = useStore(ctx.doc, (s) => s.getDerived().topology.loopCount);
 
   const [generateOpen, setGenerateOpen] = useState(false);
-  const [generatorKind, setGeneratorKind] = useState<GeneratorKind>("matrix");
+  const [generatorKind, setGeneratorKind] = useState<PatternKind>("matrix");
+  const [coonsSetup, setCoonsSetup] = useState<CoonsSetup>({ rows: 4, cols: 6, preset: "rectangle" });
   const [genOptions, setGenOptions] = useState<GeneratorOptionsState>(() => ({
     matrix: { ...DEFAULT_GENERATOR_OPTIONS.matrix },
     polarRing: { ...DEFAULT_GENERATOR_OPTIONS.polarRing },
     perspective: { ...DEFAULT_GENERATOR_OPTIONS.perspective },
     hexagonal: { ...DEFAULT_GENERATOR_OPTIONS.hexagonal },
   }));
-
-  const txCleanupRef = useRef<(() => void) | null>(null);
-
-  useEffect(() => () => txCleanupRef.current?.(), []);
 
   if (!inspectorOpen) {
     return (
@@ -139,44 +98,6 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
     );
   }
 
-  const colors = resolveUiCanvasColors({ themePreference, systemDark }, projectStyle);
-  const hasCustomColors = projectStyle.inkColor !== null || projectStyle.backgroundColor !== null;
-
-  const startSliderTransaction = (): void => {
-    txCleanupRef.current?.();
-    const doc = ctx.doc.getState();
-    doc.beginTransaction();
-    const finish = (): void => {
-      window.removeEventListener("pointerup", finish);
-      window.removeEventListener("pointercancel", finish);
-      txCleanupRef.current = null;
-      ctx.doc.getState().commitTransaction();
-    };
-    window.addEventListener("pointerup", finish);
-    window.addEventListener("pointercancel", finish);
-    txCleanupRef.current = finish;
-  };
-
-  const finishSliderTransaction = (): void => {
-    if (txCleanupRef.current) {
-      txCleanupRef.current();
-    } else {
-      ctx.doc.getState().commitTransaction();
-    }
-  };
-
-  const handleSliderChange = (key: keyof RibbonParams, value: number): void => {
-    if (!Number.isFinite(value)) {
-      return;
-    }
-    const doc = ctx.doc.getState();
-    if (doc.inTransaction) {
-      doc.updateRibbonParamsLive({ [key]: value });
-    } else {
-      doc.setRibbonParams({ [key]: value });
-    }
-  };
-
   const updateGenField = <K extends GeneratorKind, F extends keyof GeneratorOptionsState[K]>(
     kind: K,
     field: F,
@@ -189,6 +110,11 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
   };
 
   const handleApplyGenerator = (): void => {
+    if (generatorKind === "coonsPatch") {
+      // Staging keeps the current tool: a tool switch would discard the draft.
+      startCoonsStaging(ctx, coonsSetup);
+      return;
+    }
     const res = applyGenerator(ctx, generatorKind, genOptions[generatorKind]);
     if (res.ok) {
       fitToView();
@@ -203,6 +129,15 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
           <span className="studio-badge" data-testid="strand-count-badge">
             {formatStrandCount(loopCount)}
           </span>
+          <button
+            type="button"
+            className="studio-btn studio-btn-subtle studio-btn-compact"
+            disabled={loopCount <= 1}
+            title="Flip edges until the knot is one continuous strand"
+            onClick={() => makeSingleStrand(ctx)}
+          >
+            Make Single Strand
+          </button>
         </div>
         <button
           type="button"
@@ -235,9 +170,10 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
                 <select
                   className="studio-select"
                   value={generatorKind}
-                  onChange={(e) => setGeneratorKind(e.target.value as GeneratorKind)}
+                  disabled={coonsStaging}
+                  onChange={(e) => setGeneratorKind(e.target.value as PatternKind)}
                 >
-                  {GENERATOR_KINDS.map((g) => (
+                  {PATTERN_KINDS.map((g) => (
                     <option key={g.id} value={g.id}>
                       {g.label}
                     </option>
@@ -378,115 +314,53 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
                 </div>
               )}
 
-              <button
-                type="button"
-                className="studio-btn studio-btn-primary studio-btn-block"
-                onClick={handleApplyGenerator}
-              >
-                Generate
-              </button>
+              {generatorKind === "coonsPatch" && !coonsStaging && (
+                <>
+                  <div className="studio-grid-2">
+                    <NumberField
+                      label="Rows"
+                      min={1}
+                      max={24}
+                      value={coonsSetup.rows}
+                      onChange={(rows) => setCoonsSetup((prev) => ({ ...prev, rows }))}
+                    />
+                    <NumberField
+                      label="Cols"
+                      min={1}
+                      max={24}
+                      value={coonsSetup.cols}
+                      onChange={(cols) => setCoonsSetup((prev) => ({ ...prev, cols }))}
+                    />
+                  </div>
+                  <Segmented
+                    label="Preset"
+                    options={COONS_PRESET_OPTIONS}
+                    columns={3}
+                    value={coonsSetup.preset}
+                    onChange={(preset) => setCoonsSetup((prev) => ({ ...prev, preset }))}
+                  />
+                </>
+              )}
+
+              {coonsStaging ? (
+                <CoonsStagingControls ctx={ctx} onApplied={fitToView} />
+              ) : (
+                <button
+                  type="button"
+                  className="studio-btn studio-btn-primary studio-btn-block"
+                  onClick={handleApplyGenerator}
+                >
+                  {generatorKind === "coonsPatch" ? "Start Staging" : "Generate"}
+                </button>
+              )}
             </div>
           )}
         </section>
 
-        <section className="studio-section">
-          <div className="studio-section-heading">Ribbon</div>
-          <div className="studio-section-content">
-            {RIBBON_SLIDERS.map((spec) => {
-              const val = ribbon[spec.key];
-              return (
-                <label key={spec.key} className="studio-slider-row">
-                  <div className="studio-slider-header">
-                    <span>{spec.label}</span>
-                    <span className="studio-mono">
-                      {val.toFixed(spec.decimals)}
-                      {spec.unit ?? ""}
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    className="studio-range"
-                    min={spec.min}
-                    max={spec.max}
-                    step={spec.step}
-                    value={val}
-                    onPointerDown={startSliderTransaction}
-                    onPointerUp={finishSliderTransaction}
-                    onBlur={finishSliderTransaction}
-                    onChange={(e) => handleSliderChange(spec.key, Number(e.target.value))}
-                  />
-                </label>
-              );
-            })}
-
-            <div className="studio-field-stack">
-              <span className="studio-field-label">Corner Style</span>
-              <div className="studio-segmented" role="group" aria-label="Corner Style">
-                {CORNER_STYLES.map((style) => {
-                  const active = ribbon.cornerStyle === style.id;
-                  return (
-                    <button
-                      key={style.id}
-                      type="button"
-                      className={`studio-seg-btn${active ? " is-active" : ""}`}
-                      aria-pressed={active}
-                      onClick={() => ctx.doc.getState().setRibbonParams({ cornerStyle: style.id })}
-                    >
-                      {style.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section className="studio-section">
-          <div className="studio-section-heading">Appearance</div>
-          <div className="studio-section-content">
-            <div className="studio-color-grid">
-              <label className="studio-color-field">
-                <span>Ink</span>
-                <input
-                  type="color"
-                  className="studio-color-input"
-                  value={colors.inkColor}
-                  onChange={(e) => ctx.doc.getState().setProjectStyle({ inkColor: e.target.value })}
-                />
-              </label>
-
-              <label className="studio-color-field">
-                <span>Background</span>
-                <input
-                  type="color"
-                  className="studio-color-input"
-                  value={colors.backgroundColor}
-                  onChange={(e) => ctx.doc.getState().setProjectStyle({ backgroundColor: e.target.value })}
-                />
-              </label>
-            </div>
-
-            <button
-              type="button"
-              className="studio-btn studio-btn-subtle studio-btn-block"
-              disabled={!hasCustomColors}
-              onClick={() => ctx.doc.getState().setProjectStyle({ inkColor: null, backgroundColor: null })}
-            >
-              Reset to theme
-            </button>
-
-            <label className="studio-switch-row">
-              <span>Color by Strand</span>
-              <input
-                type="checkbox"
-                checked={projectStyle.colorMode === "palette"}
-                onChange={(e) =>
-                  ctx.doc.getState().setProjectStyle({ colorMode: e.target.checked ? "palette" : "single" })
-                }
-              />
-            </label>
-          </div>
-        </section>
+        <RibbonSection ctx={ctx} />
+        <AppearanceSection ctx={ctx} />
+        <TopologySection ctx={ctx} />
+        <SymmetrySection ctx={ctx} />
 
         <section className="studio-section">
           <div className="studio-section-heading">Snapping &amp; Overlays</div>

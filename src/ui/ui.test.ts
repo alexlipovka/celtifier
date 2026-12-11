@@ -153,6 +153,9 @@ describe("keyboard shortcuts", () => {
     expect(handleEditorKeyDown(makeKeyEvent("x"), ctx, actions)).toBe(true);
     expect(ctx.ui.getState().activeTool).toBe("deleteFace");
 
+    expect(handleEditorKeyDown(makeKeyEvent("e"), ctx, actions)).toBe(true);
+    expect(ctx.ui.getState().activeTool).toBe("extrude");
+
     expect(handleEditorKeyDown(makeKeyEvent("h"), ctx, actions)).toBe(true);
     expect(ctx.ui.getState().activeTool).toBe("pan");
 
@@ -371,5 +374,14 @@ describe("studioHelpers", () => {
     const drawValid = resolveStatusReadout(ctx.ui.getState(), ctx.transient.getState());
     expect(drawValid.isHintError).toBe(false);
     expect(drawValid.hintText).toContain("quad");
+  });
+
+  test("the status hint explains Coons staging controls whatever the active tool", () => {
+    const ctx = createEditorContext(createInitialProject());
+    ctx.ui.getState().setActiveTool("breakline");
+    startCoonsStaging(ctx, { rows: 2, cols: 2 });
+    const readout = resolveStatusReadout(ctx.ui.getState(), ctx.transient.getState());
+    expect(readout.hintText).toBe("Drag handles to shape the patch · Enter applies · Esc cancels");
+    expect(readout.isHintError).toBe(false);
   });
 });

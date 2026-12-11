@@ -1,0 +1,61 @@
+import { describe, expect, test } from "bun:test";
+import { generateMatrixMesh, meshToProjectData } from "../core/index.ts";
+import { createEditorContext } from "../editor/index.ts";
+import { createInitialProject } from "../editor/pipeline.ts";
+import {
+  centerSymmetryOnMesh,
+  findStrandIndex,
+  makeSingleStrand,
+  subdivideMesh,
+} from "./inspectorActions.ts";
+
+function offsetSquareProject() {
+  const project = createInitialProject();
+  const mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 100, height: 100, margin: 0, origin: { x: 500, y: 0 } });
+  return meshToProjectData(mesh, project.ribbon, undefined, project);
+}
+
+describe("inspector actions", () => {
+  test("findStrandIndex maps a pinned strand id to its palette index", () => {
+    const strands = [{ strandId: "strand-0" }, { strandId: "strand-1" }, { strandId: "strand-2" }];
+    expect(findStrandIndex(strands, "strand-2")).toBe(2);
+    expect(findStrandIndex(strands, "nope")).toBeNull();
+    expect(findStrandIndex(strands, null)).toBeNull();
+  });
+
+  test("makeSingleStrand joins a multi-strand mesh into one strand as one undo step", () => {
+    const ctx = createEditorContext(createInitialProject());
+    ctx.doc.getState().setProject({
+      ...ctx.doc.getState().project,
+      edgeStates: ctx.doc.getState().project.edgeStates.map((e) => ({ ...e, state: "wall" as const })),
+    });
+    expect(ctx.doc.getState().getDerived().topology.loopCount).toBeGreaterThan(1);
+
+    makeSingleStrand(ctx);
+    expect(ctx.doc.getState().getDerived().topology.loopCount).toBe(1);
+    expect(ctx.ui.getState().warningMessage).toBeNull();
+    ctx.doc.getState().undo();
+    expect(ctx.doc.getState().getDerived().topology.loopCount).toBeGreaterThan(1);
+  });
+
+  test("subdivideMesh shows the cap error as a warning and leaves the document alone", () => {
+    const ctx = createEditorContext(createInitialProject());
+    const before = ctx.doc.getState().project;
+    subdivideMesh(ctx, "smooth", 10);
+    expect(ctx.doc.getState().project).toBe(before);
+    expect(ctx.ui.getState().warningMessage).toContain("above the cap of 10");
+
+    subdivideMesh(ctx, "pinCorners");
+    expect(ctx.doc.getState().project.faces.length).toBe(before.faces.length * 4);
+    expect(ctx.ui.getState().warningMessage).toBeNull();
+  });
+
+  test("centerSymmetryOnMesh moves the symmetry origin to the centre of the knot bounds", () => {
+    const ctx = createEditorContext(createInitialProject());
+    ctx.doc.getState().setProject(offsetSquareProject());
+    centerSymmetryOnMesh(ctx);
+    const { origin } = ctx.ui.getState().symmetry;
+    expect(origin.x).toBeCloseTo(550, 6);
+    expect(origin.y).toBeCloseTo(50, 6);
+  });
+});

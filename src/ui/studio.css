@@ -285,8 +285,9 @@
 
 .studio-inspector-title-group {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px 8px;
 }
 
 .studio-inspector-title {
@@ -574,4 +575,31 @@
   .studio-status-hint {
     max-width: 360px;
   }
+}
+
+.studio-btn-compact {
+  height: 22px;
+  padding: 0 7px;
+  font-size: 11px;
+}
+
+.studio-swatch-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.studio-swatch {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 1px solid var(--studio-border-strong);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.studio-swatch.is-active {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
 }
