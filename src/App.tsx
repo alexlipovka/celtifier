@@ -17,6 +17,7 @@ import { Inspector } from "./ui/Inspector.tsx";
 import { StatusPill } from "./ui/StatusPill.tsx";
 import { defaultInspectorOpen } from "./ui/studioHelpers.ts";
 import { ToolRail } from "./ui/ToolRail.tsx";
+import { TopChrome } from "./ui/TopChrome.tsx";
 import { useKeyboardShortcuts } from "./ui/useKeyboardShortcuts.ts";
 import "./index.css";
 import "./ui/studio.css";
@@ -141,8 +142,10 @@ export function App({ ctx = defaultEditorContext }: AppProps) {
           <LazyViewport3D ref={viewport3dRef} ctx={ctx} />
         </Suspense>
       )}
-      {viewMode === "2d" && <ToolRail ctx={ctx} getToolController={getToolController} />}
-      <ActionBar ctx={ctx} fitToView={fitToView} />
+      <TopChrome>
+        {viewMode === "2d" && <ToolRail ctx={ctx} getToolController={getToolController} />}
+        <ActionBar ctx={ctx} fitToView={fitToView} />
+      </TopChrome>
       <Inspector ctx={ctx} fitToView={fitToView} />
       <StatusPill ctx={ctx}>
         <ActionStrip ctx={ctx} getToolController={getToolController} />
