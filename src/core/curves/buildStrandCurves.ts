@@ -1,5 +1,5 @@
 import type { KnotTopology, Strand, StrandStep } from "../knot/index.ts";
-import { add, dist, len, neg, normalize, perp, scale, sub } from "../math/index.ts";
+import { add, dist, dot, len, neg, normalize, perp, scale, sub } from "../math/index.ts";
 import type { CubicBezier, Vec2 } from "../math/index.ts";
 import type { HalfEdgeMesh } from "../mesh/index.ts";
 import { resolveRibbonParams } from "./params.ts";
@@ -10,6 +10,8 @@ const SHARP_HANDLE_SCALE = 0.2;
 const PIKE_HANDLE_SCALE = 0.6;
 const PIKE_FORWARD_WEIGHT = 0.25;
 const PINCHED_HANDLE_SCALE = 0.9;
+const WALL_CLAMP_FACTOR = 0.4;
+const STRAIGHT_CLAMP_FACTOR = 0.35;
 
 interface TransitionTangents {
   readonly tIn: Vec2;
@@ -21,14 +23,16 @@ interface TransitionTangents {
 function getEdgeFrame(
   mesh: HalfEdgeMesh,
   halfEdgeId: string,
-): { edgeDir: Vec2; inNormal: Vec2; outNormal: Vec2 } {
+): { edgeDir: Vec2; inNormal: Vec2; outNormal: Vec2; edgeLen: number } {
   const he = mesh.requireHalfEdge(halfEdgeId);
   const origin = mesh.requireVertex(he.origin);
   const dest = mesh.getHalfEdgeDest(he.id);
-  const edgeDir = normalize(sub(dest, origin));
+  const edgeVec = sub(dest, origin);
+  const edgeLen = len(edgeVec);
+  const edgeDir = normalize(edgeVec);
   const inNormal = perp(edgeDir);
   const outNormal = neg(inNormal);
-  return { edgeDir, inNormal, outNormal };
+  return { edgeDir, inNormal, outNormal, edgeLen };
 }
 
 function computeCrossTangents(
@@ -141,6 +145,32 @@ function computeTransitionTangents(
   return computeWallTangents(mesh, step, pPrev, pCurr, pNext, cornerStyle);
 }
 
+function computeStepAnchor(
+  mesh: HalfEdgeMesh,
+  step: StrandStep,
+  prevStep: StrandStep,
+  halfSep: number,
+): Vec2 {
+  const startHe = mesh.requireHalfEdge(step.halfEdgeId);
+  const midpoint = mesh.getEdgeMidpoint(startHe.edge);
+
+  if (prevStep.transition === "wall") {
+    const { inNormal } = getEdgeFrame(mesh, startHe.id);
+    const faceCentroid = mesh.getFaceCentroid(step.faceId);
+    const centroidInwardDist = dot(sub(faceCentroid, midpoint), inNormal);
+    const offset = Math.min(halfSep, Math.max(0, WALL_CLAMP_FACTOR * centroidInwardDist));
+    return add(midpoint, scale(inNormal, offset));
+  }
+
+  if (prevStep.transition === "straight") {
+    const { edgeDir, edgeLen } = getEdgeFrame(mesh, startHe.id);
+    const offset = Math.min(halfSep, STRAIGHT_CLAMP_FACTOR * edgeLen);
+    return add(midpoint, scale(edgeDir, step.dir * offset));
+  }
+
+  return midpoint;
+}
+
 function buildCurveForStrand(
   mesh: HalfEdgeMesh,
   strand: Strand,
@@ -152,11 +182,10 @@ function buildCurveForStrand(
     return { strandId: strand.id, segments: [] };
   }
 
+  const halfSep = (params.ribbonWidth + params.crossingGap) / 2;
   const points: Vec2[] = new Array<Vec2>(n);
   for (let i = 0; i < n; i++) {
-    const step = steps[i]!;
-    const startHe = mesh.requireHalfEdge(step.halfEdgeId);
-    points[i] = mesh.getEdgeMidpoint(startHe.edge);
+    points[i] = computeStepAnchor(mesh, steps[i]!, steps[(i - 1 + n) % n]!, halfSep);
   }
 
   const startTangents: Vec2[] = new Array<Vec2>(n);

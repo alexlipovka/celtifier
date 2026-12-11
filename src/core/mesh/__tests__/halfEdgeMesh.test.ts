@@ -608,5 +608,21 @@ describe("HalfEdgeMesh edge states & findNearestEdge", () => {
 
     assertDcelInvariants(mesh, 1);
   });
+
+  test("getFaceCentroid returns the vertex average of a face and rejects unknown face IDs", () => {
+    const mesh = new HalfEdgeMesh();
+    const v0 = mesh.addVertex({ x: 0, y: 0 });
+    const v1 = mesh.addVertex({ x: 6, y: 0 });
+    const v2 = mesh.addVertex({ x: 6, y: 4 });
+    const v3 = mesh.addVertex({ x: 0, y: 4 });
+    const quad = mesh.addFace([v0.id, v1.id, v2.id, v3.id]);
+
+    const v4 = mesh.addVertex({ x: 9, y: 2 });
+    const tri = mesh.addFace([v1.id, v4.id, v2.id]);
+
+    expect(mesh.getFaceCentroid(quad.id)).toEqual({ x: 3, y: 2 });
+    expect(mesh.getFaceCentroid(tri.id)).toEqual({ x: 7, y: 2 });
+    expect(() => mesh.getFaceCentroid("missing-face")).toThrow();
+  });
 });
 
