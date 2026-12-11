@@ -895,7 +895,7 @@ describe("ViewportController", () => {
         onPointerMove: (pt: { x: number; y: number }, mods: { shiftKey?: boolean } = {}) =>
           forwarded.push(`move:${pt.x},${pt.y}${mods.shiftKey ? ":shift" : ""}`),
         onPointerUp: (pt: { x: number; y: number }) => forwarded.push(`up:${pt.x},${pt.y}`),
-        cancelActiveTool: () => forwarded.push("cancel"),
+        onPointerCancel: (mods: { pointerType?: string } = {}) => forwarded.push(`cancel:${mods.pointerType}`),
       } as unknown as EditorToolController;
       const { canvas } = createMockCanvasWithRect(0, 0, 800, 600);
       const controller = new ViewportController(canvas, ctx, stubTools);
@@ -1023,7 +1023,7 @@ describe("ViewportController", () => {
         send("pointerdown", 1, 100, 100, pointerType);
         send("pointermove", 1, 120, 100, pointerType);
         send("pointercancel", 1, 120, 100, pointerType);
-        expect(forwarded).toEqual(["down:100,100", "move:120,100", "cancel"]);
+        expect(forwarded).toEqual(["down:100,100", "move:120,100", `cancel:${pointerType}`]);
         expect(ctx.transient.getState().toolDrag).toBeNull();
 
         send("pointerdown", 2, 200, 100, pointerType);

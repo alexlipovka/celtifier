@@ -55,6 +55,36 @@ describe("draw on touch", () => {
     }
   });
 
+  test("a system cancel mid-press abandons only the corner in progress", () => {
+    for (const pointerType of ["touch", "pen"] as const) {
+      const { ctx, controller } = makeDrawContext();
+      const mods = { pointerType };
+      touchDrag(controller, { x: 300, y: 50 }, { x: 200, y: 0 });
+      touchDrag(controller, { x: 300, y: 50 }, { x: 300, y: 0 });
+      controller.onPointerDown({ x: 250, y: 80 }, mods);
+      controller.onPointerMove({ x: 300, y: 100 }, mods);
+      controller.onPointerCancel(mods);
+      const draft = ctx.transient.getState().drawDraft;
+      expect(draft.points.map((p) => p.position)).toEqual([
+        { x: 200, y: 0 },
+        { x: 300, y: 0 },
+      ]);
+      expect(draft.cursorPos).toBeNull();
+    }
+  });
+
+  test("a system cancel during a touch extrude drops the draft", () => {
+    const { ctx, controller } = makeDrawContext();
+    ctx.ui.getState().setActiveTool("extrude");
+    controller.onPointerDown({ x: 50, y: 0 }, touch);
+    controller.onPointerMove({ x: 50, y: -40 }, touch);
+    expect(ctx.transient.getState().extrudeDraft).not.toBeNull();
+    const faces = ctx.doc.getState().project.faces.length;
+    controller.onPointerCancel(touch);
+    expect(ctx.transient.getState().extrudeDraft).toBeNull();
+    expect(ctx.doc.getState().project.faces).toHaveLength(faces);
+  });
+
   test("undoing a point after a lift does not bring the snap preview back", () => {
     const { ctx, controller } = makeDrawContext();
     touchDrag(controller, { x: 300, y: 50 }, { x: 200, y: 0 });

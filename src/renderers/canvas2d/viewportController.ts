@@ -352,7 +352,7 @@ export class ViewportController {
       this.activeToolPointerId = null;
       this.publishToolDrag();
       if (how === "cancel") {
-        this.tools.cancelActiveTool();
+        this.tools.onPointerCancel({ pointerType: toPointerKind(e.pointerType) });
       } else {
         this.tools.onPointerUp(pt, { pointerType: toPointerKind(e.pointerType) });
       }

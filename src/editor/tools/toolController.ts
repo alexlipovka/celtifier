@@ -330,6 +330,19 @@ export class EditorToolController {
     }
   }
 
+  /** A system cancel: a finger or pen in draw drops only the corner it was placing; anything else cancels the tool. */
+  onPointerCancel(modifiers: PointerModifiers = {}): void {
+    const directDraw =
+      this.ctx.transient.getState().coonsDraft === null &&
+      this.ctx.ui.getState().activeTool === "draw" &&
+      isDirectInput(modifiers.pointerType);
+    if (directDraw) {
+      this.clearDrawPreview();
+    } else {
+      this.cancelActiveTool();
+    }
+  }
+
   /** Pointer handlers of the active tool; a staged Coons Patch takes every pointer event. */
   private activeHandler(): ToolPointerHandler {
     if (this.ctx.transient.getState().coonsDraft !== null) {
