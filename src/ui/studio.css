@@ -640,3 +640,30 @@
   outline: 2px solid currentColor;
   outline-offset: 1px;
 }
+
+/* Contextual action strip (beside the status pill) */
+.studio-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  max-width: 100%;
+  pointer-events: none;
+}
+
+.studio-status-row > * {
+  pointer-events: auto;
+}
+
+.studio-action-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 999px;
+}
+
+.studio-action-strip .studio-btn {
+  border-radius: 999px;
+}

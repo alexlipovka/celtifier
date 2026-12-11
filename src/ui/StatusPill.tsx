@@ -1,14 +1,16 @@
 import { useEffect, useRef } from "react";
 import { useStore } from "zustand";
-import type { EditorContext } from "../editor/index.ts";
+import type { EditorContext, EditorToolController } from "../editor/index.ts";
+import { ActionStrip } from "./ActionStrip.tsx";
 import { CloseIcon } from "./Icons.tsx";
 import { resolveStatusReadout } from "./studioHelpers.ts";
 
 export interface StatusPillProps {
   readonly ctx: EditorContext;
+  readonly getToolController: () => EditorToolController | null;
 }
 
-export function StatusPill({ ctx }: StatusPillProps) {
+export function StatusPill({ ctx, getToolController }: StatusPillProps) {
   const warningMessage = useStore(ctx.ui, (s) => s.warningMessage);
 
   const zoomRef = useRef<HTMLSpanElement | null>(null);
@@ -76,13 +78,16 @@ export function StatusPill({ ctx }: StatusPillProps) {
         </div>
       )}
 
-      <div className="studio-panel studio-status-pill" aria-label="Editor status">
-        <span ref={zoomRef} className="studio-status-zoom studio-mono">
-          100%
-        </span>
-        <span ref={strandRef} className="studio-status-strand" hidden />
-        <span className="studio-divider" aria-hidden="true" />
-        <span ref={hintRef} className="studio-status-hint" />
+      <div className="studio-status-row">
+        <div className="studio-panel studio-status-pill" aria-label="Editor status">
+          <span ref={zoomRef} className="studio-status-zoom studio-mono">
+            100%
+          </span>
+          <span ref={strandRef} className="studio-status-strand" hidden />
+          <span className="studio-divider" aria-hidden="true" />
+          <span ref={hintRef} className="studio-status-hint" />
+        </div>
+        <ActionStrip ctx={ctx} getToolController={getToolController} />
       </div>
     </div>
   );

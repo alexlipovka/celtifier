@@ -1,0 +1,81 @@
+import type { EditorToolController, TransientStoreState, UiStoreState } from "../editor/index.ts";
+
+export type ActionStripActionId =
+  | "undoPoint"
+  | "closePolygon"
+  | "cancelDraw"
+  | "applyCoons"
+  | "cancelCoons"
+  | "unpin";
+
+export interface ActionStripAction {
+  readonly id: ActionStripActionId;
+  readonly label: string;
+  readonly enabled: boolean;
+}
+
+/** The slice of editor state the strip depends on; all primitives so React selectors stay stable. */
+export interface ActionStripState {
+  readonly viewMode: UiStoreState["viewMode"];
+  readonly activeTool: UiStoreState["activeTool"];
+  readonly drawMode: UiStoreState["drawMode"];
+  readonly hasPinnedStrand: boolean;
+  readonly hasCoonsDraft: boolean;
+  readonly drawPointCount: number;
+}
+
+const MIN_POLYGON_POINTS = 3;
+
+export function readActionStripState(
+  ui: Pick<UiStoreState, "viewMode" | "activeTool" | "drawMode" | "pinnedStrandId">,
+  transient: Pick<TransientStoreState, "coonsDraft" | "drawDraft">,
+): ActionStripState {
+  return {
+    viewMode: ui.viewMode,
+    activeTool: ui.activeTool,
+    drawMode: ui.drawMode,
+    hasPinnedStrand: ui.pinnedStrandId !== null,
+    hasCoonsDraft: transient.coonsDraft !== null,
+    drawPointCount: transient.drawDraft.points.length,
+  };
+}
+
+/** Buttons for the in-progress interaction, matching what Enter/Backspace/Esc would do. */
+export function resolveActionStrip(state: ActionStripState): readonly ActionStripAction[] {
+  if (state.viewMode !== "2d") {
+    return [];
+  }
+  if (state.hasCoonsDraft) {
+    return [
+      { id: "applyCoons", label: "Apply", enabled: true },
+      { id: "cancelCoons", label: "Cancel", enabled: true },
+    ];
+  }
+  if (state.activeTool === "draw" && state.drawMode === "polygon" && state.drawPointCount > 0) {
+    return [
+      { id: "undoPoint", label: "Undo point", enabled: true },
+      { id: "closePolygon", label: "Close", enabled: state.drawPointCount >= MIN_POLYGON_POINTS },
+      { id: "cancelDraw", label: "Cancel", enabled: true },
+    ];
+  }
+  if (state.activeTool === "select" && state.hasPinnedStrand) {
+    return [{ id: "unpin", label: "Unpin", enabled: true }];
+  }
+  return [];
+}
+
+const ACTION_KEYS: Readonly<Record<ActionStripActionId, string>> = {
+  undoPoint: "Backspace",
+  closePolygon: "Enter",
+  cancelDraw: "Escape",
+  applyCoons: "Enter",
+  cancelCoons: "Escape",
+  unpin: "Escape",
+};
+
+export function runActionStripAction(
+  id: ActionStripActionId,
+  toolController: Pick<EditorToolController, "onKeyDown"> | null,
+): void {
+  toolController?.onKeyDown(ACTION_KEYS[id]);
+}
