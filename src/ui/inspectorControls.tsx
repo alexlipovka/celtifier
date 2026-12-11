@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import type { DocumentStoreState, EditorContext } from "../editor/index.ts";
 import { createLiveEditCommitter } from "./liveEdit.ts";
 import type { LiveEditCommitter } from "./liveEdit.ts";
+import { parseNumberInput } from "./studioHelpers.ts";
 
 interface NumberFieldProps {
   readonly label: string;
@@ -24,8 +25,8 @@ export function NumberField({ label, value, min, max, step = 1, onChange }: Numb
         max={max}
         step={step}
         onChange={(e) => {
-          const parsed = Number(e.target.value);
-          if (Number.isFinite(parsed)) {
+          const parsed = parseNumberInput(e.target.value);
+          if (parsed !== null) {
             onChange(parsed);
           }
         }}
@@ -155,8 +156,8 @@ export function SliderRow({ label, value, min, max, step, decimals, unit, tx, on
         onPointerUp={tx.finish}
         onBlur={tx.finish}
         onChange={(e) => {
-          const parsed = Number(e.target.value);
-          if (Number.isFinite(parsed)) {
+          const parsed = parseNumberInput(e.target.value);
+          if (parsed !== null) {
             onChange(parsed);
           }
         }}
