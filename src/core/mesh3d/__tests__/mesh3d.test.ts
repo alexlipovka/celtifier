@@ -15,11 +15,16 @@ import { buildKnotGeometry } from "../../ribbon/index.ts";
 import type { TriangleMesh } from "../index.ts";
 import {
   BASEPLATE_MODES,
+  BASEPLATE_THEME_COLORS,
+  DEFAULT_EXTRUSION_3D_OPTIONS,
   EXTRUSION_PROFILES,
   MESH_QUALITIES,
   buildKnotMesh3d,
+  computeMesh3dCenterAndScale,
   computeTriangleMeshSignedVolume,
   resolveExtrusion3dOptions,
+  sanitizeExtrusion3dOptions,
+  validateTargetWidthMm,
 } from "../index.ts";
 
 function assertClosedManifold(mesh: TriangleMesh, minExpectedVolume = 0): void {
@@ -128,6 +133,27 @@ describe("mesh3d — options & empty mesh", () => {
 
     expect(typeof coreExports.buildKnotMesh3d).toBe("function");
     expect(typeof coreExports.resolveExtrusion3dOptions).toBe("function");
+
+    expect(sanitizeExtrusion3dOptions(null)).toBeNull();
+    expect(sanitizeExtrusion3dOptions("bad")).toBeNull();
+    expect(sanitizeExtrusion3dOptions([])).toBeNull();
+    expect(
+      sanitizeExtrusion3dOptions({
+        profile: "tube",
+        thickness: -5,
+        weaveHeight: 0,
+        baseplate: "invalid",
+        baseplateThickness: 2.5,
+        baseplateMargin: Number.NaN,
+        quality: "fine",
+      }),
+    ).toEqual({
+      ...DEFAULT_EXTRUSION_3D_OPTIONS,
+      profile: "tube",
+      weaveHeight: 0,
+      baseplateThickness: 2.5,
+      quality: "fine",
+    });
   });
 
   test("returns empty strands and null baseplate/bounds for an empty knot geometry", () => {
@@ -141,6 +167,47 @@ describe("mesh3d — options & empty mesh", () => {
       expect(result.baseplate).toBeNull();
       expect(result.bounds).toBeNull();
     }
+  });
+
+  test("validateTargetWidthMm, computeMesh3dCenterAndScale, and BASEPLATE_THEME_COLORS normalize 3D exports", () => {
+    expect(validateTargetWidthMm(undefined)).toBe(100);
+    expect(validateTargetWidthMm(undefined, 80)).toBe(80);
+    expect(validateTargetWidthMm(120.5)).toBe(120.5);
+    expect(() => validateTargetWidthMm(0)).toThrow();
+    expect(() => validateTargetWidthMm(-5)).toThrow();
+    expect(() => validateTargetWidthMm(Number.NaN)).toThrow();
+    expect(() => validateTargetWidthMm(Number.POSITIVE_INFINITY)).toThrow();
+
+    expect(computeMesh3dCenterAndScale(null, 100)).toEqual({
+      offsetX: 0,
+      offsetY: 0,
+      offsetZ: 0,
+      scale: 1,
+    });
+    expect(
+      computeMesh3dCenterAndScale(
+        { minX: 10, maxX: 50, minY: -20, maxY: 60, minZ: -5, maxZ: 15 },
+        100,
+      ),
+    ).toEqual({
+      offsetX: -30,
+      offsetY: -20,
+      offsetZ: 5,
+      scale: 2.5,
+    });
+    expect(
+      computeMesh3dCenterAndScale({ minX: 4, maxX: 4, minY: 0, maxY: 10, minZ: 2, maxZ: 6 }, 100),
+    ).toEqual({
+      offsetX: -4,
+      offsetY: -5,
+      offsetZ: -2,
+      scale: 1,
+    });
+
+    expect(BASEPLATE_THEME_COLORS).toEqual({ light: "#cbd5e1", dark: "#334155" });
+    expect(coreExports.BASEPLATE_THEME_COLORS).toEqual(BASEPLATE_THEME_COLORS);
+    expect(typeof coreExports.validateTargetWidthMm).toBe("function");
+    expect(typeof coreExports.computeMesh3dCenterAndScale).toBe("function");
   });
 });
 

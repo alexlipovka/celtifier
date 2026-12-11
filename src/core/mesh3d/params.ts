@@ -78,14 +78,22 @@ export function isMeshQuality(value: unknown): value is MeshQuality {
   return typeof value === "string" && VALID_QUALITIES.has(value as MeshQuality);
 }
 
+function isPositiveFinite(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
+function isNonNegativeFinite(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
 function assertPositiveFinite(value: number, label: string): void {
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+  if (!isPositiveFinite(value)) {
     throw new Error(`${label} must be a finite number > 0, received ${String(value)}`);
   }
 }
 
 function assertNonNegativeFinite(value: number, label: string): void {
-  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+  if (!isNonNegativeFinite(value)) {
     throw new Error(`${label} must be a finite number >= 0, received ${String(value)}`);
   }
 }
@@ -135,5 +143,43 @@ export function resolveExtrusion3dOptions(
     baseplateMargin,
     quality,
     ribbonStroke: resolveRibbonStrokeStyle(options?.ribbonStroke),
+  };
+}
+
+/** Sanitize untrusted 3D extrusion options field-by-field, falling back to defaults. */
+export function sanitizeExtrusion3dOptions(value: unknown): ResolvedExtrusion3dOptions | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const rec = value as Record<string, unknown>;
+  let ribbonStroke = DEFAULT_EXTRUSION_3D_OPTIONS.ribbonStroke;
+  if (typeof rec.ribbonStroke === "object" && rec.ribbonStroke !== null && !Array.isArray(rec.ribbonStroke)) {
+    try {
+      ribbonStroke = resolveRibbonStrokeStyle(rec.ribbonStroke as Extrusion3dOptions["ribbonStroke"]);
+    } catch {
+      ribbonStroke = DEFAULT_EXTRUSION_3D_OPTIONS.ribbonStroke;
+    }
+  }
+  return {
+    profile: isExtrusionProfile(rec.profile)
+      ? rec.profile
+      : DEFAULT_EXTRUSION_3D_OPTIONS.profile,
+    thickness: isPositiveFinite(rec.thickness)
+      ? rec.thickness
+      : DEFAULT_EXTRUSION_3D_OPTIONS.thickness,
+    weaveHeight: isNonNegativeFinite(rec.weaveHeight)
+      ? rec.weaveHeight
+      : DEFAULT_EXTRUSION_3D_OPTIONS.weaveHeight,
+    baseplate: isBaseplateMode(rec.baseplate)
+      ? rec.baseplate
+      : DEFAULT_EXTRUSION_3D_OPTIONS.baseplate,
+    baseplateThickness: isPositiveFinite(rec.baseplateThickness)
+      ? rec.baseplateThickness
+      : DEFAULT_EXTRUSION_3D_OPTIONS.baseplateThickness,
+    baseplateMargin: isNonNegativeFinite(rec.baseplateMargin)
+      ? rec.baseplateMargin
+      : DEFAULT_EXTRUSION_3D_OPTIONS.baseplateMargin,
+    quality: isMeshQuality(rec.quality) ? rec.quality : DEFAULT_EXTRUSION_3D_OPTIONS.quality,
+    ribbonStroke,
   };
 }

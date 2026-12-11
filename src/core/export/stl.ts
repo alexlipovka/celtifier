@@ -1,6 +1,11 @@
+import {
+  DEFAULT_MESH_TARGET_WIDTH_MM,
+  computeMesh3dCenterAndScale,
+  validateTargetWidthMm,
+} from "../mesh3d/index.ts";
 import type { KnotMesh3d, TriangleMesh } from "../mesh3d/index.ts";
 
-export const DEFAULT_STL_TARGET_WIDTH_MM = 100;
+export const DEFAULT_STL_TARGET_WIDTH_MM = DEFAULT_MESH_TARGET_WIDTH_MM;
 const DEFAULT_STL_HEADER = "Celtifier Binary STL";
 const STL_HEADER_BYTES = 80;
 const STL_TRIANGLE_BYTES = 50;
@@ -83,12 +88,7 @@ export function exportToBinaryStl(
   mesh: KnotMesh3d,
   options?: BinaryStlExportOptions,
 ): Uint8Array {
-  const targetWidthMm = options?.targetWidthMm ?? DEFAULT_STL_TARGET_WIDTH_MM;
-  if (typeof targetWidthMm !== "number" || !Number.isFinite(targetWidthMm) || targetWidthMm <= 0) {
-    throw new Error(
-      `targetWidthMm must be a finite number > 0, received ${String(targetWidthMm)}`,
-    );
-  }
+  const targetWidthMm = validateTargetWidthMm(options?.targetWidthMm, DEFAULT_STL_TARGET_WIDTH_MM);
 
   const meshes: TriangleMesh[] = [];
   for (const strand of mesh.strands) {
@@ -133,11 +133,10 @@ export function exportToBinaryStl(
     return bytes;
   }
 
-  const widthX = mesh.bounds.maxX - mesh.bounds.minX;
-  const scale = widthX > 0 ? targetWidthMm / widthX : 1;
-  const cx = (mesh.bounds.minX + mesh.bounds.maxX) * 0.5;
-  const cy = (mesh.bounds.minY + mesh.bounds.maxY) * 0.5;
-  const minZ = mesh.bounds.minZ;
+  const { offsetX, offsetY, offsetZ, scale } = computeMesh3dCenterAndScale(
+    mesh.bounds,
+    targetWidthMm,
+  );
 
   let byteOffset = STL_HEADER_BYTES + 4;
   for (const m of meshes) {
@@ -152,15 +151,15 @@ export function exportToBinaryStl(
       writeTriangle(
         view,
         byteOffset,
-        (pos[i0]! - cx) * scale,
-        (pos[i0 + 1]! - cy) * scale,
-        (pos[i0 + 2]! - minZ) * scale,
-        (pos[i1]! - cx) * scale,
-        (pos[i1 + 1]! - cy) * scale,
-        (pos[i1 + 2]! - minZ) * scale,
-        (pos[i2]! - cx) * scale,
-        (pos[i2 + 1]! - cy) * scale,
-        (pos[i2 + 2]! - minZ) * scale,
+        (pos[i0]! + offsetX) * scale,
+        (pos[i0 + 1]! + offsetY) * scale,
+        (pos[i0 + 2]! + offsetZ) * scale,
+        (pos[i1]! + offsetX) * scale,
+        (pos[i1 + 1]! + offsetY) * scale,
+        (pos[i1 + 2]! + offsetZ) * scale,
+        (pos[i2]! + offsetX) * scale,
+        (pos[i2 + 1]! + offsetY) * scale,
+        (pos[i2 + 2]! + offsetZ) * scale,
       );
       byteOffset += STL_TRIANGLE_BYTES;
     }

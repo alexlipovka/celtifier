@@ -12,11 +12,11 @@ import {
   exportProjectStl,
   exportProjectSvg,
 } from "../editor/index.ts";
-import type { EditorContext } from "../editor/index.ts";
+import type { EditorContext, ExportOptionsState, ExportTabId } from "../editor/index.ts";
 import { NumberField, Segmented } from "./inspectorControls.tsx";
 import { downloadBinaryFile, downloadTextFile } from "./studioHelpers.ts";
 
-export type ExportTabId = "visual" | "fabrication" | "mesh3d";
+export type { ExportTabId };
 
 export interface ExportTabDefinition {
   readonly id: ExportTabId;
@@ -95,37 +95,37 @@ export interface ExportPopoverProps {
 }
 
 export function ExportPopover({ ctx, onClose }: ExportPopoverProps) {
-  const [activeTab, setActiveTab] = useState<ExportTabId>("visual");
+  const exportOptions = useStore(ctx.ui, (s) => s.exportOptions);
+  const {
+    activeTab,
+    padding,
+    transparentBackground,
+    appearance,
+    cornerJoin,
+    mergeSilhouette,
+    unit,
+    targetWidthText,
+    meshWidthText,
+  } = exportOptions;
 
-  // Visual SVG state
-  const [visualPadding, setVisualPadding] = useState(16);
-  const [visualTransparentBg, setVisualTransparentBg] = useState(false);
-
-  // Fabrication SVG state
-  const [appearance, setAppearance] = useState<FabricationSvgAppearance>("hairline");
-  const [cornerJoin, setCornerJoin] = useState<CornerJoin>("round");
-  const [mergeSilhouette, setMergeSilhouette] = useState(false);
-  const [fabPadding, setFabPadding] = useState(0);
-  const [fabTransparentBg, setFabTransparentBg] = useState(false);
-  const [unit, setUnit] = useState<FabricationSvgUnit>("px");
-  const [targetWidthText, setTargetWidthText] = useState("");
-
-  // 3D Mesh state
-  const [meshWidthText, setMeshWidthText] = useState(String(DEFAULT_STL_TARGET_WIDTH_MM));
   const [exportingGlb, setExportingGlb] = useState(false);
   const hasMeshGeometry = useStore(ctx.doc, (s) =>
     s.getDerived().geometry.strands.some((strand) => strand.segments.length > 0),
   );
   const extrusion3d = useStore(ctx.ui, (s) => s.extrusion3d);
 
+  const setExportOptions = (patch: Partial<ExportOptionsState>): void => {
+    ctx.ui.getState().setExportOptions(patch);
+  };
+
   const parsedTargetWidth = parseTargetWidthInput(targetWidthText);
   const parsedMeshWidth = parseTargetWidthInput(meshWidthText);
 
   const handleDownloadVisualSvg = (): void => {
-    const safePadding = Number.isFinite(visualPadding) && visualPadding >= 0 ? visualPadding : 16;
+    const safePadding = Number.isFinite(padding) && padding >= 0 ? padding : 16;
     const svg = exportProjectSvg(ctx, {
       padding: safePadding,
-      transparentBackground: visualTransparentBg,
+      transparentBackground,
     });
     downloadTextFile("celtifier-knot.svg", svg, "image/svg+xml;charset=utf-8");
     onClose();
@@ -135,13 +135,13 @@ export function ExportPopover({ ctx, onClose }: ExportPopoverProps) {
     if (!parsedTargetWidth.valid) {
       return;
     }
-    const safePadding = Number.isFinite(fabPadding) && fabPadding >= 0 ? fabPadding : 0;
+    const safePadding = Number.isFinite(padding) && padding >= 0 ? padding : 0;
     const svg = exportProjectFabricationSvg(ctx, {
       appearance,
       cornerJoin,
       mergeSilhouette,
       padding: safePadding,
-      transparentBackground: appearance === "hairline" ? true : fabTransparentBg,
+      transparentBackground: appearance === "hairline" ? true : transparentBackground,
       unit,
       targetWidth: parsedTargetWidth.value,
     });
@@ -203,7 +203,7 @@ export function ExportPopover({ ctx, onClose }: ExportPopoverProps) {
               role="tab"
               aria-selected={selected}
               className={`studio-seg-btn${selected ? " is-active" : ""}`}
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => setExportOptions({ activeTab: tab.id })}
             >
               {tab.label}
             </button>
@@ -218,10 +218,10 @@ export function ExportPopover({ ctx, onClose }: ExportPopoverProps) {
             min={0}
             max={256}
             step={2}
-            value={visualPadding}
+            value={padding}
             onChange={(next) => {
               if (next >= 0) {
-                setVisualPadding(next);
+                setExportOptions({ padding: next });
               }
             }}
           />
@@ -229,8 +229,8 @@ export function ExportPopover({ ctx, onClose }: ExportPopoverProps) {
           <label className="studio-checkbox-row">
             <input
               type="checkbox"
-              checked={visualTransparentBg}
-              onChange={(e) => setVisualTransparentBg(e.target.checked)}
+              checked={transparentBackground}
+              onChange={(e) => setExportOptions({ transparentBackground: e.target.checked })}
             />
             <span>Transparent background (white crossing halos)</span>
           </label>
@@ -254,7 +254,7 @@ export function ExportPopover({ ctx, onClose }: ExportPopoverProps) {
             options={APPEARANCE_OPTIONS}
             columns={2}
             value={appearance}
-            onChange={setAppearance}
+            onChange={(next) => setExportOptions({ appearance: next })}
           />
 
           <Segmented
@@ -262,14 +262,14 @@ export function ExportPopover({ ctx, onClose }: ExportPopoverProps) {
             options={CORNER_JOIN_OPTIONS}
             columns={2}
             value={cornerJoin}
-            onChange={setCornerJoin}
+            onChange={(next) => setExportOptions({ cornerJoin: next })}
           />
 
           <label className="studio-checkbox-row">
             <input
               type="checkbox"
               checked={mergeSilhouette}
-              onChange={(e) => setMergeSilhouette(e.target.checked)}
+              onChange={(e) => setExportOptions({ mergeSilhouette: e.target.checked })}
             />
             <span>Merge into single silhouette</span>
           </label>
@@ -278,8 +278,8 @@ export function ExportPopover({ ctx, onClose }: ExportPopoverProps) {
             <label className="studio-checkbox-row">
               <input
                 type="checkbox"
-                checked={fabTransparentBg}
-                onChange={(e) => setFabTransparentBg(e.target.checked)}
+                checked={transparentBackground}
+                onChange={(e) => setExportOptions({ transparentBackground: e.target.checked })}
               />
               <span>Transparent background</span>
             </label>
@@ -290,10 +290,10 @@ export function ExportPopover({ ctx, onClose }: ExportPopoverProps) {
             min={0}
             max={256}
             step={2}
-            value={fabPadding}
+            value={padding}
             onChange={(next) => {
               if (next >= 0) {
-                setFabPadding(next);
+                setExportOptions({ padding: next });
               }
             }}
           />
@@ -304,8 +304,10 @@ export function ExportPopover({ ctx, onClose }: ExportPopoverProps) {
             columns={3}
             value={unit}
             onChange={(nextUnit) => {
-              setTargetWidthText((curr) => resolveTargetWidthOnUnitChange(curr, unit, nextUnit));
-              setUnit(nextUnit);
+              setExportOptions({
+                unit: nextUnit,
+                targetWidthText: resolveTargetWidthOnUnitChange(targetWidthText, unit, nextUnit),
+              });
             }}
           />
 
@@ -319,7 +321,7 @@ export function ExportPopover({ ctx, onClose }: ExportPopoverProps) {
               placeholder="Auto"
               aria-invalid={!parsedTargetWidth.valid}
               value={targetWidthText}
-              onChange={(e) => setTargetWidthText(e.target.value)}
+              onChange={(e) => setExportOptions({ targetWidthText: e.target.value })}
             />
           </label>
 
@@ -348,7 +350,7 @@ export function ExportPopover({ ctx, onClose }: ExportPopoverProps) {
               placeholder={String(DEFAULT_STL_TARGET_WIDTH_MM)}
               aria-invalid={!parsedMeshWidth.valid}
               value={meshWidthText}
-              onChange={(e) => setMeshWidthText(e.target.value)}
+              onChange={(e) => setExportOptions({ meshWidthText: e.target.value })}
             />
           </label>
 

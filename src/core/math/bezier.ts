@@ -132,6 +132,24 @@ export function cubicBezierBounds(b: CubicBezier): BoundingBox {
   return { minX, minY, maxX, maxY };
 }
 
+/**
+ * Exact parametric upper bound on squared deviation of `b` from the linear chord `(p0 -> p3)`:
+ *   max_{t in [0, 1]} ||B(t) - lerp(p0, p3, t)||^2 <= (3/4)^2 * max(||p1 - lerp(1/3)||^2, ||p2 - lerp(2/3)||^2).
+ */
+export function cubicBezierMaxDeviationSq(b: CubicBezier): number {
+  const l1x = (2 * b.p0.x + b.p3.x) / 3;
+  const l1y = (2 * b.p0.y + b.p3.y) / 3;
+  const l2x = (b.p0.x + 2 * b.p3.x) / 3;
+  const l2y = (b.p0.y + 2 * b.p3.y) / 3;
+
+  const d1x = b.p1.x - l1x;
+  const d1y = b.p1.y - l1y;
+  const d2x = b.p2.x - l2x;
+  const d2y = b.p2.y - l2y;
+
+  return 0.5625 * Math.max(d1x * d1x + d1y * d1y, d2x * d2x + d2y * d2y);
+}
+
 /** Approximate the arc length of a cubic Bezier curve by uniform polyline subdivision. */
 export function approxCubicBezierLength(b: CubicBezier, steps: number = 32): number {
   const n = Math.max(1, Math.floor(steps));

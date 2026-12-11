@@ -1,14 +1,14 @@
 import type { StrandCurve } from "../curves/index.ts";
 import type { KnotTopology } from "../knot/index.ts";
 import {
+  cubicBezierMaxDeviationSq,
   cubicBezierTangent,
-  dist,
-  dot,
   evalCubicBezier,
   evalCubicBezierDerivative,
   splitCubicBezier,
 } from "../math/index.ts";
 import type { CubicBezier, Vec2 } from "../math/index.ts";
+import { resolveBridgeStepIndices } from "../ribbon/index.ts";
 import type { KnotGeometry } from "../ribbon/index.ts";
 import type { MeshQualityConfig } from "./params.ts";
 import { buildCrossSectionProfile, type ProfileVertex2d } from "./profiles.ts";
@@ -120,38 +120,6 @@ export function computeTriangleMeshSignedVolume(mesh: TriangleMesh): number {
   return sum6 / 6;
 }
 
-function findBestJunctionStepIndex(
-  strand: StrandCurve,
-  crossingPoint: Vec2,
-  targetTangent: Vec2,
-  preferAligned: boolean,
-  excludeStepIndex?: number,
-): number {
-  const segs = strand.segments;
-  let bestIdx = -1;
-  let bestDist = Infinity;
-  let bestScore = -Infinity;
-
-  for (let i = 0; i < segs.length; i++) {
-    if (i === excludeStepIndex) {
-      continue;
-    }
-    const d = dist(segs[i]!.p3, crossingPoint);
-    if (d > 1e-3 && d >= bestDist) {
-      continue;
-    }
-    const tan = cubicBezierTangent(segs[i]!, 1);
-    const alignment = dot(tan, targetTangent);
-    const score = preferAligned ? alignment : -Math.abs(alignment);
-    if (d < bestDist - 1e-6 || (Math.abs(d - bestDist) <= 1e-6 && score > bestScore)) {
-      bestDist = d;
-      bestScore = score;
-      bestIdx = i;
-    }
-  }
-  return bestIdx;
-}
-
 /**
  * Resolve junction Z elevations per strand.
  * `zTargets[i]` is the Z height at `strand.segments[i].p0` (end of step `(i - 1 + n) % n`).
@@ -162,56 +130,18 @@ export function resolveStrandZTargets(
   weaveHeight: number,
 ): Map<string, number[]> {
   const result = new Map<string, number[]>();
-  const strandById = new Map<string, StrandCurve>();
   for (const strand of geometry.strands) {
     result.set(strand.strandId, new Array<number>(strand.segments.length).fill(0));
-    strandById.set(strand.strandId, strand);
   }
 
   if (weaveHeight === 0 || geometry.bridges.length === 0) {
     return result;
   }
 
-  const topoMatches =
-    topology !== undefined && topology.crossings.length === geometry.bridges.length;
-
-  for (let i = 0; i < geometry.bridges.length; i++) {
-    const bridge = geometry.bridges[i]!;
-    let overStepIndex = -1;
-    let underStepIndex = -1;
-
-    if (topoMatches) {
-      const c = topology!.crossings[i]!;
-      if (
-        c.overStrandId === bridge.overStrandId &&
-        c.underStrandId === bridge.underStrandId
-      ) {
-        overStepIndex = c.overStepIndex;
-        underStepIndex = c.underStepIndex;
-      }
-    }
-
-    const overStrand = strandById.get(bridge.overStrandId);
-    const underStrand = strandById.get(bridge.underStrandId);
+  for (const entry of resolveBridgeStepIndices(geometry, topology)) {
+    const { bridge, overStrand, underStrand, overStepIndex, underStepIndex } = entry;
     if (!overStrand || !underStrand) {
       continue;
-    }
-
-    if (overStepIndex < 0 || underStepIndex < 0) {
-      const inTan = cubicBezierTangent(bridge.inSegment, 1);
-      overStepIndex = findBestJunctionStepIndex(
-        overStrand,
-        bridge.crossingPoint,
-        inTan,
-        true,
-      );
-      underStepIndex = findBestJunctionStepIndex(
-        underStrand,
-        bridge.crossingPoint,
-        inTan,
-        false,
-        bridge.underStrandId === bridge.overStrandId ? overStepIndex : undefined,
-      );
     }
 
     if (overStepIndex >= 0 && overStrand.segments.length > 0) {
@@ -227,18 +157,6 @@ export function resolveStrandZTargets(
   return result;
 }
 
-function maxDeviationSq(b: CubicBezier): number {
-  const l1x = (2 * b.p0.x + b.p3.x) / 3;
-  const l1y = (2 * b.p0.y + b.p3.y) / 3;
-  const l2x = (b.p0.x + 2 * b.p3.x) / 3;
-  const l2y = (b.p0.y + 2 * b.p3.y) / 3;
-  const d1x = b.p1.x - l1x;
-  const d1y = b.p1.y - l1y;
-  const d2x = b.p2.x - l2x;
-  const d2y = b.p2.y - l2y;
-  return 0.5625 * Math.max(d1x * d1x + d1y * d1y, d2x * d2x + d2y * d2y);
-}
-
 function collectAdaptiveT(
   sub: CubicBezier,
   t0: number,
@@ -247,7 +165,7 @@ function collectAdaptiveT(
   depth: number,
   outT: number[],
 ): void {
-  if (depth >= MAX_ADAPTIVE_DEPTH || maxDeviationSq(sub) <= tolSq) {
+  if (depth >= MAX_ADAPTIVE_DEPTH || cubicBezierMaxDeviationSq(sub) <= tolSq) {
     outT.push(t1);
     return;
   }

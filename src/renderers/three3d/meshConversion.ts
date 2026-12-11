@@ -1,16 +1,17 @@
 import * as THREE from "three";
-import type { BoundingBox3d, ResolvedTheme, TriangleMesh } from "../../core/index.ts";
+import { BASEPLATE_THEME_COLORS, computeMesh3dCenterAndScale } from "../../core/index.ts";
+import type {
+  BoundingBox3d,
+  MeshCenterAndScale3d,
+  ResolvedTheme,
+  TriangleMesh,
+} from "../../core/index.ts";
 
-export interface MeshTransform3d {
-  readonly offsetX: number;
-  readonly offsetY: number;
-  readonly offsetZ: number;
-  readonly scale: number;
-}
+export type MeshTransform3d = MeshCenterAndScale3d;
 
 /** Resolve the studio pedestal color for 3D baseplates synced to the active theme. */
 export function resolveBaseplateColor(resolvedTheme: ResolvedTheme): string {
-  return resolvedTheme === "dark" ? "#334155" : "#cbd5e1";
+  return BASEPLATE_THEME_COLORS[resolvedTheme];
 }
 
 /**
@@ -21,21 +22,7 @@ export function computeKnotMeshTransform(
   bounds: BoundingBox3d | null,
   targetWidth?: number,
 ): MeshTransform3d {
-  if (!bounds) {
-    return { offsetX: 0, offsetY: 0, offsetZ: 0, scale: 1 };
-  }
-  const cx = (bounds.minX + bounds.maxX) * 0.5;
-  const cy = (bounds.minY + bounds.maxY) * 0.5;
-  const minZ = bounds.minZ;
-  const widthX = bounds.maxX - bounds.minX;
-  const scale = targetWidth !== undefined && widthX > 0 ? targetWidth / widthX : 1;
-
-  return {
-    offsetX: -cx,
-    offsetY: -cy,
-    offsetZ: -minZ,
-    scale,
-  };
+  return computeMesh3dCenterAndScale(bounds, targetWidth);
 }
 
 /**
