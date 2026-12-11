@@ -1,7 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import { projectDataToMesh } from "../../core/index.ts";
 import { createInitialProject } from "../pipeline.ts";
-import { withProjectCornerOverride, withProjectEdgeState } from "../projectEdits.ts";
+import {
+  pruneProjectVertexCornerOverrides,
+  withProjectCornerOverride,
+  withProjectEdgeState,
+  withProjectVertexCornerOverride,
+} from "../projectEdits.ts";
 
 describe("project edits", () => {
   const base = createInitialProject();
@@ -33,5 +38,53 @@ describe("project edits", () => {
     const crossed = withProjectEdgeState(styled, crossPair, "cross");
     expect(crossed.cornerOverrides).toEqual([]);
     expect(() => projectDataToMesh(crossed)).not.toThrow();
+  });
+
+  describe("vertex corner overrides", () => {
+    const vertexAt = (x: number, y: number) => base.vertices.find((v) => v.x === x && v.y === y)!.id;
+    const corner = vertexAt(-200, -150);
+    // 3x4 grid of 100-unit cells starting at (-200, -150): an interior vertex and its north/east neighbours
+    const center = vertexAt(-100, -50);
+    const north: [string, string] = [center, vertexAt(-100, -150)];
+    const east: [string, string] = [center, vertexAt(0, -50)];
+
+    it("sets, restyles and clears a vertex override, reaching the mesh", () => {
+      const styled = withProjectVertexCornerOverride(base, corner, "bevel");
+      expect(styled.vertexCornerOverrides).toEqual([{ vertexId: corner, cornerStyle: "bevel" }]);
+      expect(projectDataToMesh(styled).getVertexCornerStyle(corner)).toBe("bevel");
+
+      const restyled = withProjectVertexCornerOverride(styled, corner, "pike");
+      expect(restyled.vertexCornerOverrides).toEqual([{ vertexId: corner, cornerStyle: "pike" }]);
+      expect(withProjectVertexCornerOverride(restyled, corner, "pike")).toBe(restyled);
+
+      expect(withProjectVertexCornerOverride(restyled, corner, null).vertexCornerOverrides).toEqual([]);
+      expect(withProjectVertexCornerOverride(base, corner, null)).toBe(base);
+    });
+
+    it("drops vertex overrides whose L-corner is broken when an interior wall leaves wall", () => {
+      let project = withProjectEdgeState(base, north, "wall");
+      project = withProjectEdgeState(project, east, "wall");
+      project = withProjectVertexCornerOverride(project, center, "sharp");
+      project = withProjectVertexCornerOverride(project, corner, "round");
+
+      const crossed = withProjectEdgeState(project, north, "cross");
+      expect(crossed.vertexCornerOverrides).toEqual([{ vertexId: corner, cornerStyle: "round" }]);
+      expect(() => projectDataToMesh(crossed)).not.toThrow();
+
+      const straight = withProjectEdgeState(project, east, "straight");
+      expect(straight.vertexCornerOverrides).toEqual([{ vertexId: corner, cornerStyle: "round" }]);
+    });
+
+    it("prunes overrides on vertices the mesh no longer has or that lost every wall->wall corner", () => {
+      let project = withProjectVertexCornerOverride(base, corner, "sharp");
+      project = { ...project, vertexCornerOverrides: [...project.vertexCornerOverrides!, { vertexId: center, cornerStyle: "bevel" }, { vertexId: "gone", cornerStyle: "pike" }] };
+      const mesh = projectDataToMesh(base);
+
+      const pruned = pruneProjectVertexCornerOverrides(project, mesh);
+      expect(pruned.vertexCornerOverrides).toEqual([{ vertexId: corner, cornerStyle: "sharp" }]);
+
+      const clean = withProjectVertexCornerOverride(base, corner, "sharp");
+      expect(pruneProjectVertexCornerOverrides(clean, mesh)).toBe(clean);
+    });
   });
 });

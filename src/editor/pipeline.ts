@@ -21,8 +21,10 @@ import type {
   ProjectEdgeState,
   ProjectVertex,
   RibbonParams,
+  ProjectVertexCornerOverride,
   StrandCurve,
   Vec2,
+  VertexCornerStyle,
   VertexPair,
 } from "../core/index.ts";
 import { normalizeZero } from "./transientStore.ts";
@@ -158,7 +160,8 @@ function hasSameRibbon(a: RibbonParams, b: RibbonParams): boolean {
     a.crossingGap === b.crossingGap &&
     a.weaveAngleDeg === b.weaveAngleDeg &&
     a.tension === b.tension &&
-    a.cornerStyle === b.cornerStyle
+    a.cornerStyle === b.cornerStyle &&
+    a.vertexCornerStyle === b.vertexCornerStyle
   );
 }
 
@@ -265,6 +268,50 @@ function restore<T>(mesh: HalfEdgeMesh, attribute: EdgeAttribute<T>, saved: Edge
   for (const { id, value } of saved) {
     attribute.write(mesh, id, value);
   }
+}
+
+function resolveDesiredVertexCorners(
+  mesh: HalfEdgeMesh,
+  overrides: readonly ProjectVertexCornerOverride[],
+): Map<string, VertexCornerStyle> {
+  const desired = new Map<string, VertexCornerStyle>();
+  for (const { vertexId, cornerStyle } of overrides) {
+    if (mesh.getVertex(vertexId) === undefined) {
+      throw new Error(`vertexCornerOverrides entry references non-existent vertex "${vertexId}"`);
+    }
+    if (desired.has(vertexId)) {
+      throw new Error(`Duplicate vertexCornerOverrides entry for vertex "${vertexId}"`);
+    }
+    desired.set(vertexId, cornerStyle);
+  }
+  return desired;
+}
+
+type VertexCornerSnapshot = Array<{ readonly id: string; readonly value: VertexCornerStyle | undefined }>;
+
+function vertexCornersNeedUpdate(mesh: HalfEdgeMesh, desired: ReadonlyMap<string, VertexCornerStyle>): boolean {
+  return mesh.getVertices().some((v) => v.cornerStyle !== desired.get(v.id));
+}
+
+function snapshotVertexCorners(mesh: HalfEdgeMesh): VertexCornerSnapshot {
+  return mesh.getVertices().map((v) => ({ id: v.id, value: v.cornerStyle }));
+}
+
+function writeVertexCorners(mesh: HalfEdgeMesh, entries: Iterable<readonly [string, VertexCornerStyle | undefined]>): void {
+  for (const [id, style] of entries) {
+    if (style === undefined) {
+      mesh.clearVertexCornerStyle(id);
+    } else {
+      mesh.setVertexCornerStyle(id, style);
+    }
+  }
+}
+
+function applyDesiredVertexCorners(mesh: HalfEdgeMesh, desired: ReadonlyMap<string, VertexCornerStyle>): void {
+  writeVertexCorners(
+    mesh,
+    mesh.getVertices().map((v) => [v.id, desired.get(v.id)] as const),
+  );
 }
 
 function collectCoordUpdates(
@@ -377,9 +424,17 @@ export class KnotPipeline {
       cornersChanged = edgeStatesChanged || needsUpdate(prev.mesh, CORNER_ATTRIBUTE, desiredCorners);
     }
 
+    // setEdgeState also prunes vertex overrides left without a wall->wall corner.
+    let desiredVertexCorners: Map<string, VertexCornerStyle> | null = null;
+    let vertexCornersChanged = false;
+    if (project.vertexCornerOverrides !== prev.project.vertexCornerOverrides || edgeStatesChanged) {
+      desiredVertexCorners = resolveDesiredVertexCorners(prev.mesh, project.vertexCornerOverrides ?? []);
+      vertexCornersChanged = edgeStatesChanged || vertexCornersNeedUpdate(prev.mesh, desiredVertexCorners);
+    }
+
     const ribbonChanged = !hasSameRibbon(prev.project.ribbon, project.ribbon);
 
-    if (!coordsChanged && !edgeStatesChanged && !cornersChanged && !ribbonChanged) {
+    if (!coordsChanged && !edgeStatesChanged && !cornersChanged && !vertexCornersChanged && !ribbonChanged) {
       const nextState: DerivedKnotState = {
         ...prev,
         project,
@@ -390,6 +445,7 @@ export class KnotPipeline {
 
     const prevEdgeStates = edgeStatesChanged ? snapshot(prev.mesh, EDGE_STATE_ATTRIBUTE) : [];
     const prevCorners = cornersChanged ? snapshot(prev.mesh, CORNER_ATTRIBUTE) : [];
+    const prevVertexCorners = vertexCornersChanged ? snapshotVertexCorners(prev.mesh) : [];
     try {
       for (const u of coordUpdates) {
         const v = prev.mesh.requireVertex(u.id);
@@ -403,6 +459,10 @@ export class KnotPipeline {
 
       if (cornersChanged && desiredCorners !== null) {
         applyDesired(prev.mesh, CORNER_ATTRIBUTE, desiredCorners);
+      }
+
+      if (vertexCornersChanged && desiredVertexCorners !== null) {
+        applyDesiredVertexCorners(prev.mesh, desiredVertexCorners);
       }
 
       let topology = prev.topology;
@@ -440,6 +500,10 @@ export class KnotPipeline {
       }
       restore(prev.mesh, EDGE_STATE_ATTRIBUTE, prevEdgeStates);
       restore(prev.mesh, CORNER_ATTRIBUTE, prevCorners);
+      writeVertexCorners(
+        prev.mesh,
+        prevVertexCorners.map(({ id, value }) => [id, value] as const),
+      );
       throw err;
     }
   }

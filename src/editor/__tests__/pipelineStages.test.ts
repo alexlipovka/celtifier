@@ -156,3 +156,76 @@ describe("KnotPipeline dirty stages", () => {
     expect(pipeline.evaluate(withOverride)).toBe(s1);
   });
 });
+
+describe("KnotPipeline vertex corner overrides", () => {
+  // The initial 3x4 matrix has 100-unit cells starting at (-200, -150).
+  function lCornerProject(): { project: ProjectData; center: string; north: readonly [string, string] } {
+    const base = createInitialProject();
+    const at = (x: number, y: number) => base.vertices.find((v) => v.x === x && v.y === y)!.id;
+    const center = at(-100, -50);
+    const isPair = (pair: readonly [string, string], a: string, b: string) =>
+      (pair[0] === a && pair[1] === b) || (pair[0] === b && pair[1] === a);
+    const wallPairs = [
+      [center, at(-100, -150)],
+      [center, at(0, -50)],
+    ] as const;
+    const edgeStates = base.edgeStates.map((e) =>
+      wallPairs.some(([a, b]) => isPair(e.vertices, a, b)) ? { vertices: e.vertices, state: "wall" as const } : e,
+    );
+    const north = edgeStates.find((e) => isPair(e.vertices, ...wallPairs[0]))!.vertices;
+    return { project: { ...base, edgeStates }, center, north };
+  }
+
+  it("syncs an added and removed vertex override onto the cached mesh without a rebuild", () => {
+    const pipeline = new KnotPipeline();
+    const project = createInitialProject();
+    const corner = boundaryPair(project)[0];
+    const s1 = pipeline.evaluate(project);
+
+    const s2 = pipeline.evaluate({ ...project, vertexCornerOverrides: [{ vertexId: corner, cornerStyle: "bevel" }] });
+    expect(s2.mesh).toBe(s1.mesh);
+    expect(s2.topology).toBe(s1.topology);
+    expect(s2.mesh.getVertexCornerStyle(corner)).toBe("bevel");
+    expect([s2.meshVersion, s2.topologyVersion, s2.geometryVersion]).toEqual([1, 1, 2]);
+
+    const s3 = pipeline.evaluate({ ...project, vertexCornerOverrides: [] });
+    expect(s3.mesh.getVertexCornerStyle(corner)).toBeUndefined();
+    expect(s3.geometryVersion).toBe(3);
+  });
+
+  it("recomputes geometry when only the global vertex corner style changes", () => {
+    const pipeline = new KnotPipeline();
+    const project = createInitialProject();
+    pipeline.evaluate(project);
+    const s2 = pipeline.evaluate({ ...project, ribbon: { ...project.ribbon, vertexCornerStyle: "sharp" } });
+    expect([s2.meshVersion, s2.topologyVersion, s2.geometryVersion]).toEqual([1, 1, 2]);
+  });
+
+  it("applies a vertex override in the same edit that creates its wall->wall corner", () => {
+    const { project, center } = lCornerProject();
+    const pipeline = new KnotPipeline();
+    pipeline.evaluate(createInitialProject());
+
+    const s2 = pipeline.evaluate({ ...project, vertexCornerOverrides: [{ vertexId: center, cornerStyle: "sharp" }] });
+    expect(s2.meshVersion).toBe(1);
+    expect(s2.mesh.getVertexCornerStyle(center)).toBe("sharp");
+  });
+
+  it("rolls back edge states and vertex overrides when a vertex override no longer fits", () => {
+    const { project, center, north } = lCornerProject();
+    const styled: ProjectData = { ...project, vertexCornerOverrides: [{ vertexId: center, cornerStyle: "sharp" }] };
+    const pipeline = new KnotPipeline();
+    const s1 = pipeline.evaluate(styled);
+
+    expect(() =>
+      pipeline.evaluate({
+        ...styled,
+        edgeStates: styled.edgeStates.map((e) => (e.vertices === north ? { vertices: north, state: "cross" as const } : e)),
+      }),
+    ).toThrow(/wall/);
+    const northEdge = s1.mesh.findEdgeBetween(north[0], north[1])!;
+    expect(s1.mesh.getEdge(northEdge.id)!.state).toBe("wall");
+    expect(s1.mesh.getVertexCornerStyle(center)).toBe("sharp");
+    expect(pipeline.evaluate(styled)).toBe(s1);
+  });
+});

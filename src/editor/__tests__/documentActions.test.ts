@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { ProjectData } from "../../core/index.ts";
 import { createDocumentStore } from "../documentStore.ts";
 import { createInitialProject } from "../pipeline.ts";
-import { withProjectCornerOverride, withProjectEdgeState } from "../projectEdits.ts";
+import { withProjectCornerOverride, withProjectEdgeState, withProjectVertexCornerOverride } from "../projectEdits.ts";
 
 function allWallsProject(): ProjectData {
   const base = createInitialProject();
@@ -92,6 +92,26 @@ describe("document topology actions", () => {
 
     store.getState().undo();
     expect(store.getState().project.cornerOverrides).toHaveLength(2);
+  });
+
+  test("resetAllCornerOverrides also clears vertex overrides, alone or with edge overrides, in one step", () => {
+    const initial = createInitialProject();
+    const corner = initial.faces[0]!.vertexIds[0]!;
+    const boundary: [string, string] = [corner, initial.faces[0]!.vertexIds[1]!];
+    const vertexOnly = createDocumentStore(withProjectVertexCornerOverride(initial, corner, "bevel"));
+
+    vertexOnly.getState().resetAllCornerOverrides();
+    expect(vertexOnly.getState().project.vertexCornerOverrides).toEqual([]);
+    expect(vertexOnly.getState().getDerived().mesh.getVertexCornerStyle(corner)).toBeUndefined();
+    expect(vertexOnly.temporal.getState().pastStates).toHaveLength(1);
+
+    const both = createDocumentStore(
+      withProjectCornerOverride(withProjectVertexCornerOverride(initial, corner, "sharp"), boundary, "round"),
+    );
+    both.getState().resetAllCornerOverrides();
+    expect(both.getState().project.cornerOverrides).toEqual([]);
+    expect(both.getState().project.vertexCornerOverrides).toEqual([]);
+    expect(both.temporal.getState().pastStates).toHaveLength(1);
   });
 
   test("applySingleStrandSolver merges all loops into one strand as one undo step", () => {
