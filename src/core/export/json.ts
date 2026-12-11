@@ -18,13 +18,26 @@ export interface ProjectFace {
   readonly vertexIds: readonly string[];
 }
 
+/** Unordered pair of vertex ids naming an edge. */
+export type VertexPair = readonly [string, string];
+
+/** Order-independent key of `pair`. */
+export function vertexPairKey(pair: VertexPair): string {
+  const [a, b] = pair;
+  return a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`;
+}
+
+export function sameVertexPair(a: VertexPair, b: VertexPair): boolean {
+  return (a[0] === b[0] && a[1] === b[1]) || (a[0] === b[1] && a[1] === b[0]);
+}
+
 export interface ProjectEdgeState {
-  readonly vertices: readonly [string, string];
+  readonly vertices: VertexPair;
   readonly state: EdgeState;
 }
 
 export interface ProjectCornerOverride {
-  readonly vertices: readonly [string, string];
+  readonly vertices: VertexPair;
   readonly cornerStyle: CornerStyle;
 }
 
@@ -142,7 +155,7 @@ function validateVertexPair(
   if (!vertexIds.has(vA) || !vertexIds.has(vB)) {
     throw new Error(`${label} references unknown vertex pair [${vA}, ${vB}]`);
   }
-  const key = vA < vB ? `${vA}\u0000${vB}` : `${vB}\u0000${vA}`;
+  const key = vertexPairKey([vA, vB]);
   if (seenPairs.has(key)) {
     throw new Error(`Duplicate ${collection} entry for vertex pair [${vA}, ${vB}]`);
   }
