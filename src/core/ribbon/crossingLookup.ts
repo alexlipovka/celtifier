@@ -12,6 +12,11 @@ export interface BridgeStepIndices {
   readonly underStepIndex: number;
 }
 
+/** Index of the segment in `strand` that ends where strand step `stepIndex` ends. */
+export function stepEndSegmentIndex(strand: StrandCurve, stepIndex: number): number {
+  return strand.stepEndSegmentIndices?.[stepIndex] ?? stepIndex;
+}
+
 /**
  * Find the segment index in `strand` whose endpoint `p3` matches `crossingPoint` and whose
  * end tangent best matches `targetTangent` (aligned when `preferAligned`, orthogonal otherwise).
@@ -50,7 +55,7 @@ export function findBestJunctionStepIndex(
 }
 
 /**
- * Resolve over/under segment step indices for every crossing bridge in `geometry`,
+ * Resolve over/under segment indices (the segment ending at the crossing) for every crossing bridge in `geometry`,
  * using `topology.crossings` when aligned and falling back to geometric tangent matching.
  */
 export function resolveBridgeStepIndices(
@@ -79,8 +84,10 @@ export function resolveBridgeStepIndices(
         c.overStrandId === bridge.overStrandId &&
         c.underStrandId === bridge.underStrandId
       ) {
-        overStepIndex = c.overStepIndex;
-        underStepIndex = c.underStepIndex;
+        overStepIndex = overStrand ? stepEndSegmentIndex(overStrand, c.overStepIndex) : c.overStepIndex;
+        underStepIndex = underStrand
+          ? stepEndSegmentIndex(underStrand, c.underStepIndex)
+          : c.underStepIndex;
       }
     }
 

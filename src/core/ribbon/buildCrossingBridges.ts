@@ -2,6 +2,7 @@ import { resolveRibbonParams } from "../curves/index.ts";
 import type { RibbonParams, StrandCurve } from "../curves/index.ts";
 import type { KnotTopology } from "../knot/index.ts";
 import { approxCubicBezierLength, splitCubicBezier } from "../math/index.ts";
+import { stepEndSegmentIndex } from "./crossingLookup.ts";
 import type { CrossingBridge } from "./types.ts";
 
 const MIN_BRIDGE_FRACTION = 1e-3;
@@ -50,14 +51,15 @@ export function buildCrossingBridges(
     }
 
     const segCount = overCurve.segments.length;
-    if (crossing.overStepIndex < 0 || crossing.overStepIndex >= segCount) {
+    const segIdx = stepEndSegmentIndex(overCurve, crossing.overStepIndex);
+    if (segIdx < 0 || segIdx >= segCount) {
       throw new Error(
         `Invalid overStepIndex ${crossing.overStepIndex} for strand "${crossing.overStrandId}"`,
       );
     }
 
-    const segIn = overCurve.segments[crossing.overStepIndex]!;
-    const segOut = overCurve.segments[(crossing.overStepIndex + 1) % segCount]!;
+    const segIn = overCurve.segments[segIdx]!;
+    const segOut = overCurve.segments[(segIdx + 1) % segCount]!;
 
     const inLen = approxCubicBezierLength(segIn);
     const outLen = approxCubicBezierLength(segOut);

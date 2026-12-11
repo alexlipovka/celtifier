@@ -1,4 +1,4 @@
-export { buildStrandCurves } from "./buildStrandCurves.ts";
+export { ARC_SAGITTA_RATIO, buildStrandCurves } from "./buildStrandCurves.ts";
 export {
   CORNER_STYLES,
   DEFAULT_RIBBON_PARAMS,
