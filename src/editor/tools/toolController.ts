@@ -2,9 +2,14 @@ import { dist, pointInPolygon, projectDataToMesh } from "../../core/index.ts";
 import type { Edge, EdgeState, HalfEdgeMesh, ProjectData, Vec2, Vertex } from "../../core/index.ts";
 import type { EditorContext } from "../index.ts";
 import { hitTestStrand } from "../pipeline.ts";
-import { withMesh, withProjectCornerOverride, withProjectEdgeState } from "../projectEdits.ts";
+import {
+  withMesh,
+  withProjectCornerOverride,
+  withProjectEdgeState,
+  withProjectVertexCornerOverride,
+} from "../projectEdits.ts";
 import { isDirectInput, normalizeZero } from "../transientStore.ts";
-import type { CameraState, DrawDraftPoint, HoverState, PointerKind } from "../transientStore.ts";
+import type { BrushKind, CameraState, DrawDraftPoint, HoverState, PointerKind } from "../transientStore.ts";
 import type { BreaklineMode, UiStoreState } from "../uiStore.ts";
 import { screenToWorld, worldToScreen } from "./coords.ts";
 import {
@@ -29,6 +34,7 @@ import {
   computeSymmetricVertexMoves,
   findSymmetricEdges,
   findSymmetricFaces,
+  findSymmetricVertices,
 } from "./symmetry.ts";
 import type { SymmetryConfig } from "./symmetry.ts";
 import { validateCandidateFace } from "./validateFace.ts";
@@ -81,10 +87,14 @@ function findNearestVertexInScreenPx(
   screenPt: Vec2,
   camera: CameraState,
   maxRadiusPx: number,
+  eligible: (vertexId: string) => boolean = () => true,
 ): Vertex | null {
   let best: Vertex | null = null;
   let bestDist = maxRadiusPx;
   for (const v of mesh.getVertices()) {
+    if (!eligible(v.id)) {
+      continue;
+    }
     const d = dist(worldToScreen(v, camera), screenPt);
     if (d <= bestDist) {
       bestDist = d;
@@ -380,6 +390,7 @@ export class EditorToolController {
         };
       case "breakline":
       case "deleteFace":
+      case "vertexCorner":
         return {
           down: (_screenPt, worldPt, modifiers) => this.beginBrushStroke(tool, worldPt, modifiers),
           move: (_screenPt, worldPt, modifiers) => this.moveBrushStroke(tool, worldPt, modifiers),
@@ -879,7 +890,7 @@ export class EditorToolController {
     return getSymmetryTolerance(this.ctx.ui.getState(), this.ctx.transient.getState().camera);
   }
 
-  private getBrushBehavior(kind: "breakline" | "deleteFace", modifiers: PointerModifiers): {
+  private getBrushBehavior(kind: BrushKind, modifiers: PointerModifiers): {
     findTargetId: (mesh: HalfEdgeMesh, worldPt: Vec2, camera: CameraState) => string | null;
     toHoverPatch: (targetId: string | null) => HoverState;
     applyTarget: (
@@ -904,15 +915,47 @@ export class EditorToolController {
       hoveredStrandId: null,
     });
 
-    if (kind === "breakline" && this.ctx.ui.getState().breaklineMode === "corner") {
+    if (kind === "vertexCorner") {
+      const vertexPickPx = pickRadiusPx(VERTEX_PICK_RADIUS_PX, modifiers);
       return {
         findTargetId: (mesh, worldPt, camera) =>
-          findWallEdgeAt(mesh, worldPt, edgePickPx / camera.zoom)?.id ?? null,
+          findNearestVertexInScreenPx(mesh, worldToScreen(worldPt, camera), camera, vertexPickPx, (id) =>
+            mesh.hasWallCornerAtVertex(id),
+          )?.id ?? null,
+        toHoverPatch: (vertexId) => ({
+          hoveredVertexId: vertexId,
+          hoveredEdgeId: null,
+          hoveredFaceId: null,
+          hoveredStrandId: null,
+        }),
+        applyTarget: (vertexId, _latched, mesh, project, ui) => {
+          const style = ui.vertexCornerBrushStyle === "default" ? null : ui.vertexCornerBrushStyle;
+          const vertexIds = findSymmetricVertices(mesh, vertexId, symmetry, tolerance).filter((id) =>
+            mesh.hasWallCornerAtVertex(id),
+          );
+          let nextProject = project;
+          for (const id of vertexIds) {
+            nextProject = withProjectVertexCornerOverride(nextProject, id, style);
+          }
+          return { nextProject, latchedEdgeState: null, touchedIds: vertexIds };
+        },
+      };
+    }
+
+    if (kind === "breakline" && this.ctx.ui.getState().breaklineMode === "corner") {
+      const boundaryOnly = this.ctx.ui.getState().cornerBrushStyle === "arc";
+      const paintable = (mesh: HalfEdgeMesh, id: string) =>
+        mesh.getEffectiveEdgeState(id) === "wall" && (!boundaryOnly || mesh.isBoundaryEdge(id));
+      return {
+        findTargetId: (mesh, worldPt, camera) => {
+          const edge = findWallEdgeAt(mesh, worldPt, edgePickPx / camera.zoom);
+          return edge !== null && paintable(mesh, edge.id) ? edge.id : null;
+        },
         toHoverPatch: edgeHover,
         applyTarget: (edgeId, _latched, mesh, project, ui) => {
           const style = ui.cornerBrushStyle === "default" ? null : ui.cornerBrushStyle;
-          const edgeIds = findSymmetricEdges(mesh, edgeId, symmetry, tolerance).filter(
-            (id) => mesh.getEffectiveEdgeState(id) === "wall",
+          const edgeIds = findSymmetricEdges(mesh, edgeId, symmetry, tolerance).filter((id) =>
+            paintable(mesh, id),
           );
           let nextProject = project;
           for (const id of edgeIds) {
@@ -967,7 +1010,7 @@ export class EditorToolController {
     };
   }
 
-  private beginBrushStroke(kind: "breakline" | "deleteFace", worldPt: Vec2, modifiers: PointerModifiers): void {
+  private beginBrushStroke(kind: BrushKind, worldPt: Vec2, modifiers: PointerModifiers): void {
     const doc = this.ctx.doc.getState();
     const ui = this.ctx.ui.getState();
     const transient = this.ctx.transient.getState();
@@ -992,7 +1035,7 @@ export class EditorToolController {
     ui.clearWarning();
   }
 
-  private moveBrushStroke(kind: "breakline" | "deleteFace", worldPt: Vec2, modifiers: PointerModifiers): void {
+  private moveBrushStroke(kind: BrushKind, worldPt: Vec2, modifiers: PointerModifiers): void {
     const doc = this.ctx.doc.getState();
     const ui = this.ctx.ui.getState();
     const transient = this.ctx.transient.getState();
@@ -1028,7 +1071,7 @@ export class EditorToolController {
     doc.updateProjectLive(applied.nextProject);
   }
 
-  private commitBrushStroke(kind: "breakline" | "deleteFace"): void {
+  private commitBrushStroke(kind: BrushKind): void {
     const doc = this.ctx.doc.getState();
     const transient = this.ctx.transient.getState();
     if (transient.brushStroke?.kind === kind) {

@@ -106,15 +106,16 @@ export function exportProjectFabricationSvg(
   const colors = resolveUiCanvasColors(ctx.ui.getState(), project.style);
   const appearance = options?.appearance ?? "hairline";
   const transparent = options?.transparentBackground ?? appearance === "hairline";
+  const cornerJoin = options?.cornerJoin ?? project.ribbonStroke.cornerJoin;
 
   const fabrication = docState.getFabricationOutlines({
-    cornerJoin: options?.cornerJoin,
+    cornerJoin,
     mergeSilhouette: options?.mergeSilhouette,
   });
 
   return formatFabricationResultToSvg(fabrication, geometry.params.ribbonWidth, {
     appearance,
-    cornerJoin: options?.cornerJoin,
+    cornerJoin,
     mergeSilhouette: options?.mergeSilhouette,
     padding: options?.padding ?? 0,
     unit: options?.unit ?? "px",

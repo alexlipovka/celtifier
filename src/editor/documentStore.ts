@@ -140,8 +140,8 @@ export function createDocumentStore(initialProject?: ProjectData): DocumentStore
           },
           resetAllCornerOverrides: (): void => {
             const project = get().project;
-            if (project.cornerOverrides.length > 0) {
-              get().setProject({ ...project, cornerOverrides: [] });
+            if (project.cornerOverrides.length > 0 || (project.vertexCornerOverrides?.length ?? 0) > 0) {
+              get().setProject({ ...project, cornerOverrides: [], vertexCornerOverrides: [] });
             }
           },
           applySingleStrandSolver: (): SingleStrandResult => {

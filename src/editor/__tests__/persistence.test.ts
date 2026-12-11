@@ -592,6 +592,15 @@ describe("exportController - SVG export", () => {
     expect(filled).toContain('class="contour-fill"');
   });
 
+  test("exportProjectFabricationSvg joins corners like the project stroke unless told otherwise", () => {
+    const ctx = createEditorContext(meshToProjectData(generateMatrixMesh({ rows: 2, cols: 2, width: 200, height: 100 })));
+    expect(exportProjectFabricationSvg(ctx)).toContain('stroke-linejoin="round"');
+
+    ctx.doc.getState().setRibbonStroke({ cornerJoin: "miter" });
+    expect(exportProjectFabricationSvg(ctx)).toContain('stroke-linejoin="miter"');
+    expect(exportProjectFabricationSvg(ctx, { cornerJoin: "round" })).toContain('stroke-linejoin="round"');
+  });
+
   test("loadWorkspace restores showFabricationOutlines from UiPreferences without altering ProjectData schema v2", () => {
     const storage = createMemoryStorage({
       [UI_PREFS_STORAGE_KEY]: JSON.stringify({
