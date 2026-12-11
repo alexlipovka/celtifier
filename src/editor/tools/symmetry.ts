@@ -1,0 +1,365 @@
+import { dist, meshToProjectData, projectDataToMesh } from "../../core/index.ts";
+import type { HalfEdgeMesh, Vec2, Vertex } from "../../core/index.ts";
+import { validateCandidateFace } from "./validateFace.ts";
+import type { CandidateFacePoint } from "./validateFace.ts";
+
+export type SymmetryMode = "off" | "d1" | "d2" | "cn" | "dn";
+
+export interface SymmetryConfig {
+  readonly mode: SymmetryMode;
+  /** Rotation order `n` for `cn` / `dn`, in `2..16`. */
+  readonly order: number;
+  readonly origin: Vec2;
+  /** Angle of the first mirror axis (or rotation ray), in degrees. */
+  readonly angleDeg: number;
+}
+
+export interface SymmetryTransform {
+  readonly kind: "identity" | "rotation" | "reflection";
+  apply(p: Vec2): Vec2;
+}
+
+export interface SymmetryAxes {
+  readonly mirrorAnglesDeg: readonly number[];
+  readonly rayAnglesDeg: readonly number[];
+  /** Rotation center that vertices are pinned to, or `null` when the mode has no rotations. */
+  readonly center: Vec2 | null;
+}
+
+export const SYMMETRY_MODES: readonly SymmetryMode[] = ["off", "d1", "d2", "cn", "dn"];
+export const MIN_SYMMETRY_ORDER = 2;
+export const MAX_SYMMETRY_ORDER = 16;
+
+export const DEFAULT_SYMMETRY_CONFIG: SymmetryConfig = {
+  mode: "off",
+  order: 6,
+  origin: { x: 0, y: 0 },
+  angleDeg: 0,
+};
+
+/** Merge a partial config with defaults, clamping `order` to `2..16`; throws on unknown modes or non-finite numbers. */
+export function resolveSymmetryConfig(partial?: Partial<SymmetryConfig>): SymmetryConfig {
+  const mode = partial?.mode ?? DEFAULT_SYMMETRY_CONFIG.mode;
+  if (!SYMMETRY_MODES.includes(mode)) {
+    throw new Error(`symmetry mode must be one of ${SYMMETRY_MODES.join(", ")}, received ${String(mode)}`);
+  }
+  const order = partial?.order ?? DEFAULT_SYMMETRY_CONFIG.order;
+  if (typeof order !== "number" || !Number.isFinite(order)) {
+    throw new Error(`symmetry order must be a finite number, received ${String(order)}`);
+  }
+  const origin = partial?.origin ?? DEFAULT_SYMMETRY_CONFIG.origin;
+  if (!Number.isFinite(origin.x) || !Number.isFinite(origin.y)) {
+    throw new Error("symmetry origin must have finite coordinates");
+  }
+  const angleDeg = partial?.angleDeg ?? DEFAULT_SYMMETRY_CONFIG.angleDeg;
+  if (typeof angleDeg !== "number" || !Number.isFinite(angleDeg)) {
+    throw new Error(`symmetry angleDeg must be a finite number, received ${String(angleDeg)}`);
+  }
+  return {
+    mode,
+    order: Math.min(MAX_SYMMETRY_ORDER, Math.max(MIN_SYMMETRY_ORDER, Math.round(order))),
+    origin: { x: origin.x, y: origin.y },
+    angleDeg,
+  };
+}
+
+/** cos/sin of an angle in degrees, exact at multiples of 90 so axis-aligned mirrors keep coordinates clean. */
+function cosSinDeg(deg: number): [number, number] {
+  const d = ((deg % 360) + 360) % 360;
+  if (d === 0) return [1, 0];
+  if (d === 90) return [0, 1];
+  if (d === 180) return [-1, 0];
+  if (d === 270) return [0, -1];
+  const rad = (d * Math.PI) / 180;
+  return [Math.cos(rad), Math.sin(rad)];
+}
+
+function linearTransform(
+  kind: SymmetryTransform["kind"],
+  origin: Vec2,
+  m: readonly [number, number, number, number],
+): SymmetryTransform {
+  const [a, b, c, d] = m;
+  return {
+    kind,
+    apply: (p) => {
+      const x = p.x - origin.x;
+      const y = p.y - origin.y;
+      return { x: origin.x + a * x + b * y, y: origin.y + c * x + d * y };
+    },
+  };
+}
+
+function rotation(origin: Vec2, deg: number): SymmetryTransform {
+  if (deg === 0) {
+    return { kind: "identity", apply: (p) => ({ x: p.x, y: p.y }) };
+  }
+  const [c, s] = cosSinDeg(deg);
+  return linearTransform("rotation", origin, [c, -s, s, c]);
+}
+
+function reflection(origin: Vec2, axisDeg: number): SymmetryTransform {
+  const [c, s] = cosSinDeg(2 * axisDeg);
+  return linearTransform("reflection", origin, [c, s, s, -c]);
+}
+
+/** Mirror axis and rotation ray angles of the configured group, for overlays and constraints. */
+export function getSymmetryAxes(config: SymmetryConfig): SymmetryAxes {
+  const { mode, order: n, angleDeg: a, origin } = config;
+  switch (mode) {
+    case "off":
+      return { mirrorAnglesDeg: [], rayAnglesDeg: [], center: null };
+    case "d1":
+      return { mirrorAnglesDeg: [a], rayAnglesDeg: [], center: null };
+    case "d2":
+      return { mirrorAnglesDeg: [a, a + 90], rayAnglesDeg: [], center: origin };
+    case "cn":
+      return { mirrorAnglesDeg: [], rayAnglesDeg: range(n).map((k) => a + (k * 360) / n), center: origin };
+    case "dn":
+      return { mirrorAnglesDeg: range(n).map((k) => a + (k * 180) / n), rayAnglesDeg: [], center: origin };
+  }
+}
+
+function range(n: number): number[] {
+  return Array.from({ length: n }, (_, k) => k);
+}
+
+/** All group elements of `config`, identity first. */
+export function getSymmetryTransforms(config: SymmetryConfig): SymmetryTransform[] {
+  const { mode, order: n, origin } = config;
+  const axes = getSymmetryAxes(config);
+  const identity = rotation(origin, 0);
+  switch (mode) {
+    case "off":
+      return [identity];
+    case "d1":
+      return [identity, ...axes.mirrorAnglesDeg.map((deg) => reflection(origin, deg))];
+    case "d2":
+      return [identity, ...axes.mirrorAnglesDeg.map((deg) => reflection(origin, deg)), rotation(origin, 180)];
+    case "cn":
+      return range(n).map((k) => rotation(origin, (k * 360) / n));
+    case "dn":
+      return [
+        ...range(n).map((k) => rotation(origin, (k * 360) / n)),
+        ...axes.mirrorAnglesDeg.map((deg) => reflection(origin, deg)),
+      ];
+  }
+}
+
+function projectOntoAxis(origin: Vec2, axisDeg: number, p: Vec2): Vec2 {
+  const [c, s] = cosSinDeg(axisDeg);
+  const t = (p.x - origin.x) * c + (p.y - origin.y) * s;
+  return { x: origin.x + t * c, y: origin.y + t * s };
+}
+
+/** Snap `p` onto the rotation center or the nearest mirror axis when within `tolerance`. */
+function snapToSymmetryElements(config: SymmetryConfig, p: Vec2, tolerance: number): Vec2 {
+  const axes = getSymmetryAxes(config);
+  if (axes.center !== null && dist(p, axes.center) <= tolerance) {
+    return { x: axes.center.x, y: axes.center.y };
+  }
+  let best: Vec2 | null = null;
+  let bestDist = tolerance;
+  for (const deg of axes.mirrorAnglesDeg) {
+    const q = projectOntoAxis(config.origin, deg, p);
+    const d = dist(p, q);
+    if (d <= bestDist) {
+      bestDist = d;
+      best = q;
+    }
+  }
+  return best ?? p;
+}
+
+/**
+ * Constrain a dragged vertex: one starting on the rotation center stays pinned there,
+ * one starting on a mirror axis slides along that axis, any other moves freely.
+ */
+export function constrainSymmetricPosition(
+  config: SymmetryConfig,
+  originalPos: Vec2,
+  proposedPos: Vec2,
+  tolerance: number,
+): Vec2 {
+  const axes = getSymmetryAxes(config);
+  if (axes.center !== null && dist(originalPos, axes.center) <= tolerance) {
+    return { x: axes.center.x, y: axes.center.y };
+  }
+  for (const deg of axes.mirrorAnglesDeg) {
+    if (dist(originalPos, projectOntoAxis(config.origin, deg, originalPos)) <= tolerance) {
+      return projectOntoAxis(config.origin, deg, proposedPos);
+    }
+  }
+  return proposedPos;
+}
+
+function findVertexNear(mesh: HalfEdgeMesh, p: Vec2, tolerance: number): Vertex | null {
+  let best: Vertex | null = null;
+  let bestDist = tolerance;
+  for (const v of mesh.getVertices()) {
+    const d = dist(v, p);
+    if (d <= bestDist) {
+      bestDist = d;
+      best = v;
+    }
+  }
+  return best;
+}
+
+function findFaceWithVertices(mesh: HalfEdgeMesh, vertexIds: readonly string[]): string | null {
+  const wanted = new Set(vertexIds);
+  for (const face of mesh.getFaces()) {
+    const ids = mesh.getFaceVertices(face.id).map((v) => v.id);
+    if (ids.length === wanted.size && ids.every((id) => wanted.has(id))) {
+      return face.id;
+    }
+  }
+  return null;
+}
+
+function allocateId(prefix: string, taken: (id: string) => boolean, start: number): string {
+  let n = start;
+  while (taken(`${prefix}${n}`)) {
+    n += 1;
+  }
+  return `${prefix}${n}`;
+}
+
+export type SymmetricFacesResult =
+  | { readonly ok: true; readonly faceIds: readonly string[] }
+  | { readonly ok: false; readonly error: string };
+
+/**
+ * Add `polygon` and its symmetric copies atomically: points weld within `tolerance` (snapping onto
+ * axes/center), copies matching an existing face are skipped, and one invalid copy rejects them all.
+ */
+export function addSymmetricFaces(
+  mesh: HalfEdgeMesh,
+  polygon: readonly Vec2[],
+  config: SymmetryConfig,
+  tolerance: number,
+): SymmetricFacesResult {
+  const base = polygon.map((p) => snapToSymmetryElements(config, p, tolerance));
+  const work = projectDataToMesh(meshToProjectData(mesh));
+  const newVertices: Array<{ id: string; pos: Vec2 }> = [];
+  const newFaces: Array<{ id: string; vertexIds: string[] }> = [];
+  const taken = (id: string): boolean => work.getVertex(id) !== undefined;
+  const faceTaken = (id: string): boolean => work.getFace(id) !== undefined;
+
+  for (const transform of getSymmetryTransforms(config)) {
+    const image = base.map((p) => transform.apply(p));
+    const points: CandidateFacePoint[] = image.map((p) => {
+      const hit = findVertexNear(work, p, tolerance);
+      return hit ? { position: { x: hit.x, y: hit.y }, snappedVertexId: hit.id } : { position: p, snappedVertexId: null };
+    });
+
+    if (points.every((pt) => pt.snappedVertexId !== null)) {
+      const existing = findFaceWithVertices(work, points.map((pt) => pt.snappedVertexId!));
+      if (existing !== null) {
+        continue;
+      }
+    }
+
+    const validation = validateCandidateFace(work, points);
+    if (!validation.valid) {
+      return { ok: false, error: validation.reason };
+    }
+
+    const vertexIds = points.map((pt) => {
+      if (pt.snappedVertexId !== null) {
+        return pt.snappedVertexId;
+      }
+      const id = allocateId("v", taken, work.getVertices().length);
+      work.addVertex(pt.position, 0, id);
+      newVertices.push({ id, pos: pt.position });
+      return id;
+    });
+    const faceId = allocateId("f", faceTaken, work.getFaces().length);
+    work.addFace(vertexIds, faceId);
+    newFaces.push({ id: faceId, vertexIds });
+  }
+
+  for (const v of newVertices) {
+    mesh.addVertex(v.pos, 0, v.id);
+  }
+  for (const f of newFaces) {
+    mesh.addFace(f.vertexIds, f.id);
+  }
+  return { ok: true, faceIds: newFaces.map((f) => f.id) };
+}
+
+/** `edgeId` followed by the distinct edges at its symmetric images; images without a matching edge are skipped. */
+export function findSymmetricEdges(
+  mesh: HalfEdgeMesh,
+  edgeId: string,
+  config: SymmetryConfig,
+  tolerance: number,
+): string[] {
+  const [a, b] = mesh.getEdgeEndpoints(edgeId);
+  const result: string[] = [edgeId];
+  for (const transform of getSymmetryTransforms(config)) {
+    const va = findVertexNear(mesh, transform.apply(a), tolerance);
+    const vb = findVertexNear(mesh, transform.apply(b), tolerance);
+    if (va === null || vb === null || va.id === vb.id) {
+      continue;
+    }
+    const edge = mesh.findEdgeBetween(va.id, vb.id);
+    if (edge !== null && !result.includes(edge.id)) {
+      result.push(edge.id);
+    }
+  }
+  return result;
+}
+
+/** `faceId` followed by the distinct faces at its symmetric images; missing images are skipped. */
+export function findSymmetricFaces(
+  mesh: HalfEdgeMesh,
+  faceId: string,
+  config: SymmetryConfig,
+  tolerance: number,
+): string[] {
+  const verts = mesh.getFaceVertices(faceId);
+  const result: string[] = [faceId];
+  for (const transform of getSymmetryTransforms(config)) {
+    const ids: string[] = [];
+    for (const v of verts) {
+      const hit = findVertexNear(mesh, transform.apply(v), tolerance);
+      if (hit === null) {
+        break;
+      }
+      ids.push(hit.id);
+    }
+    if (ids.length !== verts.length) {
+      continue;
+    }
+    const match = findFaceWithVertices(mesh, ids);
+    if (match !== null && !result.includes(match)) {
+      result.push(match);
+    }
+  }
+  return result;
+}
+
+/**
+ * Target positions for dragging `vertexId` to `proposedPos`: the dragged vertex (constrained on
+ * axes and the center) plus every partner found at a symmetric image of its start position.
+ */
+export function computeSymmetricVertexMoves(
+  mesh: HalfEdgeMesh,
+  vertexId: string,
+  proposedPos: Vec2,
+  config: SymmetryConfig,
+  tolerance: number,
+): Map<string, Vec2> {
+  const vertex = mesh.requireVertex(vertexId);
+  const start: Vec2 = { x: vertex.x, y: vertex.y };
+  const target = constrainSymmetricPosition(config, start, proposedPos, tolerance);
+  const moves = new Map<string, Vec2>([[vertexId, target]]);
+  for (const transform of getSymmetryTransforms(config)) {
+    const partner = findVertexNear(mesh, transform.apply(start), tolerance);
+    if (partner !== null && !moves.has(partner.id)) {
+      moves.set(partner.id, transform.apply(target));
+    }
+  }
+  return moves;
+}

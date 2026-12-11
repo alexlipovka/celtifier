@@ -1,3 +1,5 @@
+import { STRAND_PALETTES, THEME_BACKGROUND, THEME_INK, resolveStrandColor } from "../core/index.ts";
+import type { ProjectStyle } from "../core/index.ts";
 import type { UiStoreState } from "./uiStore.ts";
 
 export type ThemePreference = "system" | "light" | "dark";
@@ -22,38 +24,14 @@ export interface ResolvedCanvasColors {
 }
 
 export const LIGHT_THEME_COLORS: ThemeColorDefaults = {
-  background: "#f8fafc",
-  ink: "#1e293b",
+  background: THEME_BACKGROUND.light,
+  ink: THEME_INK.light,
 };
 
 export const DARK_THEME_COLORS: ThemeColorDefaults = {
-  background: "#0f172a",
-  ink: "#e2e8f0",
+  background: THEME_BACKGROUND.dark,
+  ink: THEME_INK.dark,
 };
-
-const LIGHT_STRAND_PALETTE: readonly string[] = [
-  "#0369a1",
-  "#b45309",
-  "#0f766e",
-  "#be123c",
-  "#6d28d9",
-  "#15803d",
-  "#c2410c",
-  "#4338ca",
-  "#a21caf",
-];
-
-const DARK_STRAND_PALETTE: readonly string[] = [
-  "#38bdf8",
-  "#fbbf24",
-  "#2dd4bf",
-  "#fb7185",
-  "#a78bfa",
-  "#4ade80",
-  "#fb923c",
-  "#818cf8",
-  "#e879f9",
-];
 
 /** Resolve a theme preference against the host dark-mode flag. */
 export function resolveTheme(preference: ThemePreference, systemDark: boolean): ResolvedTheme {
@@ -82,24 +60,33 @@ export function resolveCanvasColors(input: CanvasColorInput): ResolvedCanvasColo
   };
 }
 
-/** Resolve effective canvas colors directly from UI store state fields. */
+/** Resolve effective canvas colors from the UI theme and the project's nullable ink/background overrides. */
 export function resolveUiCanvasColors(
-  ui: Pick<
-    UiStoreState,
-    "themePreference" | "systemDark" | "customBackgroundColor" | "customInkColor"
-  >,
+  ui: Pick<UiStoreState, "themePreference" | "systemDark">,
+  style: Pick<ProjectStyle, "inkColor" | "backgroundColor">,
 ): ResolvedCanvasColors {
   return resolveCanvasColors({
     themePreference: ui.themePreference,
     systemDark: ui.systemDark,
-    customBackgroundColor: ui.customBackgroundColor,
-    customInkColor: ui.customInkColor,
+    customBackgroundColor: style.backgroundColor,
+    customInkColor: style.inkColor,
   });
+}
+
+/** Colors of the first `count` strands under `style`, for the active theme and resolved ink. */
+export function resolveStrandColors(
+  style: ProjectStyle,
+  count: number,
+  colors: ResolvedCanvasColors,
+): string[] {
+  return Array.from({ length: count }, (_, i) =>
+    resolveStrandColor(style, i, colors.resolvedTheme, colors.inkColor),
+  );
 }
 
 /** Return the deterministic studio strand color palette for a resolved theme. */
 export function getStrandPalette(resolvedTheme: ResolvedTheme): readonly string[] {
-  return resolvedTheme === "dark" ? DARK_STRAND_PALETTE : LIGHT_STRAND_PALETTE;
+  return STRAND_PALETTES.studio[resolvedTheme];
 }
 
 /** Return a deterministic high-contrast strand color for `index`. */

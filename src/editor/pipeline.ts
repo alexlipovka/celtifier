@@ -12,10 +12,12 @@ import {
 } from "../core/index.ts";
 import type {
   BoundingBox,
+  CornerStyle,
   EdgeState,
   HalfEdgeMesh,
   KnotGeometry,
   KnotTopology,
+  ProjectCornerOverride,
   ProjectData,
   ProjectEdgeState,
   ProjectVertex,
@@ -189,6 +191,37 @@ function resolveDesiredEdgeStates(
   return desired;
 }
 
+function resolveDesiredCornerOverrides(
+  mesh: HalfEdgeMesh,
+  overrides: readonly ProjectCornerOverride[],
+): Map<string, CornerStyle> {
+  const desired = new Map<string, CornerStyle>();
+  for (const entry of overrides) {
+    const [vA, vB] = entry.vertices;
+    const edge = mesh.findEdgeBetween(vA, vB);
+    if (!edge) {
+      throw new Error(`cornerOverrides entry references non-existent mesh edge [${vA}, ${vB}]`);
+    }
+    if (desired.has(edge.id)) {
+      throw new Error(`Duplicate cornerOverrides entry for vertex pair [${vA}, ${vB}]`);
+    }
+    desired.set(edge.id, entry.cornerStyle);
+  }
+  return desired;
+}
+
+function cornerOverridesNeedUpdate(
+  mesh: HalfEdgeMesh,
+  desired: ReadonlyMap<string, CornerStyle>,
+): boolean {
+  for (const edge of mesh.getEdges()) {
+    if (mesh.getEdgeCornerStyle(edge.id) !== desired.get(edge.id)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function collectCoordUpdates(
   mesh: HalfEdgeMesh,
   vertices: readonly ProjectVertex[],
@@ -307,9 +340,17 @@ export class KnotPipeline {
       edgeStatesChanged = edgeStatesNeedUpdate(prev.mesh, desiredEdgeStates);
     }
 
+    // setEdgeState drops overrides on edges leaving `wall`, so overrides are re-synced whenever either list changes.
+    let desiredCorners: Map<string, CornerStyle> | null = null;
+    let cornersChanged = false;
+    if (project.cornerOverrides !== prev.project.cornerOverrides || edgeStatesChanged) {
+      desiredCorners = resolveDesiredCornerOverrides(prev.mesh, project.cornerOverrides);
+      cornersChanged = edgeStatesChanged || cornerOverridesNeedUpdate(prev.mesh, desiredCorners);
+    }
+
     const ribbonChanged = !hasSameRibbon(prev.project.ribbon, project.ribbon);
 
-    if (!coordsChanged && !edgeStatesChanged && !ribbonChanged) {
+    if (!coordsChanged && !edgeStatesChanged && !cornersChanged && !ribbonChanged) {
       const nextState: DerivedKnotState = {
         ...prev,
         project,
@@ -319,6 +360,15 @@ export class KnotPipeline {
     }
 
     const prevEdgeStates: Array<{ id: string; state: EdgeState }> = [];
+    const prevCorners: Array<{ id: string; style: CornerStyle }> = [];
+    if (cornersChanged) {
+      for (const edge of prev.mesh.getEdges()) {
+        const style = prev.mesh.getEdgeCornerStyle(edge.id);
+        if (style !== undefined) {
+          prevCorners.push({ id: edge.id, style });
+        }
+      }
+    }
     try {
       for (const u of coordUpdates) {
         const v = prev.mesh.requireVertex(u.id);
@@ -331,6 +381,17 @@ export class KnotPipeline {
           if (!prev.mesh.isBoundaryEdge(edge.id)) {
             prevEdgeStates.push({ id: edge.id, state: edge.state });
             prev.mesh.setEdgeState(edge.id, desiredEdgeStates.get(edge.id) ?? "cross");
+          }
+        }
+      }
+
+      if (cornersChanged && desiredCorners !== null) {
+        for (const edge of prev.mesh.getEdges()) {
+          const style = desiredCorners.get(edge.id);
+          if (style === undefined) {
+            prev.mesh.clearEdgeCornerStyle(edge.id);
+          } else {
+            prev.mesh.setEdgeCornerStyle(edge.id, style);
           }
         }
       }
@@ -370,6 +431,14 @@ export class KnotPipeline {
       }
       for (const pe of prevEdgeStates) {
         prev.mesh.setEdgeState(pe.id, pe.state);
+      }
+      if (cornersChanged) {
+        for (const edge of prev.mesh.getEdges()) {
+          prev.mesh.clearEdgeCornerStyle(edge.id);
+        }
+        for (const pc of prevCorners) {
+          prev.mesh.setEdgeCornerStyle(pc.id, pc.style);
+        }
       }
       throw err;
     }

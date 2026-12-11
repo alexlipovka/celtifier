@@ -74,18 +74,18 @@ describe("persistence - loadWorkspace", () => {
         showMeshOverlay: false,
         showGrid: false,
         inspectorOpen: false,
+        symmetry: { mode: "cn", order: 8, origin: { x: 1, y: 2 }, angleDeg: 30 },
         unknownKey: "ignored",
       }),
     });
 
     const loaded = loadWorkspace(storage);
     expect(loaded.warning).toBeNull();
+    // A v2 project owns its colors, so legacy color prefs are ignored.
     expect(loaded.project).toEqual(deserializeProject(serializeProject(project)));
     expect(loaded.uiPrefs).toEqual({
       themePreference: "dark",
-      customInkColor: "#abcdef",
-      customBackgroundColor: null,
-      colorByStrand: true,
+      symmetry: { mode: "cn", order: 8, origin: { x: 1, y: 2 }, angleDeg: 30 },
       vertexSnapEnabled: false,
       vertexSnapRadiusPx: 24,
       gridSnapEnabled: true,
@@ -94,6 +94,43 @@ describe("persistence - loadWorkspace", () => {
       showGrid: false,
       inspectorOpen: false,
     });
+  });
+
+  test("upgrades a v1 autosave and folds legacy color prefs into the project style", () => {
+    const v2 = createInitialProject();
+    const { cornerOverrides: _c, ribbonStroke: _r, style: _s, ...rest } = v2;
+    const v1 = { ...rest, version: 1 };
+    const storage = createMemoryStorage({
+      [PROJECT_STORAGE_KEY]: JSON.stringify(v1),
+      [UI_PREFS_STORAGE_KEY]: JSON.stringify({
+        themePreference: "light",
+        customInkColor: "#abcdef",
+        customBackgroundColor: "#fefefe",
+        colorByStrand: true,
+      }),
+    });
+
+    const loaded = loadWorkspace(storage);
+    expect(loaded.warning).toBeNull();
+    expect(loaded.project.version).toBe(2);
+    expect(loaded.project.vertices).toEqual(v2.vertices);
+    expect(loaded.project.cornerOverrides).toEqual([]);
+    expect(loaded.project.ribbonStroke).toEqual(v2.ribbonStroke);
+    expect(loaded.project.style).toEqual({
+      ...v2.style,
+      colorMode: "palette",
+      paletteId: "studio",
+      inkColor: "#abcdef",
+      backgroundColor: "#fefefe",
+    });
+    expect(loaded.uiPrefs).toEqual({ themePreference: "light" });
+  });
+
+  test("upgrades a v1 autosave with default style when there are no legacy prefs", () => {
+    const v2 = createInitialProject();
+    const { cornerOverrides: _c, ribbonStroke: _r, style: _s, ...rest } = v2;
+    const loaded = loadWorkspace(createMemoryStorage({ [PROJECT_STORAGE_KEY]: JSON.stringify({ ...rest, version: 1 }) }));
+    expect(loaded.project).toEqual(v2);
   });
 
   test("falls back to initial project with a clear warning when project JSON is corrupt or invalid", () => {
@@ -138,6 +175,7 @@ describe("persistence - loadWorkspace", () => {
         themePreference: "neon",
         customInkColor: 42,
         colorByStrand: "yes",
+        symmetry: { mode: "c9" },
         vertexSnapRadiusPx: 999,
         gridSpacing: -10,
         showGrid: true,
@@ -272,13 +310,13 @@ describe("persistence - createAutosaveController", () => {
     expect(baseStorage.getItem(PROJECT_STORAGE_KEY)).toBeNull();
 
     // Persisted UI preference change writes immediately to UI_PREFS_STORAGE_KEY
-    ctx.ui.getState().setColorByStrand(true);
+    ctx.ui.getState().setSymmetry({ mode: "d1", angleDeg: 90 });
     ctx.ui.getState().setGridSpacing(40);
     expect(uiPrefWrites).toBe(2);
     expect(baseStorage.getItem(PROJECT_STORAGE_KEY)).toBeNull();
 
     const savedPrefs = JSON.parse(baseStorage.getItem(UI_PREFS_STORAGE_KEY)!) as Record<string, unknown>;
-    expect(savedPrefs.colorByStrand).toBe(true);
+    expect(savedPrefs.symmetry).toEqual({ mode: "d1", order: 6, origin: { x: 0, y: 0 }, angleDeg: 90 });
     expect(savedPrefs.gridSpacing).toBe(40);
     expect(savedPrefs.activeTool).toBeUndefined();
     expect(savedPrefs.pinnedStrandId).toBeUndefined();
@@ -479,29 +517,42 @@ describe("exportController - SVG export", () => {
     expect(darkSvg).toContain(`stroke="${DARK_THEME_COLORS.ink}"`);
   });
 
-  test("applies custom ink/background colors and colorByStrand palette", () => {
+  test("applies project ink/background colors, palette and per-strand overrides", () => {
     const mesh2x2 = generateMatrixMesh({ rows: 2, cols: 2, width: 200, height: 200 });
     const ctx = createEditorContext(meshToProjectData(mesh2x2));
 
-    ctx.ui.getState().setCustomBackgroundColor("#102030");
-    ctx.ui.getState().setCustomInkColor("#fefefe");
+    ctx.doc.getState().setProjectStyle({ backgroundColor: "#102030", inkColor: "#fefefe" });
     const customSvg = exportProjectSvg(ctx);
     expect(customSvg).toContain('fill="#102030"');
     expect(customSvg).toContain('stroke="#102030"');
     expect(customSvg).toContain('stroke="#fefefe"');
 
     ctx.ui.getState().setThemePreference("dark");
-    ctx.ui.getState().setColorByStrand(true);
+    ctx.doc.getState().setProjectStyle({ colorMode: "palette" });
+    ctx.doc.getState().setStrandColorOverride(1, "#00ff00");
     const palette = getStrandPalette("dark");
     const coloredSvg = exportProjectSvg(ctx);
     expect(coloredSvg).toContain(`stroke="${palette[0]}"`);
-    expect(coloredSvg).toContain(`stroke="${palette[1]}"`);
+    expect(coloredSvg).not.toContain(`stroke="${palette[1]}"`);
+    expect(coloredSvg).toContain('stroke="#00ff00"');
+  });
+
+  test("emits the project's ribbon stroke layers", () => {
+    const ctx = createEditorContext();
+    ctx.doc.getState().setRibbonStroke({ ribbonStyle: "outlined", outlineColor: "#aa0000" });
+    const svg = exportProjectSvg(ctx);
+    expect(svg).toContain('class="ribbon-outline"');
+    expect(svg).toContain('class="ribbon-fill"');
+    expect(svg).toContain('stroke="#aa0000"');
+
+    ctx.doc.getState().setRibbonStroke({ ribbonStyle: "double" });
+    expect(exportProjectSvg(ctx)).toContain('class="ribbon-slit"');
   });
 
   test("transparentBackground: true omits <rect> and emits #ffffff halos with two-pass paths and no <mask>", () => {
     const ctx = createEditorContext();
     ctx.ui.getState().setThemePreference("dark");
-    ctx.ui.getState().setCustomBackgroundColor("#112233");
+    ctx.doc.getState().setProjectStyle({ backgroundColor: "#112233" });
 
     const svg = exportProjectSvg(ctx, { transparentBackground: true });
     expect(svg).not.toContain("<rect");

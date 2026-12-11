@@ -2,8 +2,23 @@ import { create } from "zustand";
 import type { Mutate, StoreApi, UseBoundStore } from "zustand";
 import { temporal } from "zundo";
 import type { TemporalState } from "zundo";
-import { resolveRibbonParams } from "../core/index.ts";
-import type { ProjectData, RibbonParams } from "../core/index.ts";
+import {
+  meshToProjectData,
+  projectDataToMesh,
+  resolveProjectStyle,
+  resolveRibbonParams,
+  resolveRibbonStrokeStyle,
+  solveSingleStrand,
+  subdivideCatmullClark,
+} from "../core/index.ts";
+import type {
+  CatmullClarkOptions,
+  ProjectData,
+  ProjectStyle,
+  RibbonParams,
+  RibbonStrokeStyle,
+  SingleStrandResult,
+} from "../core/index.ts";
 import { KnotPipeline, createInitialProject } from "./pipeline.ts";
 import type { DerivedKnotState } from "./pipeline.ts";
 
@@ -11,15 +26,28 @@ export interface DocumentTemporalSlice {
   readonly project: ProjectData;
 }
 
+export type SubdivisionResult =
+  | { readonly ok: true; readonly faceCount: number }
+  | { readonly ok: false; readonly error: string };
+
 export interface DocumentStoreState {
   readonly project: ProjectData;
   readonly inTransaction: boolean;
   getDerived: () => DerivedKnotState;
   setProject: (next: ProjectData) => void;
   setRibbonParams: (patch: Partial<RibbonParams>) => void;
+  setProjectStyle: (patch: Partial<ProjectStyle>) => void;
+  setStrandColorOverride: (strandIndex: number, color: string | null) => void;
+  setRibbonStroke: (patch: Partial<RibbonStrokeStyle>) => void;
+  resetAllCornerOverrides: () => void;
+  /** Flip edges so each mesh component carries one strand; returns the solver report (no step if no flips). */
+  applySingleStrandSolver: () => SingleStrandResult;
+  applyCatmullClarkSubdivision: (options?: CatmullClarkOptions) => SubdivisionResult;
   beginTransaction: () => void;
   updateProjectLive: (next: ProjectData) => void;
   updateRibbonParamsLive: (patch: Partial<RibbonParams>) => void;
+  updateProjectStyleLive: (patch: Partial<ProjectStyle>) => void;
+  updateRibbonStrokeLive: (patch: Partial<RibbonStrokeStyle>) => void;
   commitTransaction: () => void;
   cancelTransaction: () => void;
   replaceProjectAndClearHistory: (next: ProjectData) => void;
@@ -39,6 +67,23 @@ function withResolvedRibbonPatch(
 ): ProjectData {
   const nextRibbon = resolveRibbonParams({ ...project.ribbon, ...patch });
   return { ...project, ribbon: nextRibbon };
+}
+
+function withStylePatch(project: ProjectData, patch: Partial<ProjectStyle>): ProjectData {
+  return { ...project, style: resolveProjectStyle({ ...project.style, ...patch }) };
+}
+
+function withStrokePatch(project: ProjectData, patch: Partial<RibbonStrokeStyle>): ProjectData {
+  return { ...project, ribbonStroke: resolveRibbonStrokeStyle({ ...project.ribbonStroke, ...patch }) };
+}
+
+function withStrandColorOverride(project: ProjectData, strandIndex: number, color: string | null): ProjectData {
+  if (!Number.isInteger(strandIndex) || strandIndex < 0) {
+    throw new Error(`strandIndex must be a non-negative integer, received ${String(strandIndex)}`);
+  }
+  const key = String(strandIndex);
+  const { [key]: _previous, ...rest } = project.style.strandColors;
+  return withStylePatch(project, { strandColors: color === null ? rest : { ...rest, [key]: color } });
 }
 
 /** Create an undoable canonical document store backed by Zundo temporal history and an internal KnotPipeline. */
@@ -77,6 +122,42 @@ export function createDocumentStore(initialProject?: ProjectData): DocumentStore
           setRibbonParams: (patch: Partial<RibbonParams>): void => {
             get().setProject(withResolvedRibbonPatch(get().project, patch));
           },
+          setProjectStyle: (patch: Partial<ProjectStyle>): void => {
+            get().setProject(withStylePatch(get().project, patch));
+          },
+          setStrandColorOverride: (strandIndex: number, color: string | null): void => {
+            get().setProject(withStrandColorOverride(get().project, strandIndex, color));
+          },
+          setRibbonStroke: (patch: Partial<RibbonStrokeStyle>): void => {
+            get().setProject(withStrokePatch(get().project, patch));
+          },
+          resetAllCornerOverrides: (): void => {
+            const project = get().project;
+            if (project.cornerOverrides.length > 0) {
+              get().setProject({ ...project, cornerOverrides: [] });
+            }
+          },
+          applySingleStrandSolver: (): SingleStrandResult => {
+            const project = get().project;
+            const mesh = projectDataToMesh(project);
+            const result = solveSingleStrand(mesh);
+            if (result.flips.length > 0) {
+              get().setProject(meshToProjectData(mesh, project.ribbon, project.generator, project));
+            }
+            return result;
+          },
+          applyCatmullClarkSubdivision: (options?: CatmullClarkOptions): SubdivisionResult => {
+            const project = get().project;
+            let next: ProjectData;
+            try {
+              const mesh = subdivideCatmullClark(projectDataToMesh(project), options);
+              next = meshToProjectData(mesh, project.ribbon, project.generator, project);
+            } catch (err) {
+              return { ok: false, error: err instanceof Error ? err.message : String(err) };
+            }
+            get().setProject(next);
+            return { ok: true, faceCount: next.faces.length };
+          },
           beginTransaction: (): void => {
             if (get().inTransaction) {
               return;
@@ -93,6 +174,12 @@ export function createDocumentStore(initialProject?: ProjectData): DocumentStore
           },
           updateRibbonParamsLive: (patch: Partial<RibbonParams>): void => {
             get().updateProjectLive(withResolvedRibbonPatch(get().project, patch));
+          },
+          updateProjectStyleLive: (patch: Partial<ProjectStyle>): void => {
+            get().updateProjectLive(withStylePatch(get().project, patch));
+          },
+          updateRibbonStrokeLive: (patch: Partial<RibbonStrokeStyle>): void => {
+            get().updateProjectLive(withStrokePatch(get().project, patch));
           },
           commitTransaction: (): void => {
             if (!get().inTransaction || txStartProject === null) {

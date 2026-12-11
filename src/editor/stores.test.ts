@@ -6,10 +6,11 @@ import {
   getStrandColor,
   getStrandPalette,
   resolveCanvasColors,
+  resolveStrandColors,
   resolveTheme,
   resolveUiCanvasColors,
 } from "./theme.ts";
-import { createTransientStore } from "./transientStore.ts";
+import { createCoonsDraft, createTransientStore } from "./transientStore.ts";
 import { createUiStore } from "./uiStore.ts";
 
 describe("theme", () => {
@@ -64,8 +65,8 @@ describe("theme", () => {
 
     const ui = createUiStore();
     ui.getState().setThemePreference("dark");
-    ui.getState().setCustomInkColor("#abcdef");
-    expect(resolveUiCanvasColors(ui.getState())).toEqual({
+    const style = { ...createInitialProject().style, inkColor: "#abcdef" };
+    expect(resolveUiCanvasColors(ui.getState(), style)).toEqual({
       resolvedTheme: "dark",
       backgroundColor: "#0f172a",
       inkColor: "#abcdef",
@@ -86,6 +87,17 @@ describe("theme", () => {
     expect(getStrandColor(0, "light")).toBe(lightPalette[0]!);
     expect(getStrandColor(lightPalette.length, "light")).toBe(lightPalette[0]!);
     expect(getStrandColor(-1, "dark")).toBe(darkPalette[darkPalette.length - 1]!);
+  });
+});
+
+describe("resolveStrandColors", () => {
+  test("uses ink in single mode, the palette otherwise, and per-strand overrides first", () => {
+    const colors = { resolvedTheme: "dark" as const, inkColor: "#eeeeee", backgroundColor: "#000000" };
+    const style = createInitialProject().style;
+    expect(resolveStrandColors(style, 2, colors)).toEqual(["#eeeeee", "#eeeeee"]);
+    expect(
+      resolveStrandColors({ ...style, colorMode: "palette", strandColors: { "1": "#123456" } }, 3, colors),
+    ).toEqual(["#38bdf8", "#123456", "#2dd4bf"]);
   });
 });
 
@@ -261,9 +273,6 @@ describe("uiStore", () => {
     expect(s.pinnedStrandId).toBeNull();
     expect(s.themePreference).toBe("system");
     expect(s.systemDark).toBe(false);
-    expect(s.customInkColor).toBeNull();
-    expect(s.customBackgroundColor).toBeNull();
-    expect(s.colorByStrand).toBe(false);
     expect(s.vertexSnapEnabled).toBe(true);
     expect(s.vertexSnapRadiusPx).toBe(12);
     expect(s.gridSnapEnabled).toBe(false);
@@ -279,9 +288,6 @@ describe("uiStore", () => {
     ui.getState().setPinnedStrandId("strand-1");
     ui.getState().setThemePreference("dark");
     ui.getState().setSystemDark(true);
-    ui.getState().setCustomInkColor("#ffffff");
-    ui.getState().setCustomBackgroundColor("#000000");
-    ui.getState().toggleColorByStrand();
     ui.getState().toggleVertexSnapEnabled();
     ui.getState().toggleGridSnapEnabled();
     ui.getState().toggleShowMeshOverlay();
@@ -295,19 +301,12 @@ describe("uiStore", () => {
     expect(ui.getState().pinnedStrandId).toBe("strand-1");
     expect(ui.getState().themePreference).toBe("dark");
     expect(ui.getState().systemDark).toBe(true);
-    expect(ui.getState().customInkColor).toBe("#ffffff");
-    expect(ui.getState().customBackgroundColor).toBe("#000000");
-    expect(ui.getState().colorByStrand).toBe(true);
     expect(ui.getState().vertexSnapEnabled).toBe(false);
     expect(ui.getState().gridSnapEnabled).toBe(true);
     expect(ui.getState().showMeshOverlay).toBe(false);
     expect(ui.getState().showGrid).toBe(false);
     expect(ui.getState().inspectorOpen).toBe(false);
     expect(ui.getState().warningMessage).toBe("Invalid polygon");
-
-    ui.getState().resetColorsToTheme();
-    expect(ui.getState().customInkColor).toBeNull();
-    expect(ui.getState().customBackgroundColor).toBeNull();
 
     ui.getState().setVertexSnapRadiusPx(1);
     expect(ui.getState().vertexSnapRadiusPx).toBe(4);
@@ -325,8 +324,7 @@ describe("uiStore", () => {
   test("extractUiPreferences and applyUiPreferences round-trip and clamp/validate", () => {
     const uiA = createUiStore();
     uiA.getState().setThemePreference("dark");
-    uiA.getState().setCustomInkColor("#abcdef");
-    uiA.getState().setColorByStrand(true);
+    uiA.getState().setSymmetry({ mode: "dn", order: 5, origin: { x: 3, y: -2 }, angleDeg: 15 });
     uiA.getState().setVertexSnapRadiusPx(24);
     uiA.getState().setGridSnapEnabled(true);
     uiA.getState().setGridSpacing(40);
@@ -340,6 +338,24 @@ describe("uiStore", () => {
     uiB.getState().applyUiPreferences({ vertexSnapRadiusPx: 999 });
     expect(uiB.getState().vertexSnapRadiusPx).toBe(40);
     expect(() => uiB.getState().applyUiPreferences({ gridSpacing: -5 })).toThrow();
+  });
+
+  test("symmetry settings default to off at the origin, validate patches and reset", () => {
+    const ui = createUiStore();
+    expect(ui.getState().symmetry).toEqual({ mode: "off", order: 6, origin: { x: 0, y: 0 }, angleDeg: 0 });
+
+    ui.getState().setSymmetry({ mode: "cn", order: 99 });
+    expect(ui.getState().symmetry.mode).toBe("cn");
+    expect(ui.getState().symmetry.order).toBe(16);
+
+    ui.getState().setSymmetry({ origin: { x: 10, y: 20 }, angleDeg: 45 });
+    expect(ui.getState().symmetry).toEqual({ mode: "cn", order: 16, origin: { x: 10, y: 20 }, angleDeg: 45 });
+    expect(() => ui.getState().setSymmetry({ angleDeg: Number.NaN })).toThrow();
+
+    ui.getState().resetSymmetry();
+    expect(ui.getState().symmetry.origin).toEqual({ x: 0, y: 0 });
+    expect(ui.getState().symmetry.angleDeg).toBe(0);
+    expect(ui.getState().symmetry.mode).toBe("cn");
   });
 });
 
@@ -414,6 +430,49 @@ describe("transientStore", () => {
   });
 });
 
+describe("transientStore staging drafts", () => {
+  test("holds Coons, extrude and symmetry-gizmo drafts and clears them on reset", () => {
+    const transient = createTransientStore();
+    const s = transient.getState();
+    expect(s.coonsDraft).toBeNull();
+    expect(s.extrudeDraft).toBeNull();
+    expect(s.symmetryGizmoDrag).toBeNull();
+
+    const coons = createCoonsDraft("arch", 3, 5);
+    expect(coons.rows).toBe(3);
+    expect(coons.cols).toBe(5);
+    expect(coons.preset).toBe("arch");
+    expect(coons.controls.corners[0]).toEqual({ x: -200, y: -150 });
+    expect(coons.activeHandle).toBeNull();
+    expect(() => createCoonsDraft("rectangle", 0, 2)).toThrow();
+
+    s.setCoonsDraft(coons);
+    s.setExtrudeDraft({
+      edgeId: "e0",
+      v0Id: "v0",
+      v1Id: "v1",
+      anchor: { x: 0, y: 0 },
+      offset: { x: 0, y: 10 },
+      normalLocked: false,
+      p0: { x: 0, y: 10 },
+      p1: { x: 10, y: 10 },
+      weldV0Id: null,
+      weldV1Id: null,
+      valid: true,
+      error: null,
+    });
+    s.setSymmetryGizmoDrag({ kind: "angle", startPointer: { x: 1, y: 1 }, startOrigin: { x: 0, y: 0 }, startAngleDeg: 0 });
+    expect(transient.getState().coonsDraft).toBe(coons);
+    expect(transient.getState().extrudeDraft?.edgeId).toBe("e0");
+    expect(transient.getState().symmetryGizmoDrag?.kind).toBe("angle");
+
+    transient.getState().resetTransientInteractions();
+    expect(transient.getState().coonsDraft).toBeNull();
+    expect(transient.getState().extrudeDraft).toBeNull();
+    expect(transient.getState().symmetryGizmoDrag).toBeNull();
+  });
+});
+
 describe("EditorContext isolation", () => {
   test("UI and transient store mutations never create undo entries or increment pipeline versions", () => {
     const initial = createInitialProject();
@@ -433,8 +492,7 @@ describe("EditorContext isolation", () => {
     ctx.ui.getState().setBreaklineMode("wall");
     ctx.ui.getState().setThemePreference("dark");
     ctx.ui.getState().setSystemDark(true);
-    ctx.ui.getState().setCustomBackgroundColor("#101010");
-    ctx.ui.getState().toggleColorByStrand();
+    ctx.ui.getState().setSymmetry({ mode: "d2", origin: { x: 5, y: 5 } });
     ctx.ui.getState().setPinnedStrandId("strand-0");
     ctx.ui.getState().setWarningMessage("Watch out");
 
@@ -442,6 +500,7 @@ describe("EditorContext isolation", () => {
     ctx.transient.getState().setPointer({ x: 10, y: 20 }, { x: 30, y: 40 });
     ctx.transient.getState().setHover({ hoveredEdgeId: "e1", hoveredStrandId: "strand-0" });
     ctx.transient.getState().setSpacePanning(true);
+    ctx.transient.getState().setCoonsDraft(createCoonsDraft("wave"));
     ctx.transient.getState().resetTransientInteractions();
 
     unsubscribe();
