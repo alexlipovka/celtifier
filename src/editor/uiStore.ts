@@ -84,6 +84,10 @@ export interface UiStoreState extends UiPreferences {
   readonly drawMode: DrawMode;
   readonly breaklineMode: BreaklineMode;
   readonly cornerBrushStyle: CornerBrushStyle;
+  /** Symmetry-gizmo angle drags snap to 15 degrees; Shift inverts while held. */
+  readonly snapAngle: boolean;
+  /** Extrude drags lock to the edge's outward normal; Shift inverts while held. */
+  readonly lockToNormal: boolean;
   readonly pinnedStrandId: string | null;
   readonly systemDark: boolean;
   readonly exportOptions: ExportOptionsState;
@@ -93,6 +97,8 @@ export interface UiStoreState extends UiPreferences {
   setDrawMode: (mode: DrawMode) => void;
   setBreaklineMode: (mode: BreaklineMode) => void;
   setCornerBrushStyle: (style: CornerBrushStyle) => void;
+  setSnapAngle: (snapAngle: boolean) => void;
+  setLockToNormal: (lockToNormal: boolean) => void;
   setPinnedStrandId: (strandId: string | null) => void;
   togglePinnedStrandId: (strandId: string) => void;
   setThemePreference: (pref: ThemePreference) => void;
@@ -194,6 +200,8 @@ export function createUiStore() {
     drawMode: "quad",
     breaklineMode: "toggle",
     cornerBrushStyle: "default",
+    snapAngle: false,
+    lockToNormal: false,
     pinnedStrandId: null,
     themePreference: "system",
     systemDark: false,
@@ -215,6 +223,8 @@ export function createUiStore() {
     setDrawMode: (drawMode) => set({ drawMode }),
     setBreaklineMode: (breaklineMode) => set({ breaklineMode }),
     setCornerBrushStyle: (cornerBrushStyle) => set({ cornerBrushStyle }),
+    setSnapAngle: (snapAngle) => set({ snapAngle }),
+    setLockToNormal: (lockToNormal) => set({ lockToNormal }),
     setPinnedStrandId: (pinnedStrandId) => set({ pinnedStrandId }),
     togglePinnedStrandId: (strandId) =>
       set((state) => ({

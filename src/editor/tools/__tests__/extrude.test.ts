@@ -52,6 +52,19 @@ describe("Extrude tool", () => {
     expect(hasVertex(ctx, { x: 0, y: -50 })).toBe(true);
   });
 
+  test("the lock-to-normal toggle locks without Shift, and Shift then frees the offset", () => {
+    const { ctx, controller } = makeExtrude();
+    ctx.ui.getState().setLockToNormal(true);
+    controller.onPointerDown({ x: 50, y: 0 });
+    controller.onPointerMove({ x: 90, y: -40 });
+    expect(ctx.transient.getState().extrudeDraft!.normalLocked).toBe(true);
+    expect(ctx.transient.getState().extrudeDraft!.offset).toEqual({ x: 0, y: -40 });
+    controller.onPointerMove({ x: 90, y: -40 }, { shiftKey: true });
+    expect(ctx.transient.getState().extrudeDraft!.normalLocked).toBe(false);
+    expect(ctx.transient.getState().extrudeDraft!.offset).toEqual({ x: 40, y: -40 });
+    controller.onPointerUp({ x: 90, y: -40 });
+  });
+
   test("snap-welds the pulled corners onto nearby vertices", () => {
     const { ctx, controller } = makeExtrude({ x: 0, y: 0 }, 2, 2);
     ctx.ui.getState().setActiveTool("deleteFace");

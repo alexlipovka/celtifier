@@ -599,7 +599,7 @@ export class EditorToolController {
       if (gizmoDrag.kind === "origin") {
         ui.setSymmetry({ origin: dragSymmetryOrigin(gizmoDrag, worldPt, ui) });
       } else {
-        ui.setSymmetry({ angleDeg: dragSymmetryAngle(ui.symmetry.origin, worldPt, modifiers.shiftKey === true) });
+        ui.setSymmetry({ angleDeg: dragSymmetryAngle(ui.symmetry.origin, worldPt, ui.snapAngle !== (modifiers.shiftKey === true)) });
       }
       return;
     }
@@ -732,7 +732,7 @@ export class EditorToolController {
       edgeId,
       anchor,
       pointer: worldPt,
-      normalLocked: modifiers.shiftKey === true,
+      normalLocked: ui.lockToNormal !== (modifiers.shiftKey === true),
       ui,
       camera: transient.camera,
       symmetry: this.getSymmetry(),

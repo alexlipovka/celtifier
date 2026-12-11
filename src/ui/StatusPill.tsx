@@ -3,7 +3,7 @@ import { useStore } from "zustand";
 import type { EditorContext, EditorToolController } from "../editor/index.ts";
 import { ActionStrip } from "./ActionStrip.tsx";
 import { CloseIcon } from "./Icons.tsx";
-import { resolveStatusReadout } from "./studioHelpers.ts";
+import { isTouchToolDrag, resolveStatusReadout } from "./studioHelpers.ts";
 
 export interface StatusPillProps {
   readonly ctx: EditorContext;
@@ -19,7 +19,10 @@ export function StatusPill({ ctx, getToolController }: StatusPillProps) {
 
   useEffect(() => {
     const syncTransientReadout = (): void => {
-      const readout = resolveStatusReadout(ctx.ui.getState(), ctx.transient.getState());
+      const transient = ctx.transient.getState();
+      const readout = resolveStatusReadout(ctx.ui.getState(), transient, {
+        touchDragActive: isTouchToolDrag(transient.toolDrag),
+      });
 
       if (zoomRef.current) {
         zoomRef.current.textContent = readout.zoomText;
