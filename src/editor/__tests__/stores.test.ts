@@ -262,6 +262,8 @@ describe("uiStore", () => {
     expect(s.showMeshOverlay).toBe(true);
     expect(s.showGrid).toBe(true);
     expect(s.inspectorOpen).toBe(true);
+    expect(s.toolRailOpen).toBe(true);
+    expect(s.actionBarOpen).toBe(true);
     expect(s.warningMessage).toBeNull();
 
     ui.getState().setActiveTool("draw");
@@ -275,6 +277,8 @@ describe("uiStore", () => {
     ui.getState().toggleShowMeshOverlay();
     ui.getState().toggleShowGrid();
     ui.getState().toggleInspectorOpen();
+    ui.getState().setToolRailOpen(false);
+    ui.getState().setActionBarOpen(false);
     ui.getState().setWarningMessage("Invalid polygon");
 
     expect(ui.getState().activeTool).toBe("draw");
@@ -288,6 +292,8 @@ describe("uiStore", () => {
     expect(ui.getState().showMeshOverlay).toBe(false);
     expect(ui.getState().showGrid).toBe(false);
     expect(ui.getState().inspectorOpen).toBe(false);
+    expect(ui.getState().toolRailOpen).toBe(false);
+    expect(ui.getState().actionBarOpen).toBe(false);
     expect(ui.getState().warningMessage).toBe("Invalid polygon");
 
     ui.getState().setVertexSnapRadiusPx(1);

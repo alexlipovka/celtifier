@@ -15,7 +15,7 @@ import { CanvasViewport } from "./ui/CanvasViewport.tsx";
 import type { CanvasViewportHandle } from "./ui/CanvasViewport.tsx";
 import { Inspector } from "./ui/Inspector.tsx";
 import { StatusPill } from "./ui/StatusPill.tsx";
-import { defaultInspectorOpen } from "./ui/studioHelpers.ts";
+import { defaultInspectorOpen, defaultToolbarsOpen } from "./ui/studioHelpers.ts";
 import { ToolRail } from "./ui/ToolRail.tsx";
 import { TopChrome } from "./ui/TopChrome.tsx";
 import { useKeyboardShortcuts } from "./ui/useKeyboardShortcuts.ts";
@@ -66,13 +66,18 @@ export function App({ ctx = defaultEditorContext }: AppProps) {
     if (!hydratedRef.current) {
       hydratedRef.current = true;
       const loaded = loadWorkspace(storage);
+      const env = {
+        coarsePointer: window.matchMedia?.("(pointer: coarse)").matches ?? false,
+        viewportWidth: window.innerWidth,
+      };
       if (loaded.uiPrefs.inspectorOpen === undefined) {
-        ctx.ui.getState().setInspectorOpen(
-          defaultInspectorOpen({
-            coarsePointer: window.matchMedia?.("(pointer: coarse)").matches ?? false,
-            viewportWidth: window.innerWidth,
-          }),
-        );
+        ctx.ui.getState().setInspectorOpen(defaultInspectorOpen(env));
+      }
+      if (loaded.uiPrefs.toolRailOpen === undefined) {
+        ctx.ui.getState().setToolRailOpen(defaultToolbarsOpen(env));
+      }
+      if (loaded.uiPrefs.actionBarOpen === undefined) {
+        ctx.ui.getState().setActionBarOpen(defaultToolbarsOpen(env));
       }
       ctx.ui.getState().applyUiPreferences(loaded.uiPrefs);
       ctx.doc.getState().replaceProjectAndClearHistory(loaded.project);

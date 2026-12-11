@@ -770,6 +770,27 @@
 /* ===== Phone-width chrome ===== */
 
 @media (max-width: 640px) {
+  /* Tools, actions and the inspector stack down the right edge, clear of the canvas. */
+  .studio-top-chrome {
+    flex-direction: column;
+    align-items: flex-end;
+  }
+
+  .studio-floating-top-left {
+    align-items: flex-end;
+    max-width: 100%;
+  }
+
+  .studio-floating-top-right {
+    margin-left: 0;
+  }
+
+  .studio-tool-rail,
+  .studio-submode-pill {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
   /* Icon-only buttons; labels stay readable to screen readers. */
   .studio-tool-rail .studio-btn-label,
   .studio-action-bar .studio-btn-label {
@@ -793,6 +814,7 @@
   }
 
   /* Dividers would dangle at the wrap point. */
+  .studio-tool-rail .studio-divider,
   .studio-action-bar .studio-divider {
     display: none;
   }

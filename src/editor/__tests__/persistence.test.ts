@@ -74,6 +74,8 @@ describe("persistence - loadWorkspace", () => {
         showMeshOverlay: false,
         showGrid: false,
         inspectorOpen: false,
+        toolRailOpen: false,
+        actionBarOpen: "yes",
         symmetry: { mode: "cn", order: 8, origin: { x: 1, y: 2 }, angleDeg: 30 },
         unknownKey: "ignored",
       }),
@@ -93,6 +95,7 @@ describe("persistence - loadWorkspace", () => {
       showMeshOverlay: false,
       showGrid: false,
       inspectorOpen: false,
+      toolRailOpen: false,
     });
   });
 
