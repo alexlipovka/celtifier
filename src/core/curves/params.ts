@@ -8,7 +8,14 @@ export const DEFAULT_RIBBON_PARAMS: RibbonParams = {
   cornerStyle: "round",
 };
 
-const VALID_CORNER_STYLES: ReadonlySet<CornerStyle> = new Set(["round", "sharp", "pike"]);
+export const CORNER_STYLES: readonly CornerStyle[] = ["round", "sharp", "pike", "pinched"];
+
+const VALID_CORNER_STYLES: ReadonlySet<CornerStyle> = new Set(CORNER_STYLES);
+
+/** True when `value` is a known `CornerStyle`. */
+export function isCornerStyle(value: unknown): value is CornerStyle {
+  return typeof value === "string" && VALID_CORNER_STYLES.has(value as CornerStyle);
+}
 
 /** Merge partial ribbon parameters with defaults and validate all fields. */
 export function resolveRibbonParams(params?: Partial<RibbonParams>): RibbonParams {
@@ -44,9 +51,9 @@ export function resolveRibbonParams(params?: Partial<RibbonParams>): RibbonParam
   ) {
     throw new Error(`tension must be a finite number in (0, 1.5], received ${String(resolved.tension)}`);
   }
-  if (!VALID_CORNER_STYLES.has(resolved.cornerStyle)) {
+  if (!isCornerStyle(resolved.cornerStyle)) {
     throw new Error(
-      `cornerStyle must be "round", "sharp", or "pike", received ${String(resolved.cornerStyle)}`,
+      `cornerStyle must be "round", "sharp", "pike", or "pinched", received ${String(resolved.cornerStyle)}`,
     );
   }
 

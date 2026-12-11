@@ -1,3 +1,5 @@
+import type { CornerStyle } from "../curves/types.ts";
+
 export type EdgeState = "cross" | "wall" | "straight";
 
 export interface Vertex {
@@ -21,6 +23,8 @@ export interface Edge {
   readonly id: string;
   halfEdge: string;
   state: EdgeState;
+  /** Per-edge override of the global corner style; only meaningful while the edge acts as a wall. */
+  cornerStyle?: CornerStyle;
 }
 
 export interface Face {
