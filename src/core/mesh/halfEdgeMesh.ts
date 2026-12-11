@@ -613,6 +613,10 @@ export class HalfEdgeMesh {
     return this.getFaceHalfEdges(faceId).map((he) => this.requireVertex(he.origin));
   }
 
+  getFaceCentroid(faceId: string): Vec2 {
+    return polygonCentroid(this.getFaceVertices(faceId));
+  }
+
   getVertexHalfEdges(vertexId: string): HalfEdge[] {
     const vertex = this.requireVertex(vertexId);
     if (vertex.incidentEdge === null) {
