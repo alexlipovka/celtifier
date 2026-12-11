@@ -4,15 +4,12 @@ import { STRAND_PALETTES, STRAND_PALETTE_IDS } from "../core/index.ts";
 import type {
   BaseplateMode,
   CoonsPatchPreset,
-  CornerJoin,
-  CornerStyle,
   ExtrusionProfile,
   MeshQuality,
   RibbonParams,
   RibbonStyle,
   StrandPaletteId,
   SubdivisionBoundaryMode,
-  VertexCornerSetting,
 } from "../core/index.ts";
 import {
   DEFAULT_EXTRUSION_3D_PREFERENCES,
@@ -26,6 +23,7 @@ import {
   setCoonsPreset,
 } from "../editor/index.ts";
 import type { EditorContext, SymmetryMode } from "../editor/index.ts";
+import { CORNER_JOIN_OPTIONS, CORNER_STYLE_OPTIONS, VERTEX_CORNER_STYLE_OPTIONS } from "./cornerStyleOptions.ts";
 import { centerSymmetryOnMesh, countCornerOverrides, findStrandIndex, subdivideMesh } from "./inspectorActions.ts";
 import {
   ColorField,
@@ -53,27 +51,6 @@ const RIBBON_SLIDERS: readonly {
   { key: "crossingGap", label: "Gap", min: 0, max: 20, step: 0.5, unit: "px", decimals: 1 },
   { key: "weaveAngleDeg", label: "Weave Angle", min: 15, max: 75, step: 1, unit: "°", decimals: 0 },
   { key: "tension", label: "Tension", min: 0.1, max: 1.2, step: 0.05, decimals: 2 },
-];
-
-const CORNER_STYLE_OPTIONS: readonly { readonly id: CornerStyle; readonly label: string }[] = [
-  { id: "round", label: "Round" },
-  { id: "sharp", label: "Sharp" },
-  { id: "pike", label: "Pike" },
-  { id: "pinched", label: "Pinched" },
-];
-
-const VERTEX_CORNER_STYLE_OPTIONS: readonly { readonly id: VertexCornerSetting; readonly label: string }[] = [
-  { id: "inherit", label: "Inherit" },
-  { id: "round", label: "Round" },
-  { id: "sharp", label: "Sharp" },
-  { id: "pike", label: "Pike" },
-  { id: "pinched", label: "Pinched" },
-  { id: "bevel", label: "Bevel" },
-];
-
-const CORNER_JOIN_OPTIONS: readonly { readonly id: CornerJoin; readonly label: string }[] = [
-  { id: "round", label: "Round" },
-  { id: "miter", label: "Miter" },
 ];
 
 const RIBBON_STYLE_OPTIONS: readonly { readonly id: RibbonStyle; readonly label: string }[] = [
@@ -117,6 +94,7 @@ export function RibbonSection({ ctx }: SectionProps) {
         <Segmented
           label="Corner Style"
           options={CORNER_STYLE_OPTIONS}
+          columns={3}
           value={ribbon.cornerStyle}
           onChange={(cornerStyle) => ctx.doc.getState().setRibbonParams({ cornerStyle })}
         />
