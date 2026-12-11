@@ -1,6 +1,7 @@
 export {
   approxCubicBezierLength,
   cubicBezierBounds,
+  cubicBezierMaxDeviationSq,
   cubicBezierTangent,
   evalCubicBezier,
   evalCubicBezierDerivative,

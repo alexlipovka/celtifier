@@ -1,4 +1,11 @@
 export { buildKnotMesh3d } from "./buildMesh3d.ts";
+export {
+  BASEPLATE_THEME_COLORS,
+  DEFAULT_MESH_TARGET_WIDTH_MM,
+  computeMesh3dCenterAndScale,
+  validateTargetWidthMm,
+} from "./exportHelpers.ts";
+export type { MeshCenterAndScale3d } from "./exportHelpers.ts";
 export { computeTriangleMeshSignedVolume } from "./sweep.ts";
 export {
   BASEPLATE_MODES,
@@ -9,6 +16,7 @@ export {
   isExtrusionProfile,
   isMeshQuality,
   resolveExtrusion3dOptions,
+  sanitizeExtrusion3dOptions,
 } from "./params.ts";
 export type {
   BaseplateMode,

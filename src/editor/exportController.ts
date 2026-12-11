@@ -1,4 +1,5 @@
 import {
+  BASEPLATE_THEME_COLORS,
   buildKnotMesh3d,
   deserializeProject,
   exportToBinaryStl,
@@ -157,7 +158,7 @@ export async function exportProjectGlb(
   return exportGlb(mesh3d, {
     strandColors,
     defaultStrandColor: colors.inkColor,
-    baseplateColor: colors.resolvedTheme === "dark" ? "#334155" : "#cbd5e1",
+    baseplateColor: BASEPLATE_THEME_COLORS[colors.resolvedTheme],
     targetWidthMm: options?.targetWidthMm,
   });
 }

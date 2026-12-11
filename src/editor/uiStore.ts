@@ -1,22 +1,23 @@
 import { create } from "zustand";
 import {
   DEFAULT_EXTRUSION_3D_OPTIONS,
-  isBaseplateMode,
-  isExtrusionProfile,
-  isMeshQuality,
+  DEFAULT_STL_TARGET_WIDTH_MM,
   resolveExtrusion3dOptions,
+  sanitizeExtrusion3dOptions,
 } from "../core/index.ts";
 import type {
-  BaseplateMode,
+  CornerJoin,
   CornerStyle,
-  ExtrusionProfile,
-  MeshQuality,
+  FabricationSvgAppearance,
+  FabricationSvgUnit,
+  ResolvedExtrusion3dOptions,
 } from "../core/index.ts";
 import type { ThemePreference } from "./theme.ts";
 import { DEFAULT_SYMMETRY_CONFIG, resolveSymmetryConfig } from "./tools/symmetry.ts";
 import type { SymmetryConfig } from "./tools/symmetry.ts";
 
 export type ViewMode = "2d" | "3d";
+export type ExportTabId = "visual" | "fabrication" | "mesh3d";
 export type EditorTool = "select" | "draw" | "breakline" | "deleteFace" | "extrude" | "pan";
 export type DrawMode = "quad" | "polygon";
 /** Edge-state modes, plus `"corner"`, which paints per-edge corner overrides onto wall edges. */
@@ -27,26 +28,40 @@ export type CornerBrushStyle = "default" | CornerStyle;
 export const MIN_VERTEX_SNAP_RADIUS_PX = 4;
 export const MAX_VERTEX_SNAP_RADIUS_PX = 40;
 
-export interface Extrusion3dPreferences {
-  readonly profile: ExtrusionProfile;
-  readonly thickness: number;
-  readonly weaveHeight: number;
-  readonly baseplate: BaseplateMode;
-  readonly baseplateThickness: number;
-  readonly baseplateMargin: number;
-  readonly quality: MeshQuality;
+export type Extrusion3dPreferences = Omit<ResolvedExtrusion3dOptions, "ribbonStroke"> & {
   readonly wireframe: boolean;
-}
+};
+
+const { ribbonStroke: _defaultRibbonStroke, ...DEFAULT_CORE_EXTRUSION_3D } =
+  DEFAULT_EXTRUSION_3D_OPTIONS;
 
 export const DEFAULT_EXTRUSION_3D_PREFERENCES: Extrusion3dPreferences = {
-  profile: DEFAULT_EXTRUSION_3D_OPTIONS.profile,
-  thickness: DEFAULT_EXTRUSION_3D_OPTIONS.thickness,
-  weaveHeight: DEFAULT_EXTRUSION_3D_OPTIONS.weaveHeight,
-  baseplate: DEFAULT_EXTRUSION_3D_OPTIONS.baseplate,
-  baseplateThickness: DEFAULT_EXTRUSION_3D_OPTIONS.baseplateThickness,
-  baseplateMargin: DEFAULT_EXTRUSION_3D_OPTIONS.baseplateMargin,
-  quality: DEFAULT_EXTRUSION_3D_OPTIONS.quality,
+  ...DEFAULT_CORE_EXTRUSION_3D,
   wireframe: false,
+};
+
+export interface ExportOptionsState {
+  readonly activeTab: ExportTabId;
+  readonly padding: number;
+  readonly transparentBackground: boolean;
+  readonly appearance: FabricationSvgAppearance;
+  readonly cornerJoin: CornerJoin;
+  readonly mergeSilhouette: boolean;
+  readonly unit: FabricationSvgUnit;
+  readonly targetWidthText: string;
+  readonly meshWidthText: string;
+}
+
+export const DEFAULT_EXPORT_OPTIONS: ExportOptionsState = {
+  activeTab: "visual",
+  padding: 16,
+  transparentBackground: false,
+  appearance: "hairline",
+  cornerJoin: "round",
+  mergeSilhouette: false,
+  unit: "px",
+  targetWidthText: "",
+  meshWidthText: String(DEFAULT_STL_TARGET_WIDTH_MM),
 };
 
 export interface UiPreferences {
@@ -71,6 +86,7 @@ export interface UiStoreState extends UiPreferences {
   readonly cornerBrushStyle: CornerBrushStyle;
   readonly pinnedStrandId: string | null;
   readonly systemDark: boolean;
+  readonly exportOptions: ExportOptionsState;
   readonly warningMessage: string | null;
   setViewMode: (mode: ViewMode) => void;
   setActiveTool: (tool: EditorTool) => void;
@@ -100,6 +116,7 @@ export interface UiStoreState extends UiPreferences {
   resetSymmetry: () => void;
   setExtrusion3d: (patch: Partial<Extrusion3dPreferences>) => void;
   resetExtrusion3d: () => void;
+  setExportOptions: (patch: Partial<ExportOptionsState>) => void;
   setWarningMessage: (message: string | null) => void;
   clearWarning: () => void;
   extractUiPreferences: () => UiPreferences;
@@ -144,63 +161,24 @@ export function validateGridSpacing(spacing: number): number {
 export function resolveExtrusion3dPreferences(
   prefs?: Partial<Extrusion3dPreferences>,
 ): Extrusion3dPreferences {
-  const resolved = resolveExtrusion3dOptions({
-    profile: prefs?.profile ?? DEFAULT_EXTRUSION_3D_PREFERENCES.profile,
-    thickness: prefs?.thickness ?? DEFAULT_EXTRUSION_3D_PREFERENCES.thickness,
-    weaveHeight: prefs?.weaveHeight ?? DEFAULT_EXTRUSION_3D_PREFERENCES.weaveHeight,
-    baseplate: prefs?.baseplate ?? DEFAULT_EXTRUSION_3D_PREFERENCES.baseplate,
-    baseplateThickness:
-      prefs?.baseplateThickness ?? DEFAULT_EXTRUSION_3D_PREFERENCES.baseplateThickness,
-    baseplateMargin: prefs?.baseplateMargin ?? DEFAULT_EXTRUSION_3D_PREFERENCES.baseplateMargin,
-    quality: prefs?.quality ?? DEFAULT_EXTRUSION_3D_PREFERENCES.quality,
-  });
+  const { ribbonStroke: _ribbonStroke, ...core } = resolveExtrusion3dOptions(prefs);
   const wireframe = prefs?.wireframe ?? DEFAULT_EXTRUSION_3D_PREFERENCES.wireframe;
   if (typeof wireframe !== "boolean") {
     throw new Error(`wireframe must be a boolean, received ${String(wireframe)}`);
   }
-  return {
-    profile: resolved.profile,
-    thickness: resolved.thickness,
-    weaveHeight: resolved.weaveHeight,
-    baseplate: resolved.baseplate,
-    baseplateThickness: resolved.baseplateThickness,
-    baseplateMargin: resolved.baseplateMargin,
-    quality: resolved.quality,
-    wireframe,
-  };
+  return { ...core, wireframe };
 }
 
 /** Sanitize untrusted persisted `extrusion3d` data field-by-field, falling back to defaults. */
 export function sanitizeExtrusion3dPreferences(value: unknown): Extrusion3dPreferences | null {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+  const sanitized = sanitizeExtrusion3dOptions(value);
+  if (sanitized === null) {
     return null;
   }
+  const { ribbonStroke: _ribbonStroke, ...core } = sanitized;
   const rec = value as Record<string, unknown>;
-  const isPos = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0;
-  const isNonNeg = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
-
   return {
-    profile: isExtrusionProfile(rec.profile)
-      ? rec.profile
-      : DEFAULT_EXTRUSION_3D_PREFERENCES.profile,
-    thickness: isPos(rec.thickness)
-      ? rec.thickness
-      : DEFAULT_EXTRUSION_3D_PREFERENCES.thickness,
-    weaveHeight: isNonNeg(rec.weaveHeight)
-      ? rec.weaveHeight
-      : DEFAULT_EXTRUSION_3D_PREFERENCES.weaveHeight,
-    baseplate: isBaseplateMode(rec.baseplate)
-      ? rec.baseplate
-      : DEFAULT_EXTRUSION_3D_PREFERENCES.baseplate,
-    baseplateThickness: isPos(rec.baseplateThickness)
-      ? rec.baseplateThickness
-      : DEFAULT_EXTRUSION_3D_PREFERENCES.baseplateThickness,
-    baseplateMargin: isNonNeg(rec.baseplateMargin)
-      ? rec.baseplateMargin
-      : DEFAULT_EXTRUSION_3D_PREFERENCES.baseplateMargin,
-    quality: isMeshQuality(rec.quality)
-      ? rec.quality
-      : DEFAULT_EXTRUSION_3D_PREFERENCES.quality,
+    ...core,
     wireframe:
       typeof rec.wireframe === "boolean"
         ? rec.wireframe
@@ -229,6 +207,7 @@ export function createUiStore() {
     inspectorOpen: true,
     symmetry: DEFAULT_SYMMETRY_CONFIG,
     extrusion3d: DEFAULT_EXTRUSION_3D_PREFERENCES,
+    exportOptions: DEFAULT_EXPORT_OPTIONS,
     warningMessage: null,
 
     setViewMode: (viewMode) => set({ viewMode }),
@@ -271,6 +250,20 @@ export function createUiStore() {
     setExtrusion3d: (patch) =>
       set({ extrusion3d: resolveExtrusion3dPreferences({ ...get().extrusion3d, ...patch }) }),
     resetExtrusion3d: () => set({ extrusion3d: DEFAULT_EXTRUSION_3D_PREFERENCES }),
+    setExportOptions: (patch) =>
+      set((state) => {
+        const nextPadding =
+          patch.padding !== undefined && Number.isFinite(patch.padding) && patch.padding >= 0
+            ? patch.padding
+            : state.exportOptions.padding;
+        return {
+          exportOptions: {
+            ...state.exportOptions,
+            ...patch,
+            padding: nextPadding,
+          },
+        };
+      }),
     setWarningMessage: (warningMessage) => set({ warningMessage }),
     clearWarning: () => set({ warningMessage: null }),
 

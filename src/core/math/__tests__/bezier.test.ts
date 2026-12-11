@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   approxCubicBezierLength,
   cubicBezierBounds,
+  cubicBezierMaxDeviationSq,
   cubicBezierTangent,
   evalCubicBezier,
   evalCubicBezierDerivative,
@@ -160,5 +161,25 @@ describe("CubicBezier de Casteljau split, tight bounds, and arc length", () => {
       p3: vec2(0, r),
     };
     expect(approxCubicBezierLength(quarterCircle, 64)).toBeCloseTo((Math.PI * r) / 2, 2);
+  });
+
+  test("cubicBezierMaxDeviationSq returns 0 for collinear chord handles and upper-bounds midpoint deviation", () => {
+    const straight: CubicBezier = {
+      p0: vec2(0, 0),
+      p1: vec2(2, 1),
+      p2: vec2(4, 2),
+      p3: vec2(6, 3),
+    };
+    expect(cubicBezierMaxDeviationSq(straight)).toBeCloseTo(0, 12);
+
+    const arch: CubicBezier = {
+      p0: vec2(0, 0),
+      p1: vec2(0, 4),
+      p2: vec2(4, 4),
+      p3: vec2(4, 0),
+    };
+    // Exact bound: (3/4)^2 * max(||p1 - (4/3, 0)||^2, ||p2 - (8/3, 0)||^2)
+    // = 0.5625 * ((4/3)^2 + 4^2) = 0.5625 * (16/9 + 16) = 1 + 9 = 10
+    expect(cubicBezierMaxDeviationSq(arch)).toBeCloseTo(10, 10);
   });
 });

@@ -431,6 +431,50 @@ describe("uiStore", () => {
       wireframe: false,
     });
   });
+
+  test("exportOptions initializes with defaults, updates partially via setExportOptions, and stays outside UiPreferences", () => {
+    const ui = createUiStore();
+    expect(ui.getState().exportOptions).toEqual({
+      activeTab: "visual",
+      padding: 16,
+      transparentBackground: false,
+      appearance: "hairline",
+      cornerJoin: "round",
+      mergeSilhouette: false,
+      unit: "px",
+      targetWidthText: "",
+      meshWidthText: "100",
+    });
+    expect(ui.getState().extractUiPreferences()).not.toHaveProperty("exportOptions");
+
+    ui.getState().setExportOptions({
+      activeTab: "fabrication",
+      appearance: "filled",
+      cornerJoin: "miter",
+      mergeSilhouette: true,
+      transparentBackground: true,
+      padding: 8,
+      unit: "mm",
+      targetWidthText: "150",
+    });
+    expect(ui.getState().exportOptions).toEqual({
+      activeTab: "fabrication",
+      padding: 8,
+      transparentBackground: true,
+      appearance: "filled",
+      cornerJoin: "miter",
+      mergeSilhouette: true,
+      unit: "mm",
+      targetWidthText: "150",
+      meshWidthText: "100",
+    });
+
+    ui.getState().setExportOptions({ activeTab: "mesh3d", meshWidthText: "225" });
+    expect(ui.getState().exportOptions.activeTab).toBe("mesh3d");
+    expect(ui.getState().exportOptions.meshWidthText).toBe("225");
+    expect(ui.getState().exportOptions.unit).toBe("mm");
+    expect(ui.getState().extractUiPreferences()).not.toHaveProperty("exportOptions");
+  });
 });
 
 describe("transientStore", () => {

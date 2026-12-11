@@ -5,14 +5,13 @@ import type { StrandCurve } from "../curves/index.ts";
 import type { KnotTopology } from "../knot/index.ts";
 import {
   approxCubicBezierLength,
-  cubicBezierTangent,
-  dist,
   dot,
   lenSq,
   splitCubicBezier,
   sub,
 } from "../math/index.ts";
 import type { CubicBezier, Vec2 } from "../math/index.ts";
+import { resolveBridgeStepIndices } from "../ribbon/index.ts";
 import type { CrossingBridge, KnotGeometry } from "../ribbon/index.ts";
 import {
   booleanPaths64,
@@ -38,6 +37,16 @@ import type {
   StrandFabricationResult,
 } from "./types.ts";
 
+interface RibbonOffsetContext {
+  readonly scale: number;
+  readonly joinType: ReturnType<typeof toJoinType>;
+  readonly miterLimit: number;
+  readonly chordTolerance: number;
+  readonly halfWidth64: number;
+  readonly ribbonWidth: number;
+  readonly crossingGap: number;
+}
+
 interface ResolvedCrossingBridge {
   readonly bridge: CrossingBridge;
   readonly overStrandId: string;
@@ -59,111 +68,35 @@ function computeGeometryMaxCoord(geometry: KnotGeometry): number {
   return maxAbs + geometry.params.ribbonWidth + geometry.params.crossingGap;
 }
 
-function findBestJunctionStepIndex(
-  strand: StrandCurve,
-  crossingPoint: Vec2,
-  targetTangent: Vec2,
-  preferAligned: boolean,
-  excludeStepIndex?: number,
-): number {
-  const segs = strand.segments;
-  let bestIdx = -1;
-  let bestDist = Infinity;
-  let bestScore = -Infinity;
-
-  for (let i = 0; i < segs.length; i++) {
-    if (i === excludeStepIndex) {
-      continue;
-    }
-    const d = dist(segs[i]!.p3, crossingPoint);
-    if (d > 1e-3 && d >= bestDist) {
-      continue;
-    }
-    const tan = cubicBezierTangent(segs[i]!, 1);
-    const alignment = dot(tan, targetTangent);
-    const score = preferAligned ? alignment : -Math.abs(alignment);
-    if (d < bestDist - 1e-6 || (Math.abs(d - bestDist) <= 1e-6 && score > bestScore)) {
-      bestDist = d;
-      bestScore = score;
-      bestIdx = i;
-    }
-  }
-
-  return bestIdx;
-}
-
 function resolveCrossingBridges(
   geometry: KnotGeometry,
   topology: KnotTopology | undefined,
-  chordTolerance: number,
-  scale: number,
-  joinType: ReturnType<typeof toJoinType>,
-  miterLimit: number,
+  offsetCtx: RibbonOffsetContext,
 ): ResolvedCrossingBridge[] {
-  const { ribbonWidth, crossingGap } = geometry.params;
-  const cutoutHalfWidth64 = (ribbonWidth * 0.5 + crossingGap) * scale;
-  const strandById = new Map<string, StrandCurve>();
-  for (const strand of geometry.strands) {
-    strandById.set(strand.strandId, strand);
-  }
-
-  const topoMatches =
-    topology !== undefined && topology.crossings.length === geometry.bridges.length;
+  const cutoutHalfWidth64 = (offsetCtx.ribbonWidth * 0.5 + offsetCtx.crossingGap) * offsetCtx.scale;
 
   const resolved: ResolvedCrossingBridge[] = [];
-  for (let i = 0; i < geometry.bridges.length; i++) {
-    const bridge = geometry.bridges[i]!;
-    let overStepIndex = -1;
-    let underStepIndex = -1;
-
-    if (topoMatches) {
-      const c = topology!.crossings[i]!;
-      if (
-        c.overStrandId === bridge.overStrandId &&
-        c.underStrandId === bridge.underStrandId
-      ) {
-        overStepIndex = c.overStepIndex;
-        underStepIndex = c.underStepIndex;
-      }
+  for (const entry of resolveBridgeStepIndices(geometry, topology)) {
+    const { bridge, overStrand, underStrand, overStepIndex, underStepIndex } = entry;
+    if (!overStrand || !underStrand) {
+      throw new Error(`Missing strand curve for crossing "${bridge.edgeId}"`);
     }
-
     if (overStepIndex < 0 || underStepIndex < 0) {
-      const overStrand = strandById.get(bridge.overStrandId);
-      const underStrand = strandById.get(bridge.underStrandId);
-      if (!overStrand || !underStrand) {
-        throw new Error(`Missing strand curve for crossing "${bridge.edgeId}"`);
-      }
-      const inTan = cubicBezierTangent(bridge.inSegment, 1);
-      overStepIndex = findBestJunctionStepIndex(
-        overStrand,
-        bridge.crossingPoint,
-        inTan,
-        true,
-      );
-      underStepIndex = findBestJunctionStepIndex(
-        underStrand,
-        bridge.crossingPoint,
-        inTan,
-        false,
-        bridge.underStrandId === bridge.overStrandId ? overStepIndex : undefined,
-      );
-      if (overStepIndex < 0 || underStepIndex < 0) {
-        throw new Error(`Unable to resolve crossing junction for edge "${bridge.edgeId}"`);
-      }
+      throw new Error(`Unable to resolve crossing junction for edge "${bridge.edgeId}"`);
     }
 
     const bridgePts = flattenBezierSegments(
       [bridge.inSegment, bridge.outSegment],
-      chordTolerance,
+      offsetCtx.chordTolerance,
       false,
     );
-    const bridgePath64 = toPath64(bridgePts, scale, false);
+    const bridgePath64 = toPath64(bridgePts, offsetCtx.scale, false);
     const cutoutTree = offsetPaths64(
       bridgePath64.length >= 2 ? [bridgePath64] : [],
       cutoutHalfWidth64,
-      joinType,
+      offsetCtx.joinType,
       EndType.Butt,
-      miterLimit,
+      offsetCtx.miterLimit,
     );
     const cutoutMask64: Paths64 = [];
     collectTreePaths64(cutoutTree, cutoutMask64);
@@ -322,17 +255,20 @@ function flattenSegmentWithBounds(
 
 function offsetAndSubtractMask(
   pts: readonly Vec2[],
-  halfWidth64: number,
-  scale: number,
-  joinType: ReturnType<typeof toJoinType>,
-  miterLimit: number,
+  offsetCtx: RibbonOffsetContext,
   clipMasks: readonly Paths64[number][],
 ): Paths64 {
-  const path64 = toPath64(pts, scale, false);
+  const path64 = toPath64(pts, offsetCtx.scale, false);
   if (path64.length < 2) {
     return [];
   }
-  const tree = offsetPaths64([path64], halfWidth64, joinType, EndType.Butt, miterLimit);
+  const tree = offsetPaths64(
+    [path64],
+    offsetCtx.halfWidth64,
+    offsetCtx.joinType,
+    EndType.Butt,
+    offsetCtx.miterLimit,
+  );
   const rawPaths: Paths64 = [];
   collectTreePaths64(tree, rawPaths);
   if (rawPaths.length === 0 || clipMasks.length === 0) {
@@ -353,13 +289,7 @@ function buildStrandSolidPaths64(
   strand: StrandCurve,
   underCrossings: readonly ResolvedCrossingBridge[],
   overCrossingsByStep: ReadonlyMap<number, ResolvedCrossingBridge>,
-  chordTolerance: number,
-  halfWidth64: number,
-  ribbonWidth: number,
-  crossingGap: number,
-  scale: number,
-  joinType: ReturnType<typeof toJoinType>,
-  miterLimit: number,
+  offsetCtx: RibbonOffsetContext,
 ): Paths64 {
   const n = strand.segments.length;
   if (n === 0) {
@@ -374,14 +304,14 @@ function buildStrandSolidPaths64(
       strand.segments,
       overCrossingsByStep,
     );
-    const pts = flattenBezierSegments(expandedSegs, chordTolerance, true);
-    const path64 = toPath64(pts, scale, true);
+    const pts = flattenBezierSegments(expandedSegs, offsetCtx.chordTolerance, true);
+    const path64 = toPath64(pts, offsetCtx.scale, true);
     const tree = offsetPaths64(
       path64.length >= 2 ? [path64] : [],
-      halfWidth64,
-      joinType,
+      offsetCtx.halfWidth64,
+      offsetCtx.joinType,
       EndType.Joined,
-      miterLimit,
+      offsetCtx.miterLimit,
     );
     const out: Paths64 = [];
     collectTreePaths64(tree, out);
@@ -399,7 +329,7 @@ function buildStrandSolidPaths64(
   }
   junctions.sort((a, b) => a - b);
 
-  const cutoutReach = ribbonWidth + 2 * crossingGap;
+  const cutoutReach = offsetCtx.ribbonWidth + 2 * offsetCtx.crossingGap;
   const accumulatedPaths64: Paths64 = [];
   const uCount = junctions.length;
 
@@ -426,9 +356,9 @@ function buildStrandSolidPaths64(
         strand.segments,
         overCrossingsByStep,
       );
-      const pts = flattenBezierSegments(segs, chordTolerance, false);
+      const pts = flattenBezierSegments(segs, offsetCtx.chordTolerance, false);
       accumulatedPaths64.push(
-        ...offsetAndSubtractMask(pts, halfWidth64, scale, joinType, miterLimit, [
+        ...offsetAndSubtractMask(pts, offsetCtx, [
           ...cStart.cutoutMask64,
           ...cEnd.cutoutMask64,
         ]),
@@ -478,7 +408,7 @@ function buildStrandSolidPaths64(
         overCrossingsByStep,
       );
       const needInterior = pos === startSplitSpanPos || pos === endSplitSpanPos;
-      const segPts = flattenSegmentWithBounds(pieces, chordTolerance, needInterior);
+      const segPts = flattenSegmentWithBounds(pieces, offsetCtx.chordTolerance, needInterior);
       if (pos === 0) {
         segStartVertex[pos] = 0;
         spanPts.push(...segPts);
@@ -515,23 +445,9 @@ function buildStrandSolidPaths64(
     const endPts = spanPts.slice(kEnd);
 
     accumulatedPaths64.push(
-      ...offsetAndSubtractMask(
-        startPts,
-        halfWidth64,
-        scale,
-        joinType,
-        miterLimit,
-        cStart.cutoutMask64,
-      ),
-      ...offsetAndSubtractMask(midPts, halfWidth64, scale, joinType, miterLimit, []),
-      ...offsetAndSubtractMask(
-        endPts,
-        halfWidth64,
-        scale,
-        joinType,
-        miterLimit,
-        cEnd.cutoutMask64,
-      ),
+      ...offsetAndSubtractMask(startPts, offsetCtx, cStart.cutoutMask64),
+      ...offsetAndSubtractMask(midPts, offsetCtx, []),
+      ...offsetAndSubtractMask(endPts, offsetCtx, cEnd.cutoutMask64),
     );
   }
 
@@ -541,15 +457,12 @@ function buildStrandSolidPaths64(
 function buildOutlinedLayers(
   outerPolygons: readonly FabricationPolygon[],
   outlineWidth: number,
-  ribbonWidth: number,
-  scale: number,
-  joinType: ReturnType<typeof toJoinType>,
-  miterLimit: number,
+  offsetCtx: RibbonOffsetContext,
 ): {
   readonly layers: readonly FabricationContourLayer[];
   readonly hairlineLoops: readonly (readonly Vec2[])[];
 } {
-  const innerWidth = ribbonWidth - 2 * outlineWidth;
+  const innerWidth = offsetCtx.ribbonWidth - 2 * outlineWidth;
   if (innerWidth <= 1e-6 || outerPolygons.length === 0) {
     return {
       layers: [{ role: "outline", polygons: outerPolygons }],
@@ -557,15 +470,15 @@ function buildOutlinedLayers(
     };
   }
 
-  const outerPaths64 = polygonsToPaths64(outerPolygons, scale);
+  const outerPaths64 = polygonsToPaths64(outerPolygons, offsetCtx.scale);
   const innerTree = offsetPaths64(
     outerPaths64,
-    -outlineWidth * scale,
-    joinType,
+    -outlineWidth * offsetCtx.scale,
+    offsetCtx.joinType,
     EndType.Polygon,
-    miterLimit,
+    offsetCtx.miterLimit,
   );
-  const innerPolygons = polyTreeToFabricationPolygons(innerTree, scale);
+  const innerPolygons = polyTreeToFabricationPolygons(innerTree, offsetCtx.scale);
   if (innerPolygons.length === 0) {
     return {
       layers: [{ role: "outline", polygons: outerPolygons }],
@@ -573,14 +486,14 @@ function buildOutlinedLayers(
     };
   }
 
-  const innerPaths64 = polygonsToPaths64(innerPolygons, scale);
+  const innerPaths64 = polygonsToPaths64(innerPolygons, offsetCtx.scale);
   const borderTree = booleanPaths64(
     ClipType.Difference,
     outerPaths64,
     innerPaths64,
     FillRule.NonZero,
   );
-  const borderPolygons = polyTreeToFabricationPolygons(borderTree, scale);
+  const borderPolygons = polyTreeToFabricationPolygons(borderTree, offsetCtx.scale);
   return {
     layers: [
       { role: "outline", polygons: borderPolygons },
@@ -613,17 +526,17 @@ export function buildKnotFabricationOutlines(
   }
 
   const scale = computeSafeScale(computeGeometryMaxCoord(geometry));
-  const joinType = toJoinType(resolvedOptions.cornerJoin);
-  const halfWidth64 = params.ribbonWidth * 0.5 * scale;
-
-  const resolvedCrossings = resolveCrossingBridges(
-    geometry,
-    options?.topology,
-    resolvedOptions.chordTolerance,
+  const offsetCtx: RibbonOffsetContext = {
     scale,
-    joinType,
-    resolvedOptions.miterLimit,
-  );
+    joinType: toJoinType(resolvedOptions.cornerJoin),
+    miterLimit: resolvedOptions.miterLimit,
+    chordTolerance: resolvedOptions.chordTolerance,
+    halfWidth64: params.ribbonWidth * 0.5 * scale,
+    ribbonWidth: params.ribbonWidth,
+    crossingGap: params.crossingGap,
+  };
+
+  const resolvedCrossings = resolveCrossingBridges(geometry, options?.topology, offsetCtx);
 
   const underCrossingsByStrand = new Map<string, ResolvedCrossingBridge[]>();
   const overCrossingsByStrandStep = new Map<string, Map<number, ResolvedCrossingBridge>>();
@@ -660,13 +573,7 @@ export function buildKnotFabricationOutlines(
       strand,
       underCrossings,
       overCrossingsByStep,
-      resolvedOptions.chordTolerance,
-      halfWidth64,
-      params.ribbonWidth,
-      params.crossingGap,
-      scale,
-      joinType,
-      resolvedOptions.miterLimit,
+      offsetCtx,
     );
     const unionTree = booleanPaths64(ClipType.Union, rawPaths64, null, FillRule.NonZero);
     const outerPolygons = polyTreeToFabricationPolygons(unionTree, scale);
@@ -678,13 +585,7 @@ export function buildKnotFabricationOutlines(
         strand,
         underCrossings,
         overCrossingsByStep,
-        resolvedOptions.chordTolerance,
-        slitHalfWidth64,
-        params.ribbonWidth,
-        params.crossingGap,
-        scale,
-        joinType,
-        resolvedOptions.miterLimit,
+        { ...offsetCtx, halfWidth64: slitHalfWidth64 },
       );
       const slitTree = booleanPaths64(ClipType.Union, slitRawPaths64, null, FillRule.NonZero);
       const slitPolygons = polyTreeToFabricationPolygons(slitTree, scale);
@@ -721,10 +622,7 @@ export function buildKnotFabricationOutlines(
       const outlined = buildOutlinedLayers(
         outerPolygons,
         resolvedOptions.ribbonStroke.outlineWidth,
-        params.ribbonWidth,
-        scale,
-        joinType,
-        resolvedOptions.miterLimit,
+        offsetCtx,
       );
       allPolygons.push(outerPolygons);
       strandResults.push({
@@ -765,10 +663,7 @@ export function buildKnotFabricationOutlines(
           const outlined = buildOutlinedLayers(
             mergedOuter,
             resolvedOptions.ribbonStroke.outlineWidth,
-            params.ribbonWidth,
-            scale,
-            joinType,
-            resolvedOptions.miterLimit,
+            offsetCtx,
           );
           strandResults.push({
             strandId: "silhouette",

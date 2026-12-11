@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { EditorToolController, createEditorContext, startCoonsStaging } from "../../editor/index.ts";
 import { createInitialProject } from "../../editor/pipeline.ts";
 import {
   EXPORT_TABS,
+  ExportPopover,
   parseTargetWidthInput,
   resolveFabricationFilename,
   resolveTargetWidthOnUnitChange,
@@ -490,5 +493,50 @@ describe("ExportPopover helpers", () => {
 
     expect(resolveFabricationFilename("hairline")).toBe("celtifier-fabrication-hairline.svg");
     expect(resolveFabricationFilename("filled")).toBe("celtifier-fabrication-filled.svg");
+  });
+
+  test("ExportPopover reads and persists exportOptions in ctx.ui instead of ephemeral component state", async () => {
+    const ctx = createEditorContext(createInitialProject());
+    const initialHtml = renderToStaticMarkup(
+      createElement(ExportPopover, { ctx, onClose: () => {} }),
+    );
+    expect(initialHtml).toContain("Export");
+    expect(initialHtml).toContain("Visual SVG");
+    expect(initialHtml).toContain('value="16"');
+
+    // Simulate user updating export options while popover is open, closing, and reopening
+    ctx.ui.getState().setExportOptions({
+      activeTab: "fabrication",
+      appearance: "filled",
+      cornerJoin: "miter",
+      mergeSilhouette: true,
+      transparentBackground: true,
+      padding: 8,
+      unit: "mm",
+      targetWidthText: "150",
+      meshWidthText: "225",
+    });
+
+    // Store state survives across unmount/remount and stays outside localStorage UiPreferences
+    expect(ctx.ui.getState().exportOptions).toEqual({
+      activeTab: "fabrication",
+      padding: 8,
+      transparentBackground: true,
+      appearance: "filled",
+      cornerJoin: "miter",
+      mergeSilhouette: true,
+      unit: "mm",
+      targetWidthText: "150",
+      meshWidthText: "225",
+    });
+    expect(ctx.ui.getState().extractUiPreferences()).not.toHaveProperty("exportOptions");
+
+    const popoverSource = await Bun.file(new URL("../ExportPopover.tsx", import.meta.url)).text();
+    expect(popoverSource).toContain("s.exportOptions");
+    expect(popoverSource).toContain("setExportOptions");
+    expect(popoverSource).not.toMatch(/useState\s*<\s*ExportTabId/);
+    expect(popoverSource).not.toMatch(/useState\s*<\s*FabricationSvgAppearance/);
+    expect(popoverSource).not.toMatch(/useState\s*<\s*CornerJoin/);
+    expect(popoverSource).not.toMatch(/useState\s*<\s*FabricationSvgUnit/);
   });
 });

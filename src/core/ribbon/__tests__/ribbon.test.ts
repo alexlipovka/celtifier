@@ -19,7 +19,12 @@ import {
 } from "../../math/index.ts";
 import type { CubicBezier, Vec2 } from "../../math/index.ts";
 import { HalfEdgeMesh } from "../../mesh/index.ts";
-import { buildCrossingBridges, buildKnotGeometry } from "../index.ts";
+import {
+  buildCrossingBridges,
+  buildKnotGeometry,
+  findBestJunctionStepIndex,
+  resolveBridgeStepIndices,
+} from "../index.ts";
 
 function assertFiniteVec2(v: Vec2): void {
   expect(Number.isFinite(v.x)).toBe(true);
@@ -164,5 +169,32 @@ describe("buildCrossingBridges & buildKnotGeometry", () => {
       expect(approxCubicBezierLength(bridge.inSegment)).toBeLessThan(origInLen * 0.5);
       expect(approxCubicBezierLength(bridge.outSegment)).toBeLessThan(origOutLen * 0.5);
     }
+  });
+
+  test("resolveBridgeStepIndices and findBestJunctionStepIndex match topology indices on self-crossings", () => {
+    const mesh = generateMatrixMesh({ rows: 1, cols: 2, width: 200, height: 100 });
+    const topo = solveKnot(mesh);
+    const geom = buildKnotGeometry(mesh, topo);
+
+    expect(topo.strands).toHaveLength(1);
+    expect(topo.crossings).toHaveLength(1);
+
+    const withTopo = resolveBridgeStepIndices(geom, topo);
+    const withoutTopo = resolveBridgeStepIndices(geom);
+    expect(withTopo).toHaveLength(1);
+    expect(withoutTopo).toHaveLength(1);
+
+    expect(withoutTopo[0]!.overStepIndex).toBe(topo.crossings[0]!.overStepIndex);
+    expect(withoutTopo[0]!.underStepIndex).toBe(topo.crossings[0]!.underStepIndex);
+    expect(withTopo[0]!.overStepIndex).toBe(withoutTopo[0]!.overStepIndex);
+    expect(withTopo[0]!.underStepIndex).toBe(withoutTopo[0]!.underStepIndex);
+
+    const strand = geom.strands[0]!;
+    const bridge = geom.bridges[0]!;
+    const inTan = cubicBezierTangent(bridge.inSegment, 1);
+    const overIdx = findBestJunctionStepIndex(strand, bridge.crossingPoint, inTan, true);
+    const underIdx = findBestJunctionStepIndex(strand, bridge.crossingPoint, inTan, false, overIdx);
+    expect(overIdx).toBe(topo.crossings[0]!.overStepIndex);
+    expect(underIdx).toBe(topo.crossings[0]!.underStepIndex);
   });
 });

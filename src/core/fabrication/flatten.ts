@@ -1,5 +1,5 @@
 import type { StrandCurve } from "../curves/index.ts";
-import { splitCubicBezier } from "../math/index.ts";
+import { cubicBezierMaxDeviationSq, splitCubicBezier } from "../math/index.ts";
 import type { CubicBezier, Vec2 } from "../math/index.ts";
 import { DEFAULT_FABRICATION_CHORD_TOLERANCE } from "./params.ts";
 
@@ -31,24 +31,6 @@ function validateChordTolerance(chordTolerance: number): void {
   }
 }
 
-/**
- * Exact parametric upper bound on squared deviation of `b` from the linear chord `(p0 -> p3)`:
- *   max_{t in [0, 1]} ||B(t) - lerp(p0, p3, t)|| <= (3/4) * max(||p1 - lerp(1/3)||, ||p2 - lerp(2/3)||).
- */
-function maxDeviationSq(b: CubicBezier): number {
-  const l1x = (2 * b.p0.x + b.p3.x) / 3;
-  const l1y = (2 * b.p0.y + b.p3.y) / 3;
-  const l2x = (b.p0.x + 2 * b.p3.x) / 3;
-  const l2y = (b.p0.y + 2 * b.p3.y) / 3;
-
-  const d1x = b.p1.x - l1x;
-  const d1y = b.p1.y - l1y;
-  const d2x = b.p2.x - l2x;
-  const d2y = b.p2.y - l2y;
-
-  return 0.5625 * Math.max(d1x * d1x + d1y * d1y, d2x * d2x + d2y * d2y);
-}
-
 function appendPointDeduplicated(out: Vec2[], pt: Vec2): void {
   const prev = out[out.length - 1];
   if (prev) {
@@ -67,7 +49,7 @@ function flattenBezierRecursive(
   depth: number,
   out: Vec2[],
 ): void {
-  if (depth >= MAX_FLATTEN_DEPTH || maxDeviationSq(b) <= tolSq) {
+  if (depth >= MAX_FLATTEN_DEPTH || cubicBezierMaxDeviationSq(b) <= tolSq) {
     appendPointDeduplicated(out, b.p3);
     return;
   }

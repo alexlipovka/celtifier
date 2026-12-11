@@ -1,6 +1,10 @@
 import * as THREE from "three";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
-import { DEFAULT_STL_TARGET_WIDTH_MM } from "../../core/index.ts";
+import {
+  BASEPLATE_THEME_COLORS,
+  DEFAULT_STL_TARGET_WIDTH_MM,
+  validateTargetWidthMm,
+} from "../../core/index.ts";
 import type { KnotMesh3d } from "../../core/index.ts";
 import { computeKnotMeshTransform, triangleMeshToBufferGeometry } from "./meshConversion.ts";
 
@@ -22,12 +26,7 @@ export async function exportKnotMeshToGlb(
   mesh: KnotMesh3d,
   options?: GlbExportOptions,
 ): Promise<Uint8Array> {
-  const targetWidthMm = options?.targetWidthMm ?? DEFAULT_STL_TARGET_WIDTH_MM;
-  if (typeof targetWidthMm !== "number" || !Number.isFinite(targetWidthMm) || targetWidthMm <= 0) {
-    throw new Error(
-      `targetWidthMm must be a finite number > 0, received ${String(targetWidthMm)}`,
-    );
-  }
+  const targetWidthMm = validateTargetWidthMm(options?.targetWidthMm, DEFAULT_STL_TARGET_WIDTH_MM);
 
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
@@ -70,7 +69,7 @@ export async function exportKnotMeshToGlb(
     if (mesh.baseplate && mesh.baseplate.indices.length > 0) {
       const baseMat = new THREE.MeshStandardMaterial({
         name: "Baseplate",
-        color: new THREE.Color(options?.baseplateColor ?? "#cbd5e1"),
+        color: new THREE.Color(options?.baseplateColor ?? BASEPLATE_THEME_COLORS.light),
         roughness: 0.72,
         metalness: 0.05,
       });
