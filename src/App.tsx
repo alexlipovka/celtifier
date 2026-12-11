@@ -5,10 +5,12 @@ import {
   defaultEditorContext,
   loadWorkspace,
   resolveTheme,
+  toPointerKind,
 } from "./editor/index.ts";
 import type { EditorContext } from "./editor/index.ts";
 import type { Viewport3DHandle } from "./renderers/three3d/Viewport3D.tsx";
 import { ActionBar } from "./ui/ActionBar.tsx";
+import { ActionStrip } from "./ui/ActionStrip.tsx";
 import { CanvasViewport } from "./ui/CanvasViewport.tsx";
 import type { CanvasViewportHandle } from "./ui/CanvasViewport.tsx";
 import { Inspector } from "./ui/Inspector.tsx";
@@ -110,9 +112,9 @@ export function App({ ctx = defaultEditorContext }: AppProps) {
 
   useEffect(() => {
     const onPointerDown = (e: PointerEvent): void => {
-      const type = e.pointerType;
+      const type = toPointerKind(e.pointerType);
       const transient = ctx.transient.getState();
-      if ((type === "mouse" || type === "touch" || type === "pen") && type !== transient.lastPointerType) {
+      if (type !== transient.lastPointerType) {
         transient.setLastPointerType(type);
       }
     };
@@ -142,7 +144,9 @@ export function App({ ctx = defaultEditorContext }: AppProps) {
       {viewMode === "2d" && <ToolRail ctx={ctx} getToolController={getToolController} />}
       <ActionBar ctx={ctx} fitToView={fitToView} />
       <Inspector ctx={ctx} fitToView={fitToView} />
-      <StatusPill ctx={ctx} getToolController={getToolController} />
+      <StatusPill ctx={ctx}>
+        <ActionStrip ctx={ctx} getToolController={getToolController} />
+      </StatusPill>
     </main>
   );
 }

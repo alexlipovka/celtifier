@@ -82,10 +82,19 @@ export interface HoverState {
 
 export type PointerKind = "mouse" | "touch" | "pen";
 
-/** Pointer driving the active tool on canvas; `modifierDown` is a second finger holding Shift. */
+/** Missing or unknown `PointerEvent.pointerType` (synthetic events) counts as mouse. */
+export function toPointerKind(pointerType: string | undefined): PointerKind {
+  return pointerType === "touch" || pointerType === "pen" ? pointerType : "mouse";
+}
+
+/** Touch and pen have no hover: a press stands in for it and the release is the click. */
+export function isDirectInput(pointerType: PointerKind | undefined): boolean {
+  return pointerType === "touch" || pointerType === "pen";
+}
+
+/** Pointer driving the active tool on canvas. */
 export interface ToolDragState {
-  readonly pointerType: string;
-  readonly modifierDown: boolean;
+  readonly pointerType: PointerKind;
 }
 
 export interface TransientStoreState extends HoverState {

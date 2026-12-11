@@ -2,7 +2,7 @@ import type { Vec2 } from "../../core/index.ts";
 import type { EditorContext } from "../../editor/index.ts";
 import { screenToWorld } from "../../editor/tools/coords.ts";
 import { CLICK_DRAG_THRESHOLD_PX, type EditorToolController } from "../../editor/tools/toolController.ts";
-import type { CameraState, PointerKind } from "../../editor/transientStore.ts";
+import { toPointerKind, type CameraState, type PointerKind } from "../../editor/transientStore.ts";
 import {
   computeFitBounds,
   computeFitToViewCamera,
@@ -30,10 +30,6 @@ function normalizeWheelDeltaY(e: WheelEvent): number {
     return e.deltaY * PAGE_SCROLL_PX;
   }
   return e.deltaY;
-}
-
-function toPointerKind(pointerType: string | undefined): PointerKind {
-  return pointerType === "touch" || pointerType === "pen" ? pointerType : "mouse";
 }
 
 function midpoint(a: Vec2, b: Vec2): Vec2 {
@@ -169,7 +165,6 @@ export class ViewportController {
     if (this.activeToolPointerId !== null || this.modifierPointerIds.size > 0) {
       this.modifierPointerIds.add(e.pointerId);
       this.capturePointer(e.pointerId);
-      this.publishToolDrag();
       return;
     }
 
@@ -218,10 +213,7 @@ export class ViewportController {
   }
 
   private publishToolDrag(): void {
-    const toolDrag =
-      this.activeToolPointerId === null
-        ? null
-        : { pointerType: this.activeToolPointerType, modifierDown: this.modifierPointerIds.size > 0 };
+    const toolDrag = this.activeToolPointerId === null ? null : { pointerType: this.activeToolPointerType };
     this.ctx.transient.getState().setToolDrag(toolDrag);
   }
 
@@ -319,10 +311,15 @@ export class ViewportController {
     if (this.pendingTouch?.pointerId === e.pointerId) {
       this.dropPendingTouch();
     }
-    this.handlePointerUp(e);
+    this.endPointer(e, "cancel");
   };
 
   private readonly handlePointerUp = (e: PointerEvent): void => {
+    this.endPointer(e, "up");
+  };
+
+  /** A system cancel ends the pointer like a lift but abandons the tool action instead of committing it. */
+  private endPointer(e: PointerEvent, how: "up" | "cancel"): void {
     if (this.disposed) {
       return;
     }
@@ -331,7 +328,6 @@ export class ViewportController {
     this.releasePointer(e.pointerId);
 
     if (this.modifierPointerIds.delete(e.pointerId)) {
-      this.publishToolDrag();
       return;
     }
 
@@ -355,7 +351,11 @@ export class ViewportController {
     if (this.activeToolPointerId === e.pointerId) {
       this.activeToolPointerId = null;
       this.publishToolDrag();
-      this.tools.onPointerUp(pt, { pointerType: toPointerKind(e.pointerType) });
+      if (how === "cancel") {
+        this.tools.onPointerCancel({ pointerType: toPointerKind(e.pointerType) });
+      } else {
+        this.tools.onPointerUp(pt, { pointerType: toPointerKind(e.pointerType) });
+      }
     }
-  };
+  }
 }
