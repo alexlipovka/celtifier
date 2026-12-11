@@ -11,7 +11,7 @@ import {
   sub,
 } from "../math/index.ts";
 import type { CubicBezier, Vec2 } from "../math/index.ts";
-import { resolveBridgeStepIndices } from "../ribbon/index.ts";
+import { resolveBridgeSegmentIndices } from "../ribbon/index.ts";
 import type { CrossingBridge, KnotGeometry } from "../ribbon/index.ts";
 import {
   booleanPaths64,
@@ -50,9 +50,9 @@ interface RibbonOffsetContext {
 interface ResolvedCrossingBridge {
   readonly bridge: CrossingBridge;
   readonly overStrandId: string;
-  readonly overStepIndex: number;
+  readonly overSegmentIndex: number;
   readonly underStrandId: string;
-  readonly underStepIndex: number;
+  readonly underSegmentIndex: number;
   readonly cutoutMask64: Paths64;
 }
 
@@ -76,12 +76,12 @@ function resolveCrossingBridges(
   const cutoutHalfWidth64 = (offsetCtx.ribbonWidth * 0.5 + offsetCtx.crossingGap) * offsetCtx.scale;
 
   const resolved: ResolvedCrossingBridge[] = [];
-  for (const entry of resolveBridgeStepIndices(geometry, topology)) {
-    const { bridge, overStrand, underStrand, overStepIndex, underStepIndex } = entry;
+  for (const entry of resolveBridgeSegmentIndices(geometry, topology)) {
+    const { bridge, overStrand, underStrand, overSegmentIndex, underSegmentIndex } = entry;
     if (!overStrand || !underStrand) {
       throw new Error(`Missing strand curve for crossing "${bridge.edgeId}"`);
     }
-    if (overStepIndex < 0 || underStepIndex < 0) {
+    if (overSegmentIndex < 0 || underSegmentIndex < 0) {
       throw new Error(`Unable to resolve crossing junction for edge "${bridge.edgeId}"`);
     }
 
@@ -104,9 +104,9 @@ function resolveCrossingBridges(
     resolved.push({
       bridge,
       overStrandId: bridge.overStrandId,
-      overStepIndex,
+      overSegmentIndex,
       underStrandId: bridge.underStrandId,
-      underStepIndex,
+      underSegmentIndex,
       cutoutMask64,
     });
   }
@@ -218,8 +218,8 @@ function isOverSegmentForCrossing(
   if (crossing.overStrandId !== strandId) {
     return false;
   }
-  const overIn = crossing.overStepIndex;
-  const overOut = (crossing.overStepIndex + 1) % segCount;
+  const overIn = crossing.overSegmentIndex;
+  const overOut = (crossing.overSegmentIndex + 1) % segCount;
   return segIndex === overIn || segIndex === overOut;
 }
 
@@ -321,7 +321,7 @@ function buildStrandSolidPaths64(
   const crossingAtJunction = new Map<number, ResolvedCrossingBridge>();
   const junctions: number[] = [];
   for (const c of underCrossings) {
-    const junctionIdx = (c.underStepIndex + 1) % n;
+    const junctionIdx = (c.underSegmentIndex + 1) % n;
     if (!crossingAtJunction.has(junctionIdx)) {
       crossingAtJunction.set(junctionIdx, c);
       junctions.push(junctionIdx);
@@ -553,7 +553,7 @@ export function buildKnotFabricationOutlines(
       overMap = new Map();
       overCrossingsByStrandStep.set(rc.overStrandId, overMap);
     }
-    overMap.set(rc.overStepIndex, rc);
+    overMap.set(rc.overSegmentIndex, rc);
   }
 
   const strandResults: StrandFabricationResult[] = [];

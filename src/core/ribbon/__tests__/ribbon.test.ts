@@ -22,8 +22,8 @@ import { HalfEdgeMesh } from "../../mesh/index.ts";
 import {
   buildCrossingBridges,
   buildKnotGeometry,
-  findBestJunctionStepIndex,
-  resolveBridgeStepIndices,
+  findBestJunctionSegmentIndex,
+  resolveBridgeSegmentIndices,
 } from "../index.ts";
 
 function assertFiniteVec2(v: Vec2): void {
@@ -171,7 +171,7 @@ describe("buildCrossingBridges & buildKnotGeometry", () => {
     }
   });
 
-  test("resolveBridgeStepIndices and findBestJunctionStepIndex match topology indices on self-crossings", () => {
+  test("resolveBridgeSegmentIndices and findBestJunctionSegmentIndex match topology indices on self-crossings", () => {
     const mesh = generateMatrixMesh({ rows: 1, cols: 2, width: 200, height: 100 });
     const topo = solveKnot(mesh);
     const geom = buildKnotGeometry(mesh, topo);
@@ -179,21 +179,21 @@ describe("buildCrossingBridges & buildKnotGeometry", () => {
     expect(topo.strands).toHaveLength(1);
     expect(topo.crossings).toHaveLength(1);
 
-    const withTopo = resolveBridgeStepIndices(geom, topo);
-    const withoutTopo = resolveBridgeStepIndices(geom);
+    const withTopo = resolveBridgeSegmentIndices(geom, topo);
+    const withoutTopo = resolveBridgeSegmentIndices(geom);
     expect(withTopo).toHaveLength(1);
     expect(withoutTopo).toHaveLength(1);
 
-    expect(withoutTopo[0]!.overStepIndex).toBe(topo.crossings[0]!.overStepIndex);
-    expect(withoutTopo[0]!.underStepIndex).toBe(topo.crossings[0]!.underStepIndex);
-    expect(withTopo[0]!.overStepIndex).toBe(withoutTopo[0]!.overStepIndex);
-    expect(withTopo[0]!.underStepIndex).toBe(withoutTopo[0]!.underStepIndex);
+    expect(withoutTopo[0]!.overSegmentIndex).toBe(topo.crossings[0]!.overStepIndex);
+    expect(withoutTopo[0]!.underSegmentIndex).toBe(topo.crossings[0]!.underStepIndex);
+    expect(withTopo[0]!.overSegmentIndex).toBe(withoutTopo[0]!.overSegmentIndex);
+    expect(withTopo[0]!.underSegmentIndex).toBe(withoutTopo[0]!.underSegmentIndex);
 
     const strand = geom.strands[0]!;
     const bridge = geom.bridges[0]!;
     const inTan = cubicBezierTangent(bridge.inSegment, 1);
-    const overIdx = findBestJunctionStepIndex(strand, bridge.crossingPoint, inTan, true);
-    const underIdx = findBestJunctionStepIndex(strand, bridge.crossingPoint, inTan, false, overIdx);
+    const overIdx = findBestJunctionSegmentIndex(strand, bridge.crossingPoint, inTan, true);
+    const underIdx = findBestJunctionSegmentIndex(strand, bridge.crossingPoint, inTan, false, overIdx);
     expect(overIdx).toBe(topo.crossings[0]!.overStepIndex);
     expect(underIdx).toBe(topo.crossings[0]!.underStepIndex);
   });
@@ -217,11 +217,11 @@ describe("crossing bridges with inserted vertex-corner segments", () => {
         expect(dist(bridge.outSegment.p0, crossing.midpoint)).toBeLessThan(1e-9);
       });
 
-      for (const entry of resolveBridgeStepIndices(geometry, topology)) {
+      for (const entry of resolveBridgeSegmentIndices(geometry, topology)) {
         const over = strandById.get(entry.bridge.overStrandId)!;
         const under = strandById.get(entry.bridge.underStrandId)!;
-        expect(dist(over.segments[entry.overStepIndex]!.p3, entry.bridge.crossingPoint)).toBeLessThan(1e-9);
-        expect(dist(under.segments[entry.underStepIndex]!.p3, entry.bridge.crossingPoint)).toBeLessThan(1e-9);
+        expect(dist(over.segments[entry.overSegmentIndex]!.p3, entry.bridge.crossingPoint)).toBeLessThan(1e-9);
+        expect(dist(under.segments[entry.underSegmentIndex]!.p3, entry.bridge.crossingPoint)).toBeLessThan(1e-9);
       }
     });
   }
