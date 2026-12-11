@@ -13,11 +13,17 @@ export interface CanvasViewportProps {
   readonly onReady?: (handle: CanvasViewportHandle) => void;
 }
 
-function resolveCanvasCursor(activeTool: EditorTool, spacePanning: boolean): string {
+export function resolveCanvasCursor(activeTool: EditorTool, spacePanning: boolean): string {
   if (spacePanning || activeTool === "pan") {
     return "grab";
   }
-  if (activeTool === "draw" || activeTool === "breakline" || activeTool === "deleteFace" || activeTool === "extrude") {
+  if (
+    activeTool === "draw" ||
+    activeTool === "breakline" ||
+    activeTool === "deleteFace" ||
+    activeTool === "extrude" ||
+    activeTool === "vertexCorner"
+  ) {
     return "crosshair";
   }
   return "default";

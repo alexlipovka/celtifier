@@ -101,12 +101,13 @@ export function ExportPopover({ ctx, onClose }: ExportPopoverProps) {
     padding,
     transparentBackground,
     appearance,
-    cornerJoin,
     mergeSilhouette,
     unit,
     targetWidthText,
     meshWidthText,
   } = exportOptions;
+  const projectCornerJoin = useStore(ctx.doc, (s) => s.project.ribbonStroke.cornerJoin);
+  const cornerJoin = exportOptions.cornerJoin ?? projectCornerJoin;
 
   const [exportingGlb, setExportingGlb] = useState(false);
   const hasMeshGeometry = useStore(ctx.doc, (s) =>
