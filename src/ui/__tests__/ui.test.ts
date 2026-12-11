@@ -569,16 +569,20 @@ describe("ExportPopover fabrication corner join", () => {
     return html.slice(start, html.indexOf("</div>", start));
   }
 
-  test("follows the project's ribbon corner join until the user picks one for export", () => {
+  test("follows the project's ribbon corner join until the user picks one, and can go back to following it", () => {
     const ctx = createEditorContext(createInitialProject());
     ctx.ui.getState().setExportOptions({ activeTab: "fabrication" });
-    expect(renderCornerJoin(ctx)).toContain('aria-pressed="true">Round</button>');
+    expect(renderCornerJoin(ctx)).toContain('aria-pressed="true">Project (Round)</button>');
 
     ctx.doc.getState().setRibbonStroke({ cornerJoin: "miter" });
-    expect(renderCornerJoin(ctx)).toContain('aria-pressed="true">Miter</button>');
+    expect(renderCornerJoin(ctx)).toContain('aria-pressed="true">Project (Miter)</button>');
 
     ctx.ui.getState().setExportOptions({ cornerJoin: "round" });
     expect(renderCornerJoin(ctx)).toContain('aria-pressed="true">Round</button>');
+    expect(renderCornerJoin(ctx)).toContain('aria-pressed="false">Project (Miter)</button>');
+
+    ctx.ui.getState().setExportOptions({ cornerJoin: null });
+    expect(renderCornerJoin(ctx)).toContain('aria-pressed="true">Project (Miter)</button>');
   });
 });
 
@@ -645,6 +649,14 @@ describe("Inspector RibbonSection", () => {
     ctx.doc.getState().setRibbonParams({ vertexCornerStyle: "bevel" });
     group = segmentedGroup(renderWithLiveState(ctx, createElement(RibbonSection, { ctx })), "Vertex Corner Style");
     expect(group).toContain('aria-pressed="true">Bevel</button>');
+  });
+
+  test("the global Corner Style offers Arc and shows it selected", () => {
+    const ctx = createEditorContext(createInitialProject());
+    ctx.doc.getState().setRibbonParams({ cornerStyle: "arc" });
+    const group = segmentedGroup(renderWithLiveState(ctx, createElement(RibbonSection, { ctx })), "Corner Style");
+    expect(group).toContain('aria-pressed="true">Arc</button>');
+    expect(group).not.toContain(">Bevel</button>");
   });
 
   test("offers a Corner Join control bound to the ribbon stroke", () => {

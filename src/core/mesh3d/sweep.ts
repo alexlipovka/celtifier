@@ -8,7 +8,7 @@ import {
   splitCubicBezier,
 } from "../math/index.ts";
 import type { CubicBezier, Vec2 } from "../math/index.ts";
-import { resolveBridgeStepIndices } from "../ribbon/index.ts";
+import { resolveBridgeSegmentIndices } from "../ribbon/index.ts";
 import type { KnotGeometry } from "../ribbon/index.ts";
 import type { MeshQualityConfig } from "./params.ts";
 import { buildCrossSectionProfile, type ProfileVertex2d } from "./profiles.ts";
@@ -138,19 +138,19 @@ export function resolveStrandZTargets(
     return result;
   }
 
-  for (const entry of resolveBridgeStepIndices(geometry, topology)) {
-    const { bridge, overStrand, underStrand, overStepIndex, underStepIndex } = entry;
+  for (const entry of resolveBridgeSegmentIndices(geometry, topology)) {
+    const { bridge, overStrand, underStrand, overSegmentIndex, underSegmentIndex } = entry;
     if (!overStrand || !underStrand) {
       continue;
     }
 
-    if (overStepIndex >= 0 && overStrand.segments.length > 0) {
+    if (overSegmentIndex >= 0 && overStrand.segments.length > 0) {
       const overTargets = result.get(bridge.overStrandId)!;
-      overTargets[(overStepIndex + 1) % overStrand.segments.length] = weaveHeight;
+      overTargets[(overSegmentIndex + 1) % overStrand.segments.length] = weaveHeight;
     }
-    if (underStepIndex >= 0 && underStrand.segments.length > 0) {
+    if (underSegmentIndex >= 0 && underStrand.segments.length > 0) {
       const underTargets = result.get(bridge.underStrandId)!;
-      underTargets[(underStepIndex + 1) % underStrand.segments.length] = -weaveHeight;
+      underTargets[(underSegmentIndex + 1) % underStrand.segments.length] = -weaveHeight;
     }
   }
 

@@ -1,12 +1,10 @@
 import { useStore } from "zustand";
 import type {
   BreaklineMode,
-  CornerBrushStyle,
   DrawMode,
   EditorContext,
   EditorTool,
   EditorToolController,
-  VertexCornerBrushStyle,
 } from "../editor/index.ts";
 import {
   BreaklineIcon,
@@ -17,6 +15,7 @@ import {
   SelectIcon,
   VertexCornerIcon,
 } from "./Icons.tsx";
+import { CORNER_BRUSH_STYLES, VERTEX_CORNER_BRUSH_STYLES } from "./cornerStyleOptions.ts";
 import { selectEditorTool } from "./useKeyboardShortcuts.ts";
 
 export interface ToolRailProps {
@@ -52,24 +51,6 @@ const BREAKLINE_MODES: readonly { readonly id: BreaklineMode; readonly label: st
   { id: "cross", label: "Cross" },
   { id: "straight", label: "Straight" },
   { id: "corner", label: "Corner" },
-];
-
-const CORNER_BRUSH_STYLES: readonly { readonly id: CornerBrushStyle; readonly label: string }[] = [
-  { id: "default", label: "Default" },
-  { id: "round", label: "Round" },
-  { id: "sharp", label: "Sharp" },
-  { id: "pike", label: "Pike" },
-  { id: "pinched", label: "Pinched" },
-  { id: "arc", label: "Arc" },
-];
-
-const VERTEX_CORNER_BRUSH_STYLES: readonly { readonly id: VertexCornerBrushStyle; readonly label: string }[] = [
-  { id: "default", label: "Default" },
-  { id: "round", label: "Round" },
-  { id: "sharp", label: "Sharp" },
-  { id: "pike", label: "Pike" },
-  { id: "pinched", label: "Pinched" },
-  { id: "bevel", label: "Bevel" },
 ];
 
 export function ToolRail({ ctx, getToolController }: ToolRailProps) {

@@ -24,7 +24,7 @@ import {
   signedArea,
 } from "../../math/index.ts";
 import { HalfEdgeMesh, subdivideCatmullClark } from "../../mesh/index.ts";
-import { buildKnotGeometry, resolveBridgeStepIndices } from "../../ribbon/index.ts";
+import { buildKnotGeometry, resolveBridgeSegmentIndices } from "../../ribbon/index.ts";
 import type { FabricationPolygon } from "../index.ts";
 import {
   buildKnotFabricationOutlines,
@@ -709,8 +709,8 @@ describe("buildKnotFabricationOutlines — vertex corners", () => {
       const polys = res.strands[0]!.layers[0]!.polygons;
       assertValidPolygons(polys);
 
-      for (const entry of resolveBridgeStepIndices(geometry, topology)) {
-        const under = entry.underStrand!.segments[entry.underStepIndex]!;
+      for (const entry of resolveBridgeSegmentIndices(geometry, topology)) {
+        const under = entry.underStrand!.segments[entry.underSegmentIndex]!;
         const underTan = cubicBezierTangent(under, 1);
         const gapPt = add(entry.bridge.crossingPoint, scale(underTan, -(ribbonWidth * 0.5 + crossingGap * 0.5)));
         expect(pointInFabricationPolygons(gapPt, polys)).toBe(false);

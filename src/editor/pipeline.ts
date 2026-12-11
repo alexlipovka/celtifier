@@ -416,20 +416,21 @@ export class KnotPipeline {
       edgeStatesChanged = needsUpdate(prev.mesh, EDGE_STATE_ATTRIBUTE, desiredEdgeStates);
     }
 
-    // setEdgeState drops overrides on edges leaving `wall`, so overrides are re-synced whenever either list changes.
+    // setEdgeState drops edge overrides off `wall` edges and vertex overrides left without a wall->wall corner.
+    const edgeStatesPruneOverrides = edgeStatesChanged;
+
     let desiredCorners: Map<string, CornerStyle> | null = null;
     let cornersChanged = false;
-    if (project.cornerOverrides !== prev.project.cornerOverrides || edgeStatesChanged) {
+    if (project.cornerOverrides !== prev.project.cornerOverrides || edgeStatesPruneOverrides) {
       desiredCorners = resolveDesired(prev.mesh, CORNER_ATTRIBUTE, project.cornerOverrides, (e) => e.cornerStyle);
-      cornersChanged = edgeStatesChanged || needsUpdate(prev.mesh, CORNER_ATTRIBUTE, desiredCorners);
+      cornersChanged = edgeStatesPruneOverrides || needsUpdate(prev.mesh, CORNER_ATTRIBUTE, desiredCorners);
     }
 
-    // setEdgeState also prunes vertex overrides left without a wall->wall corner.
     let desiredVertexCorners: Map<string, VertexCornerStyle> | null = null;
     let vertexCornersChanged = false;
-    if (project.vertexCornerOverrides !== prev.project.vertexCornerOverrides || edgeStatesChanged) {
+    if (project.vertexCornerOverrides !== prev.project.vertexCornerOverrides || edgeStatesPruneOverrides) {
       desiredVertexCorners = resolveDesiredVertexCorners(prev.mesh, project.vertexCornerOverrides ?? []);
-      vertexCornersChanged = edgeStatesChanged || vertexCornersNeedUpdate(prev.mesh, desiredVertexCorners);
+      vertexCornersChanged = edgeStatesPruneOverrides || vertexCornersNeedUpdate(prev.mesh, desiredVertexCorners);
     }
 
     const ribbonChanged = !hasSameRibbon(prev.project.ribbon, project.ribbon);

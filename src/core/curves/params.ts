@@ -38,6 +38,11 @@ export function isVertexCornerSetting(value: unknown): value is VertexCornerSett
   return value === "inherit" || isVertexCornerStyle(value);
 }
 
+function formatChoices(choices: readonly string[]): string {
+  const quoted = choices.map((c) => `"${c}"`);
+  return `${quoted.slice(0, -1).join(", ")}, or ${quoted.at(-1)}`;
+}
+
 /** Merge partial ribbon parameters with defaults and validate all fields. */
 export function resolveRibbonParams(params?: Partial<RibbonParams>): RibbonParams {
   const resolved: RibbonParams = {
@@ -78,13 +83,11 @@ export function resolveRibbonParams(params?: Partial<RibbonParams>): RibbonParam
     throw new Error(`tension must be a finite number in (0, 1.5], received ${String(resolved.tension)}`);
   }
   if (!isCornerStyle(resolved.cornerStyle)) {
-    throw new Error(
-      `cornerStyle must be "round", "sharp", "pike", "pinched", or "arc", received ${String(resolved.cornerStyle)}`,
-    );
+    throw new Error(`cornerStyle must be ${formatChoices(CORNER_STYLES)}, received ${String(resolved.cornerStyle)}`);
   }
   if (!isVertexCornerSetting(resolved.vertexCornerStyle)) {
     throw new Error(
-      `vertexCornerStyle must be "inherit", "round", "sharp", "pike", "pinched", or "bevel", received ${String(resolved.vertexCornerStyle)}`,
+      `vertexCornerStyle must be ${formatChoices(["inherit", ...VERTEX_CORNER_STYLES])}, received ${String(resolved.vertexCornerStyle)}`,
     );
   }
 
