@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useSvgResize } from "./hooks";
 import { saveSvg } from "./utils";
-import { Vector2 } from "three";
 
 export function Sketch() {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const { width, height } = useSvgResize(svgRef);
   const [mouse, setMouse] = useState({ x: 50, y: 50 });
-  const [pts, setPts] = useState<[Vector2][]>([]);
+  const [pts, setPts] = useState<[{ x: number; y: number }][]>([]);
 
   const handleMouseMove = (e: React.MouseEvent) => {
     // Standard p5-style coordinate mapping
@@ -21,7 +20,7 @@ export function Sketch() {
   };
 
   const handleMouseDown = (e: React.MouseEvent) => {
-    setPts((prev) => [...prev, [new Vector2(mouse.x, mouse.y)]]);
+    setPts((prev) => [...prev, [{ x: mouse.x, y: mouse.y }]]);
   };
 
   useEffect(() => {
