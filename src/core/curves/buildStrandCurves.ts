@@ -324,6 +324,7 @@ function clampCornerPoint(frame: CornerFrame, candidate: Vec2): Vec2 {
 function buildVertexCorner(
   style: VertexCornerStyle,
   frame: CornerFrame,
+  onVertex: boolean,
   a1: Vec2,
   a1Bowed: boolean,
   a2: Vec2,
@@ -340,7 +341,7 @@ function buildVertexCorner(
 
   const inset = insetCornerPoint(frame);
   if (style === "sharp") {
-    const corner = clampCornerPoint(frame, inset);
+    const corner = onVertex ? vertex : clampCornerPoint(frame, inset);
     return [
       a1Bowed ? makeCircularArc(a1, corner, wallForward1, true) : makeBevel(a1, wallForward1, corner, null),
       a2Bowed ? makeCircularArc(corner, a2, wallForward2, false) : makeBevel(corner, null, a2, wallForward2),
@@ -385,6 +386,12 @@ function buildCurveForStrand(
 
   const isWall = (i: number): boolean => steps[(i + n) % n]!.transition === "wall";
   const isCorner = (i: number): boolean => isWall(i - 1) && isWall(i);
+  const isBoundaryWall = (i: number): boolean => isWall(i) && mesh.isBoundaryEdge(steps[(i + n) % n]!.targetEdgeId);
+  const isSharpBoundaryCorner = (i: number): boolean =>
+    isCorner(i) &&
+    isBoundaryWall(i - 1) &&
+    isBoundaryWall(i) &&
+    resolveVertexCornerStyle(mesh, sharedCornerVertex(mesh, steps[(i + n) % n]!).id, params) === "sharp";
 
   const halfSep = (params.ribbonWidth + params.crossingGap) / 2;
   // insetAnchors[i] is the unbowed anchor at the start of step i; anchors[i] adds "arc" bowing.
@@ -394,6 +401,21 @@ function buildCurveForStrand(
   for (let i = 0; i < n; i++) {
     insetAnchors[i] = computeStepAnchor(mesh, steps[i]!, steps[(i - 1 + n) % n]!, halfSep);
     anchors[i] = insetAnchors[i]!;
+  }
+  // Sharp tips on the boundary touch the boundary: their wall anchors stay on the edge, uninset.
+  for (let i = 0; i < n; i++) {
+    if (!isBoundaryWall(i)) {
+      continue;
+    }
+    const singleBounce = !isWall(i - 1) && !isWall(i + 1);
+    const onEdge = singleBounce
+      ? resolveWallCornerStyle(mesh, steps[i]!.targetEdgeId, params) === "sharp"
+      : isSharpBoundaryCorner(i) || isSharpBoundaryCorner(i + 1);
+    if (onEdge) {
+      const nextIdx = (i + 1) % n;
+      insetAnchors[nextIdx] = mesh.getEdgeMidpoint(steps[i]!.targetEdgeId);
+      anchors[nextIdx] = insetAnchors[nextIdx]!;
+    }
   }
   for (let i = 0; i < n; i++) {
     const step = steps[i]!;
@@ -453,6 +475,7 @@ function buildCurveForStrand(
         ...buildVertexCorner(
           resolveVertexCornerStyle(mesh, vertex.id, params),
           frame,
+          isSharpBoundaryCorner(i),
           anchors[i]!,
           bowed[i]!,
           anchors[nextIdx]!,
