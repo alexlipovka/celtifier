@@ -1,4 +1,4 @@
-import { countFaceComponents, type SubdivisionBoundaryMode } from "../core/index.ts";
+import { countFaceComponents, type ProjectData, type SubdivisionBoundaryMode } from "../core/index.ts";
 import type { EditorContext } from "../editor/index.ts";
 import type { DerivedKnotState } from "../editor/pipeline.ts";
 
@@ -12,6 +12,13 @@ export function findStrandIndex(
   }
   const index = strands.findIndex((s) => s.strandId === strandId);
   return index < 0 ? null : index;
+}
+
+/** Edge plus vertex corner overrides: what "Reset all corners" clears. */
+export function countCornerOverrides(
+  project: Pick<ProjectData, "cornerOverrides" | "vertexCornerOverrides">,
+): number {
+  return project.cornerOverrides.length + (project.vertexCornerOverrides?.length ?? 0);
 }
 
 /** False once every face component already forms exactly one strand. */

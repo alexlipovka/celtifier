@@ -5,6 +5,7 @@ import { createInitialProject } from "../../editor/pipeline.ts";
 import {
   canMakeSingleStrand,
   centerSymmetryOnMesh,
+  countCornerOverrides,
   findStrandIndex,
   makeSingleStrand,
   subdivideMesh,
@@ -81,5 +82,21 @@ describe("inspector actions", () => {
     const { origin } = ctx.ui.getState().symmetry;
     expect(origin.x).toBeCloseTo(550, 6);
     expect(origin.y).toBeCloseTo(50, 6);
+  });
+
+  test("countCornerOverrides counts edge and vertex corner overrides together", () => {
+    const project = createInitialProject();
+    expect(countCornerOverrides(project)).toBe(0);
+    const [a, b, c] = project.vertices;
+    const styled = {
+      ...project,
+      cornerOverrides: [{ vertices: [a!.id, b!.id] as const, cornerStyle: "sharp" as const }],
+      vertexCornerOverrides: [
+        { vertexId: a!.id, cornerStyle: "bevel" as const },
+        { vertexId: c!.id, cornerStyle: "pike" as const },
+      ],
+    };
+    expect(countCornerOverrides(styled)).toBe(3);
+    expect(countCornerOverrides({ ...styled, vertexCornerOverrides: undefined })).toBe(1);
   });
 });

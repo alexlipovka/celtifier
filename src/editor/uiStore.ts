@@ -48,7 +48,8 @@ export interface ExportOptionsState {
   readonly padding: number;
   readonly transparentBackground: boolean;
   readonly appearance: FabricationSvgAppearance;
-  readonly cornerJoin: CornerJoin;
+  /** `null` follows the project's ribbon corner join. */
+  readonly cornerJoin: CornerJoin | null;
   readonly mergeSilhouette: boolean;
   readonly unit: FabricationSvgUnit;
   readonly targetWidthText: string;
@@ -60,7 +61,7 @@ export const DEFAULT_EXPORT_OPTIONS: ExportOptionsState = {
   padding: 16,
   transparentBackground: false,
   appearance: "hairline",
-  cornerJoin: "round",
+  cornerJoin: null,
   mergeSilhouette: false,
   unit: "px",
   targetWidthText: "",
