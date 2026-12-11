@@ -63,16 +63,17 @@ function validateRibbonObject(raw: unknown): RibbonParams {
   if (!isPlainObject(raw)) {
     throw new Error("ribbon must be an object");
   }
-  if (
-    raw.ribbonWidth === undefined ||
-    raw.crossingGap === undefined ||
-    raw.weaveAngleDeg === undefined ||
-    raw.tension === undefined ||
-    raw.cornerStyle === undefined
-  ) {
-    throw new Error(
-      "ribbon must define ribbonWidth, crossingGap, weaveAngleDeg, tension, and cornerStyle",
-    );
+  const requiredKeys = [
+    "ribbonWidth",
+    "crossingGap",
+    "weaveAngleDeg",
+    "tension",
+    "cornerStyle",
+  ] as const;
+  for (const key of requiredKeys) {
+    if (raw[key] === undefined || raw[key] === null) {
+      throw new Error(`ribbon.${key} must be defined and non-null`);
+    }
   }
   return resolveRibbonParams({
     ribbonWidth: raw.ribbonWidth as RibbonParams["ribbonWidth"],
@@ -81,6 +82,31 @@ function validateRibbonObject(raw: unknown): RibbonParams {
     tension: raw.tension as RibbonParams["tension"],
     cornerStyle: raw.cornerStyle as RibbonParams["cornerStyle"],
   });
+}
+
+function createProjectData(
+  vertices: readonly ProjectVertex[],
+  faces: readonly ProjectFace[],
+  edgeStates: readonly ProjectEdgeState[],
+  ribbon: RibbonParams,
+  generator?: ProjectGeneratorMetadata,
+): ProjectData {
+  return generator !== undefined
+    ? {
+        version: PROJECT_SCHEMA_VERSION,
+        vertices,
+        faces,
+        edgeStates,
+        ribbon,
+        generator,
+      }
+    : {
+        version: PROJECT_SCHEMA_VERSION,
+        vertices,
+        faces,
+        edgeStates,
+        ribbon,
+      };
 }
 
 function validateGeneratorMetadata(raw: unknown): ProjectGeneratorMetadata {
@@ -206,22 +232,7 @@ function validateProjectStructure(raw: unknown): ProjectData {
   const generator =
     raw.generator !== undefined ? validateGeneratorMetadata(raw.generator) : undefined;
 
-  return generator !== undefined
-    ? {
-        version: PROJECT_SCHEMA_VERSION,
-        vertices,
-        faces,
-        edgeStates,
-        ribbon,
-        generator,
-      }
-    : {
-        version: PROJECT_SCHEMA_VERSION,
-        vertices,
-        faces,
-        edgeStates,
-        ribbon,
-      };
+  return createProjectData(vertices, faces, edgeStates, ribbon, generator);
 }
 
 /** Extract a versioned, serializable `ProjectData` snapshot from `mesh` and optional ribbon/generator settings. */
@@ -257,27 +268,10 @@ export function meshToProjectData(
   const validatedGen =
     generator !== undefined ? validateGeneratorMetadata(generator) : undefined;
 
-  return validatedGen !== undefined
-    ? {
-        version: PROJECT_SCHEMA_VERSION,
-        vertices,
-        faces,
-        edgeStates,
-        ribbon: resolvedRibbon,
-        generator: validatedGen,
-      }
-    : {
-        version: PROJECT_SCHEMA_VERSION,
-        vertices,
-        faces,
-        edgeStates,
-        ribbon: resolvedRibbon,
-      };
+  return createProjectData(vertices, faces, edgeStates, resolvedRibbon, validatedGen);
 }
 
-/** Reconstruct and validate a `HalfEdgeMesh` from a `ProjectData` payload. */
-export function projectDataToMesh(project: ProjectData): HalfEdgeMesh {
-  const validated = validateProjectStructure(project);
+function buildMeshFromValidatedProject(validated: ProjectData): HalfEdgeMesh {
   const mesh = new HalfEdgeMesh();
 
   for (const v of validated.vertices) {
@@ -304,10 +298,15 @@ export function projectDataToMesh(project: ProjectData): HalfEdgeMesh {
   return mesh;
 }
 
+/** Reconstruct and validate a `HalfEdgeMesh` from a `ProjectData` payload. */
+export function projectDataToMesh(project: ProjectData): HalfEdgeMesh {
+  return buildMeshFromValidatedProject(validateProjectStructure(project));
+}
+
 /** Validate and serialize `project` to a versioned JSON string. */
 export function serializeProject(project: ProjectData): string {
   const validated = validateProjectStructure(project);
-  projectDataToMesh(validated);
+  buildMeshFromValidatedProject(validated);
   return JSON.stringify(validated, null, 2);
 }
 
@@ -323,6 +322,6 @@ export function deserializeProject(raw: string | unknown): ProjectData {
     }
   }
   const validated = validateProjectStructure(parsed);
-  projectDataToMesh(validated);
+  buildMeshFromValidatedProject(validated);
   return validated;
 }

@@ -149,11 +149,30 @@ export function isSelfIntersectingPolygon(
 }
 
 /** True if point `p` lies inside or on the boundary of polygon `pts`. */
-export function pointInPolygon(p: Vec2, pts: readonly Vec2[]): boolean {
+export function pointInPolygon(p: Vec2, pts: readonly Vec2[], eps?: number): boolean {
   const n = pts.length;
   if (n < 3) {
     return false;
   }
+
+  let boundaryEps: number;
+  if (eps !== undefined) {
+    boundaryEps = eps;
+  } else {
+    let maxEdgeLen = 0;
+    for (let i = 0, j = n - 1; i < n; j = i++) {
+      const pi = pts[i];
+      const pj = pts[j];
+      if (pi && pj) {
+        const edgeLen = len(sub(pi, pj));
+        if (edgeLen > maxEdgeLen) {
+          maxEdgeLen = edgeLen;
+        }
+      }
+    }
+    boundaryEps = DEFAULT_EPS * maxEdgeLen;
+  }
+
   let inside = false;
   for (let i = 0, j = n - 1; i < n; j = i++) {
     const pi = pts[i];
@@ -161,7 +180,7 @@ export function pointInPolygon(p: Vec2, pts: readonly Vec2[]): boolean {
     if (!pi || !pj) {
       continue;
     }
-    if (pointToSegmentDistance(p, pj, pi) <= DEFAULT_EPS) {
+    if (pointToSegmentDistance(p, pj, pi) <= boundaryEps) {
       return true;
     }
     const intersects =

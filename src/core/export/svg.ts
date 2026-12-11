@@ -153,15 +153,17 @@ export function exportToSvg(geometry: KnotGeometry, options?: SvgExportOptions):
   lines.push("  </g>");
 
   const haloWidth = params.ribbonWidth + 2 * params.crossingGap;
+  const bridgePaths = geometry.bridges.map((bridge) => ({
+    bridge,
+    d: openBridgePath(bridge.inSegment, bridge.outSegment),
+  }));
   lines.push('  <g class="bridges">');
-  for (const bridge of geometry.bridges) {
-    const d = openBridgePath(bridge.inSegment, bridge.outSegment);
+  for (const { d } of bridgePaths) {
     lines.push(
       `    <path class="bridge-halo" d="${d}" fill="none" stroke="${escapeXmlAttr(haloColor)}" stroke-width="${formatNumber(haloWidth)}" stroke-linecap="butt" stroke-linejoin="round" />`,
     );
   }
-  for (const bridge of geometry.bridges) {
-    const d = openBridgePath(bridge.inSegment, bridge.outSegment);
+  for (const { bridge, d } of bridgePaths) {
     const bridgeColor = strandColorById.get(bridge.overStrandId) ?? defaultStroke;
     lines.push(
       `    <path class="bridge-stroke" d="${d}" fill="none" stroke="${escapeXmlAttr(bridgeColor)}" stroke-width="${formatNumber(params.ribbonWidth)}" stroke-linecap="butt" stroke-linejoin="round" />`,

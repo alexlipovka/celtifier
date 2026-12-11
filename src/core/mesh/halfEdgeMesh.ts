@@ -1,9 +1,15 @@
 import {
+  cross,
   dist,
+  dot,
   isConvexPolygon,
   isSelfIntersectingPolygon,
+  len,
+  pointInPolygon,
   pointToSegmentDistance,
+  segmentSegmentIntersection,
   signedArea,
+  sub,
 } from "../math/index.ts";
 import type { Vec2 } from "../math/index.ts";
 import type { Edge, EdgeState, Face, HalfEdge, Vertex } from "./types.ts";
@@ -42,6 +48,48 @@ function openAngularWedgesOverlap(a0: number, a1: number, b0: number, b1: number
   return false;
 }
 
+function polygonCentroid(pts: readonly Vec2[]): Vec2 {
+  let sx = 0;
+  let sy = 0;
+  for (const p of pts) {
+    sx += p.x;
+    sy += p.y;
+  }
+  return { x: sx / pts.length, y: sy / pts.length };
+}
+
+function incidentEdgeOverlapsNonIncidentEdge(
+  movedPos: Vec2,
+  u: Vertex,
+  a: Vertex,
+  b: Vertex,
+): boolean {
+  if (u.id === a.id || u.id === b.id) {
+    const other = u.id === a.id ? b : a;
+    const duPos = sub(movedPos, u);
+    const duOther = sub(other, u);
+    const lenPos = len(duPos);
+    const lenOther = len(duOther);
+    return (
+      lenPos > 0 &&
+      lenOther > 0 &&
+      Math.abs(cross(duPos, duOther)) <= ANGLE_EPS * lenPos * lenOther &&
+      dot(duPos, duOther) > 0
+    );
+  }
+
+  if (segmentSegmentIntersection(movedPos, u, a, b) !== null) {
+    return true;
+  }
+  const tol = ANGLE_EPS * Math.max(len(sub(u, movedPos)), len(sub(b, a)));
+  return (
+    pointToSegmentDistance(a, movedPos, u) <= tol ||
+    pointToSegmentDistance(b, movedPos, u) <= tol ||
+    pointToSegmentDistance(movedPos, a, b) <= tol ||
+    pointToSegmentDistance(u, a, b) <= tol
+  );
+}
+
 /** Polygon-agnostic Doubly-Connected Edge List (Half-Edge Mesh). */
 export class HalfEdgeMesh {
   private readonly vertices = new Map<string, Vertex>();
@@ -63,7 +111,7 @@ export class HalfEdgeMesh {
     return id;
   }
 
-  private requireVertex(id: string): Vertex {
+  requireVertex(id: string): Vertex {
     const v = this.vertices.get(id);
     if (!v) {
       throw new Error(`Unknown vertex "${id}"`);
@@ -71,7 +119,7 @@ export class HalfEdgeMesh {
     return v;
   }
 
-  private requireHalfEdge(id: string): HalfEdge {
+  requireHalfEdge(id: string): HalfEdge {
     const he = this.halfEdges.get(id);
     if (!he) {
       throw new Error(`Unknown half-edge "${id}"`);
@@ -186,6 +234,11 @@ export class HalfEdgeMesh {
         }
       }
       if (best) {
+        if (id !== undefined) {
+          throw new Error(
+            `Cannot add vertex "${id}": position is within mergeTolerance (${tol}) of existing vertex "${best.id}"`,
+          );
+        }
         return best;
       }
     }
@@ -341,17 +394,20 @@ export class HalfEdgeMesh {
 
   /**
    * Move vertex `id` to `pos`. Validates that all incident faces remain strictly
-   * convex, positive-area (same winding), and non-self-intersecting; rolls back on failure.
+   * convex, positive-area (same winding), non-self-intersecting, and do not
+   * overlap or intersect any non-incident edges or faces; rolls back on failure.
    */
   moveVertex(id: string, pos: Vec2): void {
     const vertex = this.requireVertex(id);
     assertFiniteVec2(pos, "Vertex position");
 
     const incidentFaceIds = new Set<string>();
+    const incidentEdgeNeighbors = new Map<string, Vertex>();
     for (const he of this.getVertexHalfEdges(id)) {
       if (he.face !== null) {
         incidentFaceIds.add(he.face);
       }
+      incidentEdgeNeighbors.set(he.edge, this.getHalfEdgeDest(he.id));
     }
 
     const oldX = vertex.x;
@@ -360,11 +416,22 @@ export class HalfEdgeMesh {
     vertex.y = pos.y;
 
     try {
+      const incidentFaces: {
+        pts: Vertex[];
+        vertIds: Set<string>;
+        centroid: Vec2;
+      }[] = [];
+
       for (const faceId of incidentFaceIds) {
         const pts = this.getFaceVertices(faceId);
         if (signedArea(pts) <= 0 || isSelfIntersectingPolygon(pts) || !isConvexPolygon(pts)) {
           throw new Error(`Moving vertex "${id}" makes incident face "${faceId}" invalid`);
         }
+        incidentFaces.push({
+          pts,
+          vertIds: new Set(pts.map((v) => v.id)),
+          centroid: polygonCentroid(pts),
+        });
       }
 
       if (incidentFaceIds.size >= 2) {
@@ -382,6 +449,47 @@ export class HalfEdgeMesh {
             }
           }
           wedges.push({ a0, a1 });
+        }
+      }
+
+      for (const edge of this.edges.values()) {
+        if (incidentEdgeNeighbors.has(edge.id)) {
+          continue;
+        }
+        const [a, b] = this.getEdgeEndpoints(edge.id);
+        for (const u of incidentEdgeNeighbors.values()) {
+          if (incidentEdgeOverlapsNonIncidentEdge(vertex, u, a, b)) {
+            throw new Error(
+              `Moving vertex "${id}" causes an incident edge to cross or overlap non-incident edge "${edge.id}"`,
+            );
+          }
+        }
+      }
+
+      for (const face of this.faces.values()) {
+        if (incidentFaceIds.has(face.id)) {
+          continue;
+        }
+        const nonPts = this.getFaceVertices(face.id);
+        if (pointInPolygon(vertex, nonPts)) {
+          throw new Error(
+            `Moving vertex "${id}" places it inside or on non-incident face "${face.id}"`,
+          );
+        }
+        const nonCentroid = polygonCentroid(nonPts);
+        for (const inc of incidentFaces) {
+          for (const w of nonPts) {
+            if (!inc.vertIds.has(w.id) && pointInPolygon(w, inc.pts)) {
+              throw new Error(
+                `Moving vertex "${id}" causes an incident face to overlap non-incident face "${face.id}"`,
+              );
+            }
+          }
+          if (pointInPolygon(nonCentroid, inc.pts) || pointInPolygon(inc.centroid, nonPts)) {
+            throw new Error(
+              `Moving vertex "${id}" causes an incident face to overlap non-incident face "${face.id}"`,
+            );
+          }
         }
       }
     } catch (err) {

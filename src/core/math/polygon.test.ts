@@ -103,4 +103,23 @@ describe("Polygon convexity, self-intersection, and containment", () => {
     // Degenerate
     expect(pointInPolygon(vec2(0, 0), [vec2(0, 0), vec2(1, 1)])).toBe(false);
   });
+
+  test("pointInPolygon scales boundary tolerance for tiny 1e-11 polygons and supports explicit eps", () => {
+    const s = 1e-11;
+    const tinySquare = [vec2(0, 0), vec2(s, 0), vec2(s, s), vec2(0, s)];
+
+    expect(pointInPolygon(vec2(0.5 * s, 0.5 * s), tinySquare)).toBe(true);
+    expect(pointInPolygon(vec2(0.5 * s, 0), tinySquare)).toBe(true);
+    expect(pointInPolygon(vec2(0, 0), tinySquare)).toBe(true);
+    expect(pointInPolygon(vec2(2 * s, 0.5 * s), tinySquare)).toBe(false);
+    expect(pointInPolygon(vec2(-0.1 * s, 0.5 * s), tinySquare)).toBe(false);
+
+    const tinyTri = [vec2(0, 0), vec2(2 * s, 0), vec2(2 * s, 2 * s)];
+    expect(pointInPolygon(vec2(s, s), tinyTri)).toBe(true);
+    expect(pointInPolygon(vec2(0.9 * s, 1.1 * s), tinyTri)).toBe(false);
+
+    const unitSquare = [vec2(0, 0), vec2(1, 0), vec2(1, 1), vec2(0, 1)];
+    expect(pointInPolygon(vec2(1.05, 0.5), unitSquare, 0.1)).toBe(true);
+    expect(pointInPolygon(vec2(1.05, 0.5), unitSquare, 1e-9)).toBe(false);
+  });
 });

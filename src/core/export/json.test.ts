@@ -152,13 +152,44 @@ describe("versioned JSON project serialization", () => {
       }),
     ).toThrow(/boundary edge/);
 
-    // Invalid ribbon params
+    // Invalid ribbon params (out-of-range, null, wrong types, missing)
     expect(() =>
       deserializeProject({
         ...base,
         ribbon: { ...base.ribbon, ribbonWidth: -5 },
       }),
     ).toThrow(/ribbonWidth/);
+    expect(() =>
+      deserializeProject({
+        ...base,
+        ribbon: { ...base.ribbon, ribbonWidth: null },
+      }),
+    ).toThrow(/ribbonWidth/);
+    expect(() =>
+      deserializeProject({
+        ...base,
+        ribbon: { ...base.ribbon, cornerStyle: null },
+      }),
+    ).toThrow(/cornerStyle/);
+    expect(() =>
+      deserializeProject({
+        ...base,
+        ribbon: { ...base.ribbon, crossingGap: true },
+      }),
+    ).toThrow(/crossingGap/);
+    expect(() =>
+      deserializeProject({
+        ...base,
+        ribbon: { ...base.ribbon, cornerStyle: 123 },
+      }),
+    ).toThrow(/cornerStyle/);
+    const { tension: _omitTension, ...missingTension } = base.ribbon;
+    expect(() =>
+      deserializeProject({
+        ...base,
+        ribbon: missingTension,
+      }),
+    ).toThrow(/ribbon/);
 
     // Concave quad face rejected
     expect(() =>
