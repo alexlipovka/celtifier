@@ -2,10 +2,28 @@ import { describe, expect, it } from "bun:test";
 import type { ProjectData } from "../../core/index.ts";
 import { KnotPipeline, createInitialProject } from "../pipeline.ts";
 
+/** A border edge away from the matrix corners, so strands single-bounce off it. */
 function boundaryPair(project: ProjectData): [string, string] {
-  // The first two vertices of the first face lie on the outer border of the initial matrix.
-  const face = project.faces[0]!;
-  return [face.vertexIds[0]!, face.vertexIds[1]!];
+  const faceCount = new Map<string, number>();
+  const edgeCount = new Map<string, number>();
+  const edgeKey = (a: string, b: string): string => (a < b ? `${a}|${b}` : `${b}|${a}`);
+  for (const face of project.faces) {
+    face.vertexIds.forEach((v, i) => {
+      faceCount.set(v, (faceCount.get(v) ?? 0) + 1);
+      const key = edgeKey(v, face.vertexIds[(i + 1) % face.vertexIds.length]!);
+      edgeCount.set(key, (edgeCount.get(key) ?? 0) + 1);
+    });
+  }
+  for (const face of project.faces) {
+    for (let i = 0; i < face.vertexIds.length; i++) {
+      const a = face.vertexIds[i]!;
+      const b = face.vertexIds[(i + 1) % face.vertexIds.length]!;
+      if (edgeCount.get(edgeKey(a, b)) === 1 && faceCount.get(a)! > 1 && faceCount.get(b)! > 1) {
+        return [a, b];
+      }
+    }
+  }
+  throw new Error("no non-corner border edge");
 }
 
 function interiorWallProject(): { project: ProjectData; pair: readonly [string, string] } {
