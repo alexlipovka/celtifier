@@ -134,3 +134,25 @@ describe("exportToSvg — project style colors", () => {
     expect(attr(strandGroup(dark, "strand-0")[0]!, "stroke")).toBe("#e2e8f0");
   });
 });
+
+describe("exportToSvg — corner join", () => {
+  test("defaults to round joins without a miter limit", () => {
+    const svg = exportToSvg(gridGeometry());
+    const paths = svg.match(/<path[^>]*\/>/g)!;
+    expect(paths.length).toBeGreaterThan(0);
+    for (const p of paths) {
+      expect(attr(p, "stroke-linejoin")).toBe("round");
+      expect(p).not.toContain("stroke-miterlimit");
+    }
+  });
+
+  test("miter joins carry the clamped miter limit on every stroked path", () => {
+    const svg = exportToSvg(gridGeometry(), { ribbonStroke: { ribbonStyle: "outlined", cornerJoin: "miter" } });
+    const paths = svg.match(/<path[^>]*\/>/g)!;
+    expect(paths.length).toBeGreaterThan(0);
+    for (const p of paths) {
+      expect(attr(p, "stroke-linejoin")).toBe("miter");
+      expect(attr(p, "stroke-miterlimit")).toBe("2.5");
+    }
+  });
+});

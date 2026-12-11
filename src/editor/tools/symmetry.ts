@@ -316,6 +316,24 @@ export function findSymmetricEdges(
   return result;
 }
 
+/** `vertexId` followed by the distinct vertices at its symmetric images; missing images are skipped. */
+export function findSymmetricVertices(
+  mesh: HalfEdgeMesh,
+  vertexId: string,
+  config: SymmetryConfig,
+  tolerance: number,
+): string[] {
+  const vertex = mesh.requireVertex(vertexId);
+  const result: string[] = [vertexId];
+  for (const transform of getSymmetryTransforms(config)) {
+    const hit = findVertexNear(mesh, transform.apply(vertex), tolerance);
+    if (hit !== null && !result.includes(hit.id)) {
+      result.push(hit.id);
+    }
+  }
+  return result;
+}
+
 /** `faceId` followed by the distinct faces at its symmetric images; missing images are skipped. */
 export function findSymmetricFaces(
   mesh: HalfEdgeMesh,

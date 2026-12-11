@@ -11,6 +11,7 @@ import type {
   FabricationSvgAppearance,
   FabricationSvgUnit,
   ResolvedExtrusion3dOptions,
+  VertexCornerStyle,
 } from "../core/index.ts";
 import type { ThemePreference } from "./theme.ts";
 import { DEFAULT_SYMMETRY_CONFIG, resolveSymmetryConfig } from "./tools/symmetry.ts";
@@ -18,12 +19,14 @@ import type { SymmetryConfig } from "./tools/symmetry.ts";
 
 export type ViewMode = "2d" | "3d";
 export type ExportTabId = "visual" | "fabrication" | "mesh3d";
-export type EditorTool = "select" | "draw" | "breakline" | "deleteFace" | "extrude" | "pan";
+export type EditorTool = "select" | "draw" | "breakline" | "deleteFace" | "extrude" | "vertexCorner" | "pan";
 export type DrawMode = "quad" | "polygon";
 /** Edge-state modes, plus `"corner"`, which paints per-edge corner overrides onto wall edges. */
 export type BreaklineMode = "toggle" | "wall" | "cross" | "straight" | "corner";
 /** Corner brush style; `"default"` clears the override so the edge follows the global corner style. */
 export type CornerBrushStyle = "default" | CornerStyle;
+/** Vertex Corner brush style; `"default"` clears the override so the vertex follows the global style. */
+export type VertexCornerBrushStyle = "default" | VertexCornerStyle;
 
 export const MIN_VERTEX_SNAP_RADIUS_PX = 4;
 export const MAX_VERTEX_SNAP_RADIUS_PX = 40;
@@ -45,7 +48,8 @@ export interface ExportOptionsState {
   readonly padding: number;
   readonly transparentBackground: boolean;
   readonly appearance: FabricationSvgAppearance;
-  readonly cornerJoin: CornerJoin;
+  /** `null` follows the project's ribbon corner join. */
+  readonly cornerJoin: CornerJoin | null;
   readonly mergeSilhouette: boolean;
   readonly unit: FabricationSvgUnit;
   readonly targetWidthText: string;
@@ -57,7 +61,7 @@ export const DEFAULT_EXPORT_OPTIONS: ExportOptionsState = {
   padding: 16,
   transparentBackground: false,
   appearance: "hairline",
-  cornerJoin: "round",
+  cornerJoin: null,
   mergeSilhouette: false,
   unit: "px",
   targetWidthText: "",
@@ -86,6 +90,7 @@ export interface UiStoreState extends UiPreferences {
   readonly drawMode: DrawMode;
   readonly breaklineMode: BreaklineMode;
   readonly cornerBrushStyle: CornerBrushStyle;
+  readonly vertexCornerBrushStyle: VertexCornerBrushStyle;
   /** Symmetry-gizmo angle drags snap to 15 degrees; Shift inverts while held. */
   readonly snapAngle: boolean;
   /** Extrude drags lock to the edge's outward normal; Shift inverts while held. */
@@ -99,6 +104,7 @@ export interface UiStoreState extends UiPreferences {
   setDrawMode: (mode: DrawMode) => void;
   setBreaklineMode: (mode: BreaklineMode) => void;
   setCornerBrushStyle: (style: CornerBrushStyle) => void;
+  setVertexCornerBrushStyle: (style: VertexCornerBrushStyle) => void;
   setSnapAngle: (snapAngle: boolean) => void;
   setLockToNormal: (lockToNormal: boolean) => void;
   setPinnedStrandId: (strandId: string | null) => void;
@@ -204,6 +210,7 @@ export function createUiStore() {
     drawMode: "quad",
     breaklineMode: "toggle",
     cornerBrushStyle: "default",
+    vertexCornerBrushStyle: "default",
     snapAngle: false,
     lockToNormal: false,
     pinnedStrandId: null,
@@ -229,6 +236,7 @@ export function createUiStore() {
     setDrawMode: (drawMode) => set({ drawMode }),
     setBreaklineMode: (breaklineMode) => set({ breaklineMode }),
     setCornerBrushStyle: (cornerBrushStyle) => set({ cornerBrushStyle }),
+    setVertexCornerBrushStyle: (vertexCornerBrushStyle) => set({ vertexCornerBrushStyle }),
     setSnapAngle: (snapAngle) => set({ snapAngle }),
     setLockToNormal: (lockToNormal) => set({ lockToNormal }),
     setPinnedStrandId: (pinnedStrandId) => set({ pinnedStrandId }),

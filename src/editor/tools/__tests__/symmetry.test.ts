@@ -8,6 +8,7 @@ import {
   constrainSymmetricPosition,
   findSymmetricEdges,
   findSymmetricFaces,
+  findSymmetricVertices,
   getSymmetryAxes,
   getSymmetryTransforms,
   resolveSymmetryConfig,
@@ -206,6 +207,16 @@ describe("partner matching", () => {
   test("an edge on the axis is its own partner", () => {
     const edge = mesh.findEdgeBetween(vertexAt(0, -10), vertexAt(0, 0))!;
     expect(findSymmetricEdges(mesh, edge.id, sym({ mode: "d1", angleDeg: 90 }), 0.5)).toEqual([edge.id]);
+  });
+
+  test("finds the four outer corners in C4, the vertex itself first, and skips duplicate or missing images", () => {
+    const corner = vertexAt(-10, -10);
+    const partners = findSymmetricVertices(mesh, corner, sym({ mode: "cn", order: 4 }), 0.5);
+    expect(partners[0]).toBe(corner);
+    expect(new Set(partners)).toEqual(new Set([vertexAt(-10, -10), vertexAt(10, -10), vertexAt(10, 10), vertexAt(-10, 10)]));
+    expect(findSymmetricVertices(mesh, vertexAt(0, 0), sym({ mode: "cn", order: 4 }), 0.5)).toEqual([vertexAt(0, 0)]);
+    // A 45-degree image of a grid corner lands on no vertex.
+    expect(findSymmetricVertices(mesh, corner, sym({ mode: "cn", order: 8 }), 0.5)).toHaveLength(4);
   });
 
   test("finds the four faces of a 2x2 grid in C4 and skips missing partners", () => {

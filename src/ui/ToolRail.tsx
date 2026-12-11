@@ -1,7 +1,6 @@
 import { useStore } from "zustand";
 import type {
   BreaklineMode,
-  CornerBrushStyle,
   DrawMode,
   EditorContext,
   EditorTool,
@@ -15,7 +14,9 @@ import {
   ExtrudeIcon,
   PanIcon,
   SelectIcon,
+  VertexCornerIcon,
 } from "./Icons.tsx";
+import { CORNER_BRUSH_STYLES, VERTEX_CORNER_BRUSH_STYLES } from "./cornerStyleOptions.ts";
 import { selectEditorTool } from "./useKeyboardShortcuts.ts";
 
 export interface ToolRailProps {
@@ -36,6 +37,7 @@ const TOOL_ITEMS: readonly ToolItem[] = [
   { id: "breakline", label: "Breakline", shortcut: "B", Icon: BreaklineIcon },
   { id: "deleteFace", label: "Delete Face", shortcut: "X", Icon: DeleteFaceIcon },
   { id: "extrude", label: "Extrude", shortcut: "E", Icon: ExtrudeIcon },
+  { id: "vertexCorner", label: "Vertex Corner", shortcut: "C", Icon: VertexCornerIcon },
   { id: "pan", label: "Pan", shortcut: "H", Icon: PanIcon },
 ];
 
@@ -52,19 +54,12 @@ const BREAKLINE_MODES: readonly { readonly id: BreaklineMode; readonly label: st
   { id: "corner", label: "Corner" },
 ];
 
-const CORNER_BRUSH_STYLES: readonly { readonly id: CornerBrushStyle; readonly label: string }[] = [
-  { id: "default", label: "Default" },
-  { id: "round", label: "Round" },
-  { id: "sharp", label: "Sharp" },
-  { id: "pike", label: "Pike" },
-  { id: "pinched", label: "Pinched" },
-];
-
 export function ToolRail({ ctx, getToolController }: ToolRailProps) {
   const activeTool = useStore(ctx.ui, (s) => s.activeTool);
   const drawMode = useStore(ctx.ui, (s) => s.drawMode);
   const breaklineMode = useStore(ctx.ui, (s) => s.breaklineMode);
   const cornerBrushStyle = useStore(ctx.ui, (s) => s.cornerBrushStyle);
+  const vertexCornerBrushStyle = useStore(ctx.ui, (s) => s.vertexCornerBrushStyle);
   const symmetryOn = useStore(ctx.ui, (s) => s.symmetry.mode !== "off");
   const snapAngle = useStore(ctx.ui, (s) => s.snapAngle);
   const lockToNormal = useStore(ctx.ui, (s) => s.lockToNormal);
@@ -205,6 +200,27 @@ export function ToolRail({ ctx, getToolController }: ToolRailProps) {
                 aria-pressed={active}
                 title={style.id === "default" ? "Clear the override (use the Inspector corner style)" : undefined}
                 onClick={() => ctx.ui.getState().setCornerBrushStyle(style.id)}
+              >
+                {style.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {activeTool === "vertexCorner" && (
+        <div className="studio-panel studio-submode-pill" role="group" aria-label="Vertex corner brush style">
+          <span className="studio-submode-label">Vertex</span>
+          {VERTEX_CORNER_BRUSH_STYLES.map((style) => {
+            const active = vertexCornerBrushStyle === style.id;
+            return (
+              <button
+                key={style.id}
+                type="button"
+                className={`studio-pill-btn${active ? " is-active" : ""}`}
+                aria-pressed={active}
+                title={style.id === "default" ? "Clear the override (use the Inspector vertex corner style)" : undefined}
+                onClick={() => ctx.ui.getState().setVertexCornerBrushStyle(style.id)}
               >
                 {style.label}
               </button>

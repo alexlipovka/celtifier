@@ -445,7 +445,7 @@ describe("uiStore", () => {
       padding: 16,
       transparentBackground: false,
       appearance: "hairline",
-      cornerJoin: "round",
+      cornerJoin: null,
       mergeSilhouette: false,
       unit: "px",
       targetWidthText: "",

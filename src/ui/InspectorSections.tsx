@@ -4,7 +4,6 @@ import { STRAND_PALETTES, STRAND_PALETTE_IDS } from "../core/index.ts";
 import type {
   BaseplateMode,
   CoonsPatchPreset,
-  CornerStyle,
   ExtrusionProfile,
   MeshQuality,
   RibbonParams,
@@ -24,7 +23,8 @@ import {
   setCoonsPreset,
 } from "../editor/index.ts";
 import type { EditorContext, SymmetryMode } from "../editor/index.ts";
-import { centerSymmetryOnMesh, findStrandIndex, subdivideMesh } from "./inspectorActions.ts";
+import { CORNER_JOIN_OPTIONS, CORNER_STYLE_OPTIONS, VERTEX_CORNER_STYLE_OPTIONS } from "./cornerStyleOptions.ts";
+import { centerSymmetryOnMesh, countCornerOverrides, findStrandIndex, subdivideMesh } from "./inspectorActions.ts";
 import {
   ColorField,
   NumberField,
@@ -53,13 +53,6 @@ const RIBBON_SLIDERS: readonly {
   { key: "tension", label: "Tension", min: 0.1, max: 1.2, step: 0.05, decimals: 2 },
 ];
 
-const CORNER_STYLE_OPTIONS: readonly { readonly id: CornerStyle; readonly label: string }[] = [
-  { id: "round", label: "Round" },
-  { id: "sharp", label: "Sharp" },
-  { id: "pike", label: "Pike" },
-  { id: "pinched", label: "Pinched" },
-];
-
 const RIBBON_STYLE_OPTIONS: readonly { readonly id: RibbonStyle; readonly label: string }[] = [
   { id: "solid", label: "Solid" },
   { id: "outlined", label: "Outlined" },
@@ -69,7 +62,7 @@ const RIBBON_STYLE_OPTIONS: readonly { readonly id: RibbonStyle; readonly label:
 export function RibbonSection({ ctx }: SectionProps) {
   const ribbon = useStore(ctx.doc, (s) => s.project.ribbon);
   const stroke = useStore(ctx.doc, (s) => s.project.ribbonStroke);
-  const overrideCount = useStore(ctx.doc, (s) => s.project.cornerOverrides.length);
+  const overrideCount = useStore(ctx.doc, (s) => countCornerOverrides(s.project));
   const projectStyle = useStore(ctx.doc, (s) => s.project.style);
   const themePreference = useStore(ctx.ui, (s) => s.themePreference);
   const systemDark = useStore(ctx.ui, (s) => s.systemDark);
@@ -101,8 +94,24 @@ export function RibbonSection({ ctx }: SectionProps) {
         <Segmented
           label="Corner Style"
           options={CORNER_STYLE_OPTIONS}
+          columns={3}
           value={ribbon.cornerStyle}
           onChange={(cornerStyle) => ctx.doc.getState().setRibbonParams({ cornerStyle })}
+        />
+
+        <Segmented
+          label="Vertex Corner Style"
+          options={VERTEX_CORNER_STYLE_OPTIONS}
+          columns={3}
+          value={ribbon.vertexCornerStyle}
+          onChange={(vertexCornerStyle) => ctx.doc.getState().setRibbonParams({ vertexCornerStyle })}
+        />
+
+        <Segmented
+          label="Corner Join"
+          options={CORNER_JOIN_OPTIONS}
+          value={stroke.cornerJoin}
+          onChange={(cornerJoin) => ctx.doc.getState().setRibbonStroke({ cornerJoin })}
         />
 
         {overrideCount > 0 && (

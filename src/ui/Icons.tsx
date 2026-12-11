@@ -72,6 +72,16 @@ export function ExtrudeIcon(props: IconProps) {
   );
 }
 
+export function VertexCornerIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M4 20V4h16" strokeDasharray="2 2" />
+      <path d="M8 20v-6a6 6 0 0 1 6-6h6" />
+      <circle cx="4" cy="4" r="1.5" fill="currentColor" />
+    </SvgIcon>
+  );
+}
+
 export function PanIcon(props: IconProps) {
   return (
     <SvgIcon {...props}>

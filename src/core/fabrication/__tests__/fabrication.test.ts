@@ -24,7 +24,7 @@ import {
   signedArea,
 } from "../../math/index.ts";
 import { HalfEdgeMesh, subdivideCatmullClark } from "../../mesh/index.ts";
-import { buildKnotGeometry } from "../../ribbon/index.ts";
+import { buildKnotGeometry, resolveBridgeSegmentIndices } from "../../ribbon/index.ts";
 import type { FabricationPolygon } from "../index.ts";
 import {
   buildKnotFabricationOutlines,
@@ -541,10 +541,10 @@ describe("buildKnotFabricationOutlines — corner styles, joins & diverse meshes
       assertValidPolygons(miterRes.strands[0]!.layers[0]!.polygons);
 
       if (cornerStyle === "sharp") {
-        // Mitered sharp corners extend further into pointed tips than rounded corners.
-        const roundW = roundRes.bounds!.maxX - roundRes.bounds!.minX;
-        const miterW = miterRes.bounds!.maxX - miterRes.bounds!.minX;
-        expect(miterW).toBeGreaterThan(roundW);
+        // Mitered sharp vertex corners fill the square outer corner that a round join cuts off.
+        expect(totalPolygonsArea(miterRes.strands[0]!.layers[0]!.polygons)).toBeGreaterThan(
+          totalPolygonsArea(roundRes.strands[0]!.layers[0]!.polygons),
+        );
       }
 
       // Clamped miter stays bounded within miterLimit * halfWidth from centerline bounds.
@@ -693,5 +693,28 @@ describe("buildKnotFabricationOutlines — mergeSilhouette & buildKnotSilhouette
     // Exported via src/core/index.ts barrel.
     expect(coreExports.buildKnotFabricationOutlines).toBe(buildKnotFabricationOutlines);
     expect(coreExports.buildKnotSilhouettePolygons).toBe(buildKnotSilhouettePolygons);
+  });
+});
+
+describe("buildKnotFabricationOutlines — vertex corners", () => {
+  test("Sailor's Knot outlines stay valid and keep every under-pass gap clear for all vertex corner styles", () => {
+    const ribbonWidth = 10;
+    const crossingGap = 4;
+    const mesh = generateMatrixMesh({ rows: 2, cols: 5, width: 500, height: 200 });
+    const topology = solveKnot(mesh);
+    for (const vertexCornerStyle of ["round", "sharp", "pike", "pinched", "bevel"] as const) {
+      const geometry = buildKnotGeometry(mesh, topology, { ribbonWidth, crossingGap, vertexCornerStyle });
+      const res = buildKnotFabricationOutlines(geometry, { cornerJoin: "miter", topology });
+      expect(res.strands).toHaveLength(1);
+      const polys = res.strands[0]!.layers[0]!.polygons;
+      assertValidPolygons(polys);
+
+      for (const entry of resolveBridgeSegmentIndices(geometry, topology)) {
+        const under = entry.underStrand!.segments[entry.underSegmentIndex]!;
+        const underTan = cubicBezierTangent(under, 1);
+        const gapPt = add(entry.bridge.crossingPoint, scale(underTan, -(ribbonWidth * 0.5 + crossingGap * 0.5)));
+        expect(pointInFabricationPolygons(gapPt, polys)).toBe(false);
+      }
+    }
   });
 });

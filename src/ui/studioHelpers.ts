@@ -116,6 +116,11 @@ function toolHintWording(ctx: ToolHintContext): Wording {
         mouse: "Drag a boundary edge to extrude · Shift locks to normal · Esc cancels",
         touch: "Drag a boundary edge to extrude",
       };
+    case "vertexCorner":
+      return {
+        mouse: "Click or brush wall corners to style them",
+        touch: "Tap or brush wall corners to style them",
+      };
     case "pan":
       return { mouse: "Drag to pan · Scroll to zoom", touch: "Drag to pan · Pinch to zoom" };
   }

@@ -1,7 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { EditorToolController, createEditorContext, startCoonsStaging } from "../../editor/index.ts";
+import {
+  EditorToolController,
+  createEditorContext,
+  startCoonsStaging,
+  withProjectCornerOverride,
+  withProjectVertexCornerOverride,
+} from "../../editor/index.ts";
 import { createInitialProject } from "../../editor/pipeline.ts";
 import {
   EXPORT_TABS,
@@ -10,6 +16,9 @@ import {
   resolveFabricationFilename,
   resolveTargetWidthOnUnitChange,
 } from "../ExportPopover.tsx";
+import { resolveCanvasCursor } from "../CanvasViewport.tsx";
+import { RibbonSection } from "../InspectorSections.tsx";
+import { ToolRail } from "../ToolRail.tsx";
 import {
   cycleThemePreference,
   formatStrandCount,
@@ -25,6 +34,14 @@ import {
   isEditableTarget,
   selectEditorTool,
 } from "../useKeyboardShortcuts.ts";
+
+/** Server rendering reads zustand's initial state; point it at the live state so tests see their updates. */
+function renderWithLiveState(ctx: ReturnType<typeof createEditorContext>, element: Parameters<typeof renderToStaticMarkup>[0]): string {
+  for (const store of [ctx.doc, ctx.ui, ctx.transient]) {
+    (store as { getInitialState: () => unknown }).getInitialState = store.getState;
+  }
+  return renderToStaticMarkup(element);
+}
 
 function makeKeyEvent(
   key: string,
@@ -168,6 +185,9 @@ describe("keyboard shortcuts", () => {
 
     expect(handleEditorKeyDown(makeKeyEvent("h"), ctx, actions)).toBe(true);
     expect(ctx.ui.getState().activeTool).toBe("pan");
+
+    expect(handleEditorKeyDown(makeKeyEvent("c"), ctx, actions)).toBe(true);
+    expect(ctx.ui.getState().activeTool).toBe("vertexCorner");
 
     expect(handleEditorKeyDown(makeKeyEvent("v"), ctx, actions)).toBe(true);
     expect(ctx.ui.getState().activeTool).toBe("select");
@@ -538,5 +558,131 @@ describe("ExportPopover helpers", () => {
     expect(popoverSource).not.toMatch(/useState\s*<\s*FabricationSvgAppearance/);
     expect(popoverSource).not.toMatch(/useState\s*<\s*CornerJoin/);
     expect(popoverSource).not.toMatch(/useState\s*<\s*FabricationSvgUnit/);
+  });
+});
+
+describe("ExportPopover fabrication corner join", () => {
+  function renderCornerJoin(ctx: ReturnType<typeof createEditorContext>): string {
+    const html = renderWithLiveState(ctx, createElement(ExportPopover, { ctx, onClose: () => {} }));
+    const start = html.indexOf('role="group" aria-label="Corner Join"');
+    expect(start).toBeGreaterThanOrEqual(0);
+    return html.slice(start, html.indexOf("</div>", start));
+  }
+
+  test("follows the project's ribbon corner join until the user picks one, and can go back to following it", () => {
+    const ctx = createEditorContext(createInitialProject());
+    ctx.ui.getState().setExportOptions({ activeTab: "fabrication" });
+    expect(renderCornerJoin(ctx)).toContain('aria-pressed="true">Project (Round)</button>');
+
+    ctx.doc.getState().setRibbonStroke({ cornerJoin: "miter" });
+    expect(renderCornerJoin(ctx)).toContain('aria-pressed="true">Project (Miter)</button>');
+
+    ctx.ui.getState().setExportOptions({ cornerJoin: "round" });
+    expect(renderCornerJoin(ctx)).toContain('aria-pressed="true">Round</button>');
+    expect(renderCornerJoin(ctx)).toContain('aria-pressed="false">Project (Miter)</button>');
+
+    ctx.ui.getState().setExportOptions({ cornerJoin: null });
+    expect(renderCornerJoin(ctx)).toContain('aria-pressed="true">Project (Miter)</button>');
+  });
+});
+
+describe("canvas cursor", () => {
+  test("editing tools, Vertex Corner included, use a crosshair; panning grabs", () => {
+    expect(resolveCanvasCursor("vertexCorner", false)).toBe("crosshair");
+    expect(resolveCanvasCursor("breakline", false)).toBe("crosshair");
+    expect(resolveCanvasCursor("vertexCorner", true)).toBe("grab");
+    expect(resolveCanvasCursor("select", false)).toBe("default");
+  });
+});
+
+describe("ToolRail", () => {
+  function renderToolRail(ctx: ReturnType<typeof createEditorContext>): string {
+    return renderWithLiveState(ctx, createElement(ToolRail, { ctx, getToolController: () => null }));
+  }
+
+  test("offers the Vertex Corner tool with its C shortcut", () => {
+    const html = renderToolRail(createEditorContext(createInitialProject()));
+    expect(html).toContain('title="Vertex Corner [C]"');
+  });
+
+  test("the Vertex Corner tool shows its own style pill including Bevel but not Arc", () => {
+    const ctx = createEditorContext(createInitialProject());
+    expect(renderToolRail(ctx)).not.toContain("Vertex corner brush style");
+
+    ctx.ui.getState().setActiveTool("vertexCorner");
+    ctx.ui.getState().setVertexCornerBrushStyle("bevel");
+    const html = renderToolRail(ctx);
+    const pill = html.slice(html.indexOf('aria-label="Vertex corner brush style"'));
+    for (const label of ["Default", "Round", "Sharp", "Pike", "Pinched", "Bevel"]) {
+      expect(pill).toContain(`>${label}</button>`);
+    }
+    expect(pill).not.toContain(">Arc</button>");
+    expect(pill).toContain('aria-pressed="true">Bevel</button>');
+  });
+
+  test("the Breakline Corner brush offers Arc", () => {
+    const ctx = createEditorContext(createInitialProject());
+    ctx.ui.getState().setActiveTool("breakline");
+    ctx.ui.getState().setBreaklineMode("corner");
+    const html = renderToolRail(ctx);
+    const pill = html.slice(html.indexOf('aria-label="Corner brush style"'));
+    expect(pill).toContain(">Arc</button>");
+    expect(pill).not.toContain(">Bevel</button>");
+  });
+});
+
+describe("Inspector RibbonSection", () => {
+  function segmentedGroup(html: string, label: string): string {
+    const start = html.indexOf(`role="group" aria-label="${label}"`);
+    expect(start).toBeGreaterThanOrEqual(0);
+    return html.slice(start, html.indexOf("</div>", start));
+  }
+
+  test("offers a global Vertex Corner Style that defaults to Inherit", () => {
+    const ctx = createEditorContext(createInitialProject());
+    let group = segmentedGroup(renderWithLiveState(ctx, createElement(RibbonSection, { ctx })), "Vertex Corner Style");
+    for (const label of ["Inherit", "Round", "Sharp", "Pike", "Pinched", "Bevel"]) {
+      expect(group).toContain(`>${label}</button>`);
+    }
+    expect(group).toContain('aria-pressed="true">Inherit</button>');
+
+    ctx.doc.getState().setRibbonParams({ vertexCornerStyle: "bevel" });
+    group = segmentedGroup(renderWithLiveState(ctx, createElement(RibbonSection, { ctx })), "Vertex Corner Style");
+    expect(group).toContain('aria-pressed="true">Bevel</button>');
+  });
+
+  test("the global Corner Style offers Arc and shows it selected", () => {
+    const ctx = createEditorContext(createInitialProject());
+    ctx.doc.getState().setRibbonParams({ cornerStyle: "arc" });
+    const group = segmentedGroup(renderWithLiveState(ctx, createElement(RibbonSection, { ctx })), "Corner Style");
+    expect(group).toContain('aria-pressed="true">Arc</button>');
+    expect(group).not.toContain(">Bevel</button>");
+  });
+
+  test("offers a Corner Join control bound to the ribbon stroke", () => {
+    const ctx = createEditorContext(createInitialProject());
+    let group = segmentedGroup(renderWithLiveState(ctx, createElement(RibbonSection, { ctx })), "Corner Join");
+    expect(group).toContain('aria-pressed="true">Round</button>');
+    expect(group).toContain('aria-pressed="false">Miter</button>');
+
+    ctx.doc.getState().setRibbonStroke({ cornerJoin: "miter" });
+    group = segmentedGroup(renderWithLiveState(ctx, createElement(RibbonSection, { ctx })), "Corner Join");
+    expect(group).toContain('aria-pressed="true">Miter</button>');
+  });
+
+  test("Reset all corners counts edge and vertex overrides", () => {
+    const initial = createInitialProject();
+    const corner = initial.vertices.find((v) => v.x === -200 && v.y === -150)!.id;
+    const boundary: [string, string] = [initial.faces[0]!.vertexIds[0]!, initial.faces[0]!.vertexIds[1]!];
+
+    const vertexOnly = createEditorContext(withProjectVertexCornerOverride(initial, corner, "bevel"));
+    expect(renderWithLiveState(vertexOnly, createElement(RibbonSection, { ctx: vertexOnly }))).toContain(
+      "Reset all corners (1)",
+    );
+
+    const both = createEditorContext(
+      withProjectCornerOverride(withProjectVertexCornerOverride(initial, corner, "sharp"), boundary, "round"),
+    );
+    expect(renderWithLiveState(both, createElement(RibbonSection, { ctx: both }))).toContain("Reset all corners (2)");
   });
 });

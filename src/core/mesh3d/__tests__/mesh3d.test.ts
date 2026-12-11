@@ -850,3 +850,46 @@ describe("mesh3d — watertight baseplates (none, rectangle, circle, silhouette)
     }
   });
 });
+
+describe("mesh3d — vertex corners", () => {
+  test("Shield and Sailor's knots sweep to watertight shells with split vertex corners", () => {
+    const shield = new HalfEdgeMesh();
+    const ids = new Map<string, string>();
+    const at = (x: number, y: number): string => {
+      const key = `${x},${y}`;
+      if (!ids.has(key)) {
+        ids.set(key, shield.addVertex({ x, y }).id);
+      }
+      return ids.get(key)!;
+    };
+    for (const [x, y] of [[100, 0], [0, 100], [100, 100], [200, 100], [100, 200]] as const) {
+      shield.addFace([at(x, y), at(x + 100, y), at(x + 100, y + 100), at(x, y + 100)]);
+    }
+    for (const e of shield.getEdges()) {
+      if (shield.getEdgeEndpoints(e.id).every((v) => shield.getVertexEdges(v.id).length === 2)) {
+        shield.setEdgeCornerStyle(e.id, "arc");
+      }
+    }
+    const sailor = generateMatrixMesh({ rows: 2, cols: 5, width: 500, height: 200 });
+
+    for (const mesh of [shield, sailor]) {
+      const topology = solveKnot(mesh);
+      for (const vertexCornerStyle of ["sharp", "pike", "pinched", "bevel"] as const) {
+        const geometry = buildKnotGeometry(mesh, topology, { ribbonWidth: 10, vertexCornerStyle });
+        const res = buildKnotMesh3d(geometry, {
+          profile: "flat",
+          thickness: 5,
+          weaveHeight: 4,
+          quality: "draft",
+          topology,
+        });
+        expect(res.strands.length).toBe(topology.strands.length);
+        for (const s of res.strands) {
+          for (const sh of s.shells) {
+            assertClosedManifold(sh, 1);
+          }
+        }
+      }
+    }
+  });
+});

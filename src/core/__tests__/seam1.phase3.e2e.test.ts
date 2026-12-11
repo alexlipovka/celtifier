@@ -35,27 +35,32 @@ function strandPathData(mesh: HalfEdgeMesh): string {
   return JSON.stringify(geometry.strands);
 }
 
-/** 2x3 matrix with one interior wall carrying a pinched override and a pike boundary edge. */
+/** 2x3 matrix with one interior wall carrying a pinched override and a pike boundary edge, both single bounces. */
 function styledMatrix(): HalfEdgeMesh {
   const mesh = generateMatrixMesh({ rows: 2, cols: 3, width: 300, height: 200 });
-  const wall = edgeNear(mesh, { x: 100, y: 50 });
+  const wall = edgeNear(mesh, { x: 150, y: 100 });
   mesh.setEdgeState(wall, "wall");
   mesh.setEdgeCornerStyle(wall, "pinched");
-  mesh.setEdgeCornerStyle(edgeNear(mesh, { x: 50, y: 0 }), "pike");
+  mesh.setEdgeCornerStyle(edgeNear(mesh, { x: 150, y: 0 }), "pike");
   return mesh;
 }
 
 describe("Seam 1 Phase 3 — corner styles and overrides", () => {
   test("pinched and per-edge overrides change only the curves of their walls, clear on leaving wall, and survive JSON", () => {
     const plain = generateMatrixMesh({ rows: 2, cols: 3, width: 300, height: 200 });
-    plain.setEdgeState(edgeNear(plain, { x: 100, y: 50 }), "wall");
+    plain.setEdgeState(edgeNear(plain, { x: 150, y: 100 }), "wall");
     const styled = styledMatrix();
     expect(strandPathData(styled)).not.toBe(strandPathData(plain));
 
-    // The global pinched style on an un-overridden mesh matches an override on every wall.
-    const globalPinched = buildKnotGeometry(plain, solveKnot(plain), { ...DEFAULT_RIBBON_PARAMS, cornerStyle: "pinched" });
+    // The global pinched style on an un-overridden mesh matches an override on every wall
+    // once vertex corners stop inheriting it.
+    const globalPinched = buildKnotGeometry(plain, solveKnot(plain), {
+      ...DEFAULT_RIBBON_PARAMS,
+      cornerStyle: "pinched",
+      vertexCornerStyle: "round",
+    });
     const everyWall = generateMatrixMesh({ rows: 2, cols: 3, width: 300, height: 200 });
-    everyWall.setEdgeState(edgeNear(everyWall, { x: 100, y: 50 }), "wall");
+    everyWall.setEdgeState(edgeNear(everyWall, { x: 150, y: 100 }), "wall");
     for (const e of everyWall.getEdges()) {
       if (everyWall.getEffectiveEdgeState(e.id) === "wall") everyWall.setEdgeCornerStyle(e.id, "pinched");
     }
@@ -71,9 +76,9 @@ describe("Seam 1 Phase 3 — corner styles and overrides", () => {
     expect(strandPathData(projectDataToMesh(restored))).toBe(strandPathData(styled));
 
     // Flipping the wall back to cross drops its override; the boundary override stays.
-    styled.setEdgeState(edgeNear(styled, { x: 100, y: 50 }), "cross");
+    styled.setEdgeState(edgeNear(styled, { x: 150, y: 100 }), "cross");
     expect(meshToProjectData(styled).cornerOverrides.map((o) => o.cornerStyle)).toEqual(["pike"]);
-    expect(() => styled.setEdgeCornerStyle(edgeNear(styled, { x: 100, y: 50 }), "sharp")).toThrow();
+    expect(() => styled.setEdgeCornerStyle(edgeNear(styled, { x: 150, y: 100 }), "sharp")).toThrow();
   });
 });
 

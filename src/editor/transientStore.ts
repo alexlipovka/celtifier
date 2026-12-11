@@ -29,8 +29,10 @@ export interface DrawDraftState {
   readonly previewError: string | null;
 }
 
+export type BrushKind = "breakline" | "deleteFace" | "vertexCorner";
+
 export interface BrushStrokeState {
-  readonly kind: "breakline" | "deleteFace";
+  readonly kind: BrushKind;
   readonly visitedIds: ReadonlySet<string>;
   readonly latchedEdgeState: EdgeState | null;
 }

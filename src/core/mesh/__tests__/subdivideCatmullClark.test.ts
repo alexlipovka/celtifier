@@ -159,6 +159,40 @@ describe("subdivideCatmullClark", () => {
     expect(out.getEffectiveEdgeState(edgeAt(out, 100, 75))).toBe("straight");
   });
 
+  test("preserves vertex corner overrides on surviving boundary and interior wall->wall corners", () => {
+    const mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 200, height: 200, margin: 0 });
+    const vertAt = (m: HalfEdgeMesh, x: number, y: number) =>
+      m.getVertices().find((v) => Math.abs(v.x - x) < 1e-6 && Math.abs(v.y - y) < 1e-6)!;
+
+    const tl = vertAt(mesh, 0, 0);
+    const center = vertAt(mesh, 100, 100);
+    const north = mesh.findEdgeBetween(center.id, vertAt(mesh, 100, 0).id)!.id;
+    const east = mesh.findEdgeBetween(center.id, vertAt(mesh, 200, 100).id)!.id;
+    mesh.setEdgeState(north, "wall");
+    mesh.setEdgeState(east, "wall");
+    mesh.setVertexCornerStyle(tl.id, "sharp");
+    mesh.setVertexCornerStyle(center.id, "bevel");
+
+    const out = subdivideCatmullClark(mesh, { boundaryMode: "pinCorners" });
+    const outTl = vertAt(out, 0, 0);
+    const outCenter = vertAt(out, 100, 100);
+    expect(out.getVertexCornerStyle(outTl.id)).toBe("sharp");
+    expect(out.getVertexCornerStyle(outCenter.id)).toBe("bevel");
+
+    // Newly introduced edge midpoint and face centroid vertices carry no override
+    expect(out.getVertexCornerStyle(vertAt(out, 50, 0).id)).toBeUndefined();
+    expect(out.getVertexCornerStyle(vertAt(out, 50, 50).id)).toBeUndefined();
+    const styledCount = out.getVertices().filter((v) => out.getVertexCornerStyle(v.id) !== undefined).length;
+    expect(styledCount).toBe(2);
+
+    // Smooth boundary mode shifts the outer corner but still preserves its override
+    const sq = unitSquare();
+    const sqOrigin = vertAt(sq, 0, 0);
+    sq.setVertexCornerStyle(sqOrigin.id, "pike");
+    const smoothed = subdivideCatmullClark(sq, { boundaryMode: "smooth" });
+    expect(smoothed.getVertexCornerStyle(vertAt(smoothed, 12.5, 12.5).id)).toBe("pike");
+  });
+
   test("rejects results above the face cap before building", () => {
     const mesh = generateMatrixMesh({ rows: 2, cols: 2 });
     expect(() => subdivideCatmullClark(mesh, { maxFaces: 15 })).toThrow(/16 faces.*15/);

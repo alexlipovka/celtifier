@@ -123,6 +123,7 @@ interface RecordedDrawCall {
     readonly lineWidth: number;
     readonly lineCap: CanvasLineCap;
     readonly lineJoin: CanvasLineJoin;
+    readonly miterLimit: number;
     readonly globalAlpha: number;
     readonly lineDash: readonly number[];
   };
@@ -138,6 +139,7 @@ function createMockCanvas2DContext() {
     lineWidth: 1,
     lineCap: "butt" as CanvasLineCap,
     lineJoin: "miter" as CanvasLineJoin,
+    miterLimit: 10,
     globalAlpha: 1,
 
     snapshot() {
@@ -147,6 +149,7 @@ function createMockCanvas2DContext() {
         lineWidth: this.lineWidth,
         lineCap: this.lineCap,
         lineJoin: this.lineJoin,
+        miterLimit: this.miterLimit,
         globalAlpha: this.globalAlpha,
         lineDash: [...lineDash],
       };
@@ -621,6 +624,112 @@ describe("Canvas2DRenderer", () => {
       expect(calls.slice(dimIndex).some((c) => c.op === "stroke" && c.args[0] instanceof FakePath2D)).toBe(true);
       // 4 corners + 8 handles
       expect(calls.slice(dimIndex).filter((c) => c.op === "arc").length).toBe(12);
+      renderer.dispose();
+    } finally {
+      globalThis.requestAnimationFrame = origRaf;
+    }
+  });
+
+  test("strokes ribbons with the project's corner join, clamping miters", () => {
+    const origRaf = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = (() => 1) as unknown as typeof requestAnimationFrame;
+    try {
+      const ctx = createEditorContext(createInitialProject());
+      ctx.ui.getState().setShowGrid(false);
+      ctx.ui.getState().setShowMeshOverlay(false);
+      const { canvas, calls } = createMockCanvas(800, 600);
+      const renderer = new Canvas2DRenderer(canvas, ctx);
+      const pathStrokes = () => calls.filter((c) => c.op === "stroke" && c.args[0] instanceof FakePath2D);
+
+      ctx.doc.getState().setRibbonStroke({ cornerJoin: "miter" });
+      calls.length = 0;
+      renderer.renderNow();
+      expect(pathStrokes().length).toBeGreaterThan(0);
+      for (const s of pathStrokes()) {
+        expect(s.state.lineJoin).toBe("miter");
+        expect(s.state.miterLimit).toBe(2.5);
+      }
+
+      ctx.doc.getState().setRibbonStroke({ cornerJoin: "round" });
+      calls.length = 0;
+      renderer.renderNow();
+      expect(pathStrokes().every((s) => s.state.lineJoin === "round")).toBe(true);
+      renderer.dispose();
+    } finally {
+      globalThis.requestAnimationFrame = origRaf;
+    }
+  });
+
+  test("draws distinct arc and bevel glyphs, vertex override cues, and the Vertex Corner hover", () => {
+    const origRaf = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = (() => 1) as unknown as typeof requestAnimationFrame;
+    try {
+      const ctx = createEditorContext(createInitialProject());
+      const mesh = ctx.doc.getState().getDerived().mesh;
+      const corner = mesh.getVertices().find((v) => v.x === -200 && v.y === -150)!;
+      const otherCorner = mesh.getVertices().find((v) => v.x === 200 && v.y === 150)!;
+      const interior = mesh.getVertices().find((v) => !mesh.hasWallCornerAtVertex(v.id))!;
+      const boundary = mesh.getEdges().find((e) => mesh.isBoundaryEdge(e.id))!;
+      const [b0, b1] = mesh.getEdgeEndpoints(boundary.id);
+      ctx.doc.getState().setProject({
+        ...ctx.doc.getState().project,
+        cornerOverrides: [{ vertices: [b0.id, b1.id], cornerStyle: "arc" }],
+        vertexCornerOverrides: [{ vertexId: corner.id, cornerStyle: "bevel" }],
+      });
+      ctx.ui.getState().setShowGrid(false);
+      ctx.ui.getState().setShowMeshOverlay(false);
+      ctx.ui.getState().setActiveTool("vertexCorner");
+
+      const { canvas, calls } = createMockCanvas(800, 600);
+      const renderer = new Canvas2DRenderer(canvas, ctx);
+      const magenta = "#c026d3";
+      const glyphFills = () => calls.filter((c) => c.op === "fill" && c.state.fillStyle === magenta);
+      /** Ops of each path traced since the previous beginPath, ending at a magenta fill. */
+      const glyphPaths = () =>
+        glyphFills().map((fill) => {
+          const end = calls.indexOf(fill);
+          let start = end;
+          while (calls[start]!.op !== "beginPath") start--;
+          return calls.slice(start + 1, end);
+        });
+
+      calls.length = 0;
+      renderer.renderNow();
+      const paths = glyphPaths();
+      expect(paths).toHaveLength(2);
+      const edgeMid = { x: (b0.x + b1.x) / 2, y: (b0.y + b1.y) / 2 };
+      // Arc: a half disc (partial arc, closed) centered on the edge midpoint.
+      const arcGlyph = paths.find((p) => p.some((c) => c.op === "arc"))!;
+      const arcCall = arcGlyph.find((c) => c.op === "arc")!;
+      expect(arcCall.args.slice(0, 2)).toEqual([edgeMid.x, edgeMid.y]);
+      expect(Math.abs((arcCall.args[4] as number) - (arcCall.args[3] as number))).toBeCloseTo(Math.PI);
+      expect(arcGlyph.some((c) => c.op === "closePath")).toBe(true);
+      // Bevel: a chamfered square (octagon) around the overridden vertex.
+      const bevelGlyph = paths.find((p) => p !== arcGlyph)!;
+      const corners = bevelGlyph.filter((c) => c.op === "moveTo" || c.op === "lineTo");
+      expect(corners).toHaveLength(8);
+      const cx = corners.reduce((sum, c) => sum + (c.args[0] as number), 0) / 8;
+      const cy = corners.reduce((sum, c) => sum + (c.args[1] as number), 0) / 8;
+      expect(cx).toBeCloseTo(corner.x);
+      expect(cy).toBeCloseTo(corner.y);
+
+      const hoverRings = () =>
+        calls.filter((c) => c.op === "arc" && c.state.strokeStyle === magenta && c.args[0] === otherCorner.x);
+      ctx.transient.getState().setHover({ hoveredVertexId: otherCorner.id });
+      calls.length = 0;
+      renderer.renderNow();
+      expect(hoverRings().length).toBeGreaterThan(0);
+
+      ctx.transient.getState().setHover({ hoveredVertexId: interior.id });
+      calls.length = 0;
+      renderer.renderNow();
+      expect(calls.some((c) => c.op === "arc" && c.args[0] === interior.x && c.args[1] === interior.y)).toBe(false);
+
+      ctx.ui.getState().setActiveTool("select");
+      ctx.transient.getState().setHover({ hoveredVertexId: otherCorner.id });
+      calls.length = 0;
+      renderer.renderNow();
+      expect(hoverRings()).toHaveLength(0);
       renderer.dispose();
     } finally {
       globalThis.requestAnimationFrame = origRaf;

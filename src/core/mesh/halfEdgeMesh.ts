@@ -12,8 +12,8 @@ import {
   sub,
 } from "../math/index.ts";
 import type { Vec2 } from "../math/index.ts";
-import { isCornerStyle } from "../curves/params.ts";
-import type { CornerStyle } from "../curves/types.ts";
+import { isCornerStyle, isVertexCornerStyle } from "../curves/params.ts";
+import type { CornerStyle, VertexCornerStyle } from "../curves/types.ts";
 import type { Edge, EdgeState, Face, HalfEdge, Vertex } from "./types.ts";
 
 const ANGLE_EPS = 1e-9;
@@ -167,6 +167,15 @@ export class HalfEdgeMesh {
     destMap.delete(destId);
     if (destMap.size === 0) {
       this.outgoingMap.delete(originId);
+    }
+  }
+
+  private pruneInvalidVertexCornerStyles(vertexIds: Iterable<string>): void {
+    for (const vid of vertexIds) {
+      const vertex = this.vertices.get(vid);
+      if (vertex && vertex.cornerStyle !== undefined && !this.hasWallCornerAtVertex(vid)) {
+        delete vertex.cornerStyle;
+      }
     }
   }
 
@@ -327,7 +336,7 @@ export class HalfEdgeMesh {
       if (he) {
         he.face = faceId;
         const edge = this.requireEdge(he.edge);
-        if (edge.state !== "wall") {
+        if (edge.state !== "wall" || edge.cornerStyle === "arc") {
           delete edge.cornerStyle;
         }
       } else {
@@ -394,6 +403,7 @@ export class HalfEdgeMesh {
     for (const vid of orderedIds) {
       this.repairBoundaryPointersAtVertex(vid);
     }
+    this.pruneInvalidVertexCornerStyles(orderedIds);
 
     return face;
   }
@@ -541,6 +551,7 @@ export class HalfEdgeMesh {
         this.repairBoundaryPointersAtVertex(vid);
       }
     }
+    this.pruneInvalidVertexCornerStyles(affectedVertexIds);
   }
 
   getVertex(id: string): Vertex | undefined {
@@ -662,6 +673,8 @@ export class HalfEdgeMesh {
     edge.state = state;
     if (state !== "wall") {
       delete edge.cornerStyle;
+      const [a, b] = this.getEdgeEndpoints(edgeId);
+      this.pruneInvalidVertexCornerStyles([a.id, b.id]);
     }
   }
 
@@ -678,7 +691,7 @@ export class HalfEdgeMesh {
     return this.requireEdge(edgeId).cornerStyle;
   }
 
-  /** Override the global corner style on a boundary edge or interior wall; throws on non-wall edges. */
+  /** Override the global corner style on a boundary edge or interior wall; throws on non-wall edges or interior "arc". */
   setEdgeCornerStyle(edgeId: string, cornerStyle: CornerStyle): void {
     const edge = this.requireEdge(edgeId);
     if (!isCornerStyle(cornerStyle)) {
@@ -687,11 +700,52 @@ export class HalfEdgeMesh {
     if (this.getEffectiveEdgeState(edgeId) !== "wall") {
       throw new Error(`Corner overrides require a wall edge; edge "${edgeId}" is "${edge.state}"`);
     }
+    if (cornerStyle === "arc" && !this.isBoundaryEdge(edgeId)) {
+      throw new Error(`Corner style "arc" is only allowed on boundary edges; edge "${edgeId}" is interior`);
+    }
     edge.cornerStyle = cornerStyle;
   }
 
   clearEdgeCornerStyle(edgeId: string): void {
     delete this.requireEdge(edgeId).cornerStyle;
+  }
+
+  /** True when `vertexId` participates in at least one face-local `wall -> wall` corner. */
+  hasWallCornerAtVertex(vertexId: string): boolean {
+    this.requireVertex(vertexId);
+    for (const he of this.getVertexHalfEdges(vertexId)) {
+      if (he.face === null) {
+        continue;
+      }
+      const prev = this.requireHalfEdge(he.prev);
+      if (
+        this.getEffectiveEdgeState(he.edge) === "wall" &&
+        this.getEffectiveEdgeState(prev.edge) === "wall"
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  getVertexCornerStyle(vertexId: string): VertexCornerStyle | undefined {
+    return this.requireVertex(vertexId).cornerStyle;
+  }
+
+  /** Override the vertex corner style at a vertex with at least one `wall -> wall` corner. */
+  setVertexCornerStyle(vertexId: string, cornerStyle: VertexCornerStyle): void {
+    const vertex = this.requireVertex(vertexId);
+    if (!isVertexCornerStyle(cornerStyle)) {
+      throw new Error(`Invalid vertex cornerStyle "${String(cornerStyle)}"`);
+    }
+    if (!this.hasWallCornerAtVertex(vertexId)) {
+      throw new Error(`Vertex corner overrides require a wall->wall corner at vertex "${vertexId}"`);
+    }
+    vertex.cornerStyle = cornerStyle;
+  }
+
+  clearVertexCornerStyle(vertexId: string): void {
+    delete this.requireVertex(vertexId).cornerStyle;
   }
 
   findEdgeBetween(v0: string, v1: string): Edge | null {

@@ -1,17 +1,42 @@
 import type { KnotTopology, Strand, StrandStep } from "../knot/index.ts";
-import { add, dist, dot, len, neg, normalize, perp, scale, sub } from "../math/index.ts";
+import {
+  add,
+  cross,
+  dist,
+  dot,
+  len,
+  lerp,
+  lineLineIntersection,
+  neg,
+  normalize,
+  perp,
+  pointInPolygon,
+  pointToSegmentDistance,
+  scale,
+  sub,
+} from "../math/index.ts";
 import type { CubicBezier, Vec2 } from "../math/index.ts";
-import type { HalfEdgeMesh } from "../mesh/index.ts";
+import type { HalfEdgeMesh, Vertex } from "../mesh/index.ts";
+import { DEFAULT_MITER_LIMIT } from "../style/params.ts";
 import { resolveRibbonParams } from "./params.ts";
-import type { CornerStyle, RibbonParams, StrandCurve } from "./types.ts";
+import type { CornerStyle, RibbonParams, StrandCurve, VertexCornerStyle } from "./types.ts";
 
 const HANDLE_SCALE = Math.SQRT1_2;
 const SHARP_HANDLE_SCALE = 0.2;
 const PIKE_HANDLE_SCALE = 0.6;
 const PIKE_FORWARD_WEIGHT = 0.25;
 const PINCHED_HANDLE_SCALE = 0.9;
+/** Pike/pinched cusp reach from the vertex, relative to the inset corner point's. */
+const CUSP_REACH_RATIO = 0.5;
 const WALL_CLAMP_FACTOR = 0.4;
 const STRAIGHT_CLAMP_FACTOR = 0.35;
+/** Sagitta of a quarter circle relative to its chord. */
+export const ARC_SAGITTA_RATIO = (Math.SQRT2 - 1) / 2;
+const PARALLEL_EPS = 1e-6;
+const CORNER_MARGIN_RATIO = 1e-6;
+const CLAMP_BISECTION_STEPS = 40;
+// Caps arc handles at a 240 degree arc so near-reversing tangents cannot blow up.
+const MIN_ARC_HALF_COS_SQ = 0.25;
 
 interface TransitionTangents {
   readonly tIn: Vec2;
@@ -127,24 +152,6 @@ function computeStraightTangents(
   };
 }
 
-function computeTransitionTangents(
-  mesh: HalfEdgeMesh,
-  step: StrandStep,
-  pPrev: Vec2,
-  pCurr: Vec2,
-  pNext: Vec2,
-  params: RibbonParams,
-): TransitionTangents {
-  if (step.transition === "cross") {
-    return computeCrossTangents(mesh, step, params.weaveAngleDeg);
-  }
-  if (step.transition === "straight") {
-    return computeStraightTangents(mesh, step, pPrev, pCurr, pNext);
-  }
-  const cornerStyle = mesh.getEdgeCornerStyle(step.targetEdgeId) ?? params.cornerStyle;
-  return computeWallTangents(mesh, step, pPrev, pCurr, pNext, cornerStyle);
-}
-
 function computeStepAnchor(
   mesh: HalfEdgeMesh,
   step: StrandStep,
@@ -171,6 +178,200 @@ function computeStepAnchor(
   return midpoint;
 }
 
+function resolveVertexCornerStyle(
+  mesh: HalfEdgeMesh,
+  vertexId: string,
+  params: RibbonParams,
+): VertexCornerStyle {
+  const override = mesh.getVertexCornerStyle(vertexId);
+  if (override !== undefined) {
+    return override;
+  }
+  if (params.vertexCornerStyle !== "inherit") {
+    return params.vertexCornerStyle;
+  }
+  return params.cornerStyle === "arc" ? "round" : params.cornerStyle;
+}
+
+function resolveWallCornerStyle(mesh: HalfEdgeMesh, edgeId: string, params: RibbonParams): CornerStyle {
+  const style = mesh.getEdgeCornerStyle(edgeId) ?? params.cornerStyle;
+  return style === "arc" && !mesh.isBoundaryEdge(edgeId) ? "round" : style;
+}
+
+function makeCubic(
+  p0: Vec2,
+  t0: Vec2,
+  s0: number,
+  p3: Vec2,
+  t3: Vec2,
+  s3: number,
+  tension: number,
+): CubicBezier {
+  const chordLen = dist(p0, p3);
+  if (chordLen <= 1e-12) {
+    return { p0, p1: p0, p2: p3, p3 };
+  }
+  const baseHandle = chordLen * tension * HANDLE_SCALE;
+  return { p0, p1: add(p0, scale(t0, baseHandle * s0)), p2: sub(p3, scale(t3, baseHandle * s3)), p3 };
+}
+
+/** Line-like cubic from `p0` to `p3`; an end given a tangent leaves (or arrives) along it instead of the chord. */
+function makeBevel(p0: Vec2, t0: Vec2 | null, p3: Vec2, t3: Vec2 | null): CubicBezier {
+  const chordLen = dist(p0, p3);
+  if (chordLen <= 1e-12) {
+    return { p0, p1: p0, p2: p3, p3 };
+  }
+  const chordDir = scale(sub(p3, p0), 1 / chordLen);
+  const h = chordLen / 3;
+  return { p0, p1: add(p0, scale(t0 ?? chordDir, h)), p2: sub(p3, scale(t3 ?? chordDir, h)), p3 };
+}
+
+/**
+ * Cubic approximation of the circular arc from `p0` to `p3` whose travel tangent at one end is
+ * `tangent` (at `p0` when `tangentAtStart`, else at `p3`).
+ */
+function makeCircularArc(p0: Vec2, p3: Vec2, tangent: Vec2, tangentAtStart: boolean): CubicBezier {
+  const chordLen = dist(p0, p3);
+  if (chordLen <= 1e-12) {
+    return { p0, p1: p0, p2: p3, p3 };
+  }
+  const chordDir = scale(sub(p3, p0), 1 / chordLen);
+  const cosPhi = dot(tangent, chordDir);
+  const mirrored = sub(scale(chordDir, 2 * cosPhi), tangent);
+  // h = (4/3) tan(theta/4) r with theta = 2 phi, r = chord / (2 sin phi).
+  const h = chordLen / (3 * Math.max(MIN_ARC_HALF_COS_SQ, (1 + cosPhi) / 2));
+  const t0 = tangentAtStart ? tangent : mirrored;
+  const t3 = tangentAtStart ? mirrored : tangent;
+  return { p0, p1: add(p0, scale(t0, h)), p2: sub(p3, scale(t3, h)), p3 };
+}
+
+function isStrictlyInsidePolygon(p: Vec2, polygon: readonly Vec2[], margin: number): boolean {
+  if (!pointInPolygon(p, polygon, 0)) {
+    return false;
+  }
+  for (let i = 0; i < polygon.length; i++) {
+    if (pointToSegmentDistance(p, polygon[i]!, polygon[(i + 1) % polygon.length]!) <= margin) {
+      return false;
+    }
+  }
+  return true;
+}
+
+interface CornerFrame {
+  readonly vertex: Vec2;
+  readonly u1: Vec2;
+  readonly u2: Vec2;
+  readonly wallForward1: Vec2;
+  readonly wallForward2: Vec2;
+  readonly face: readonly Vec2[];
+  readonly faceCentroid: Vec2;
+  readonly halfSep: number;
+}
+
+/** Intersection of the two inset wall lines, or the anchor midpoint when they are (near) parallel. */
+function insetCornerPoint(frame: CornerFrame): Vec2 {
+  const { u1, u2, wallForward1, wallForward2 } = frame;
+  if (Math.abs(cross(wallForward1, wallForward2)) > PARALLEL_EPS) {
+    const hit = lineLineIntersection(u1, add(u1, wallForward1), u2, add(u2, wallForward2), 0);
+    if (hit) {
+      return hit;
+    }
+  }
+  return lerp(u1, u2, 0.5);
+}
+
+/** The point on `from -> to` nearest `to` that satisfies `accept`, given that `from` does. */
+function bisectToward(from: Vec2, to: Vec2, accept: (p: Vec2) => boolean): Vec2 {
+  let lo = 0;
+  let hi = 1;
+  for (let k = 0; k < CLAMP_BISECTION_STEPS; k++) {
+    const t = (lo + hi) / 2;
+    if (accept(lerp(from, to, t))) {
+      lo = t;
+    } else {
+      hi = t;
+    }
+  }
+  return lerp(from, to, lo);
+}
+
+/**
+ * Pull `candidate` back within the miter reach, strictly inside the face and strictly between `u1`
+ * and `u2` along the walls; when no point fits that wall ordering, only the face bound is kept.
+ */
+function clampCornerPoint(frame: CornerFrame, candidate: Vec2): Vec2 {
+  const { vertex, u1, u2, wallForward1, wallForward2, face, faceCentroid, halfSep } = frame;
+  const maxReach = DEFAULT_MITER_LIMIT * halfSep;
+  const reach = dist(candidate, vertex);
+  const target = reach > maxReach ? add(vertex, scale(sub(candidate, vertex), maxReach / reach)) : candidate;
+
+  const span = dist(u1, u2);
+  const margin = span * CORNER_MARGIN_RATIO;
+  const isInsideFace = (p: Vec2): boolean => isStrictlyInsidePolygon(p, face, margin);
+  const isValid = (p: Vec2): boolean =>
+    dot(sub(p, u1), wallForward1) > margin && dot(sub(u2, p), wallForward2) > margin && isInsideFace(p);
+
+  if (isValid(target)) {
+    return target;
+  }
+  const validStart = [lerp(u1, u2, 0.5), faceCentroid].find(isValid);
+  if (validStart) {
+    return bisectToward(validStart, target, isValid);
+  }
+  return bisectToward(faceCentroid, target, isInsideFace);
+}
+
+function buildVertexCorner(
+  style: VertexCornerStyle,
+  frame: CornerFrame,
+  a1: Vec2,
+  a1Bowed: boolean,
+  a2: Vec2,
+  a2Bowed: boolean,
+  tension: number,
+): CubicBezier[] {
+  const { vertex, wallForward1, wallForward2 } = frame;
+  if (style === "round") {
+    return [makeCubic(a1, wallForward1, 1, a2, wallForward2, 1, tension)];
+  }
+  if (style === "bevel") {
+    return [makeBevel(a1, a1Bowed ? wallForward1 : null, a2, a2Bowed ? wallForward2 : null)];
+  }
+
+  const inset = insetCornerPoint(frame);
+  if (style === "sharp") {
+    const corner = clampCornerPoint(frame, inset);
+    return [
+      a1Bowed ? makeCircularArc(a1, corner, wallForward1, true) : makeBevel(a1, wallForward1, corner, null),
+      a2Bowed ? makeCircularArc(corner, a2, wallForward2, false) : makeBevel(corner, null, a2, wallForward2),
+    ];
+  }
+
+  const inwardBisector = sub(wallForward2, wallForward1);
+  const bisectorIn =
+    len(inwardBisector) > PARALLEL_EPS ? normalize(inwardBisector) : perp(wallForward1);
+  const cusp = clampCornerPoint(frame, add(vertex, scale(bisectorIn, CUSP_REACH_RATIO * dist(inset, vertex))));
+  const tipOut = neg(bisectorIn);
+  let tIn = tipOut;
+  let tOut = bisectorIn;
+  let tipScale = PINCHED_HANDLE_SCALE;
+  if (style === "pike") {
+    const forwardBias = scale(normalize(sub(a2, a1)), PIKE_FORWARD_WEIGHT);
+    tIn = normalize(add(tipOut, forwardBias));
+    tOut = normalize(add(bisectorIn, forwardBias));
+    tipScale = PIKE_HANDLE_SCALE;
+  }
+  return [
+    a1Bowed ? makeCircularArc(a1, cusp, wallForward1, true) : makeCubic(a1, wallForward1, 1, cusp, tIn, tipScale, tension),
+    a2Bowed ? makeCircularArc(cusp, a2, wallForward2, false) : makeCubic(cusp, tOut, tipScale, a2, wallForward2, 1, tension),
+  ];
+}
+
+function sharedCornerVertex(mesh: HalfEdgeMesh, step: StrandStep): Vertex {
+  const startHe = mesh.requireHalfEdge(step.halfEdgeId);
+  return step.dir === 1 ? mesh.getHalfEdgeDest(startHe.id) : mesh.requireVertex(startHe.origin);
+}
+
 function buildCurveForStrand(
   mesh: HalfEdgeMesh,
   strand: Strand,
@@ -179,13 +380,30 @@ function buildCurveForStrand(
   const steps = strand.steps;
   const n = steps.length;
   if (n === 0) {
-    return { strandId: strand.id, segments: [] };
+    return { strandId: strand.id, segments: [], stepEndSegmentIndices: [] };
   }
 
+  const isWall = (i: number): boolean => steps[(i + n) % n]!.transition === "wall";
+  const isCorner = (i: number): boolean => isWall(i - 1) && isWall(i);
+
   const halfSep = (params.ribbonWidth + params.crossingGap) / 2;
-  const points: Vec2[] = new Array<Vec2>(n);
+  // insetAnchors[i] is the unbowed anchor at the start of step i; anchors[i] adds "arc" bowing.
+  const insetAnchors: Vec2[] = new Array<Vec2>(n);
+  const anchors: Vec2[] = new Array<Vec2>(n);
+  const bowed: boolean[] = new Array<boolean>(n).fill(false);
   for (let i = 0; i < n; i++) {
-    points[i] = computeStepAnchor(mesh, steps[i]!, steps[(i - 1 + n) % n]!, halfSep);
+    insetAnchors[i] = computeStepAnchor(mesh, steps[i]!, steps[(i - 1 + n) % n]!, halfSep);
+    anchors[i] = insetAnchors[i]!;
+  }
+  for (let i = 0; i < n; i++) {
+    const step = steps[i]!;
+    if (step.transition !== "wall" || resolveWallCornerStyle(mesh, step.targetEdgeId, params) !== "arc") {
+      continue;
+    }
+    const nextIdx = (i + 1) % n;
+    const { outNormal, edgeLen } = getEdgeFrame(mesh, step.targetHalfEdgeId);
+    anchors[nextIdx] = add(insetAnchors[nextIdx]!, scale(outNormal, ARC_SAGITTA_RATIO * edgeLen));
+    bowed[nextIdx] = true;
   }
 
   const startTangents: Vec2[] = new Array<Vec2>(n);
@@ -197,41 +415,71 @@ function buildCurveForStrand(
     const step = steps[i]!;
     const nextIdx = (i + 1) % n;
     const afterNextIdx = (i + 2) % n;
-    const trans = computeTransitionTangents(
-      mesh,
-      step,
-      points[i]!,
-      points[nextIdx]!,
-      points[afterNextIdx]!,
-      params,
-    );
+    let trans: TransitionTangents;
+    if (step.transition === "cross") {
+      trans = computeCrossTangents(mesh, step, params.weaveAngleDeg);
+    } else if (step.transition === "straight") {
+      trans = computeStraightTangents(mesh, step, anchors[i]!, anchors[nextIdx]!, anchors[afterNextIdx]!);
+    } else {
+      const inVertexCorner = isWall(i - 1) || isWall(i + 1);
+      const edgeStyle = resolveWallCornerStyle(mesh, step.targetEdgeId, params);
+      const style: CornerStyle = inVertexCorner || edgeStyle === "arc" ? "round" : edgeStyle;
+      trans = computeWallTangents(mesh, step, anchors[i]!, anchors[nextIdx]!, anchors[afterNextIdx]!, style);
+    }
     endTangents[i] = trans.tIn;
     endScales[i] = trans.inScale;
     startTangents[nextIdx] = trans.tOut;
     startScales[nextIdx] = trans.outScale;
   }
 
-  const segments: CubicBezier[] = new Array<CubicBezier>(n);
+  const segments: CubicBezier[] = [];
+  const stepEndSegmentIndices: number[] = new Array<number>(n);
   for (let i = 0; i < n; i++) {
     const nextIdx = (i + 1) % n;
-    const p0 = points[i]!;
-    const p3 = points[nextIdx]!;
-    const chordLen = dist(p0, p3);
-    if (chordLen <= 1e-12) {
-      segments[i] = { p0, p1: p0, p2: p3, p3 };
-      continue;
+    if (isCorner(i)) {
+      const step = steps[i]!;
+      const vertex = sharedCornerVertex(mesh, step);
+      const frame: CornerFrame = {
+        vertex,
+        u1: insetAnchors[i]!,
+        u2: insetAnchors[nextIdx]!,
+        wallForward1: startTangents[i]!,
+        wallForward2: endTangents[i]!,
+        face: mesh.getFaceVertices(step.faceId),
+        faceCentroid: mesh.getFaceCentroid(step.faceId),
+        halfSep,
+      };
+      segments.push(
+        ...buildVertexCorner(
+          resolveVertexCornerStyle(mesh, vertex.id, params),
+          frame,
+          anchors[i]!,
+          bowed[i]!,
+          anchors[nextIdx]!,
+          bowed[nextIdx]!,
+          params.tension,
+        ),
+      );
+    } else {
+      segments.push(
+        makeCubic(
+          anchors[i]!,
+          startTangents[i]!,
+          startScales[i]!,
+          anchors[nextIdx]!,
+          endTangents[i]!,
+          endScales[i]!,
+          params.tension,
+        ),
+      );
     }
-    const baseHandle = chordLen * params.tension * HANDLE_SCALE;
-    const h0 = baseHandle * startScales[i]!;
-    const h1 = baseHandle * endScales[i]!;
-    const p1 = add(p0, scale(startTangents[i]!, h0));
-    const p2 = sub(p3, scale(endTangents[i]!, h1));
-    segments[i] = { p0, p1, p2, p3 };
+    stepEndSegmentIndices[i] = segments.length - 1;
   }
 
   return {
     strandId: strand.id,
     segments,
+    stepEndSegmentIndices,
   };
 }
 

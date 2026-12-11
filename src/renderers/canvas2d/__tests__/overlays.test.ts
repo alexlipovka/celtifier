@@ -10,6 +10,7 @@ import {
   getExtrudePreview,
   getSnapMarkerSize,
   getSymmetryOverlayLines,
+  getVertexCornerOverrideMarkers,
   getViewWorldBounds,
   shouldShowCornerIndicators,
 } from "../overlays.ts";
@@ -34,6 +35,17 @@ describe("corner override indicators", () => {
     expect(shouldShowCornerIndicators({ showMeshOverlay: false, activeTool: "breakline", breaklineMode: "corner" })).toBe(true);
     expect(shouldShowCornerIndicators({ showMeshOverlay: false, activeTool: "breakline", breaklineMode: "wall" })).toBe(false);
     expect(shouldShowCornerIndicators({ showMeshOverlay: false, activeTool: "draw", breaklineMode: "corner" })).toBe(false);
+  });
+
+  test("always show while the Vertex Corner tool is active", () => {
+    expect(shouldShowCornerIndicators({ showMeshOverlay: false, activeTool: "vertexCorner", breaklineMode: "toggle" })).toBe(true);
+  });
+
+  test("one vertex marker per overridden vertex, at the vertex", () => {
+    const { mesh, b } = unitSquareMesh();
+    expect(getVertexCornerOverrideMarkers(mesh)).toEqual([]);
+    mesh.setVertexCornerStyle(b.id, "bevel");
+    expect(getVertexCornerOverrideMarkers(mesh)).toEqual([{ vertexId: b.id, cornerStyle: "bevel", position: { x: 10, y: 0 } }]);
   });
 
   test("one marker per overridden edge, at its midpoint", () => {

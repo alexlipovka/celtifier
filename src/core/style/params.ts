@@ -1,6 +1,7 @@
 import { getPaletteColors, STRAND_PALETTE_IDS } from "./palettes.ts";
 import type {
   ColorMode,
+  CornerJoin,
   ProjectStyle,
   ResolvedTheme,
   RibbonStrokeStyle,
@@ -8,14 +9,22 @@ import type {
 } from "./types.ts";
 
 export const RIBBON_STYLES: readonly RibbonStyle[] = ["solid", "outlined", "double"];
+export const CORNER_JOINS: readonly CornerJoin[] = ["round", "miter"];
+export const DEFAULT_MITER_LIMIT = 2.5;
+const VALID_CORNER_JOINS: ReadonlySet<CornerJoin> = new Set(CORNER_JOINS);
 const COLOR_MODES: readonly ColorMode[] = ["single", "palette"];
 const STRAND_INDEX_KEY = /^(0|[1-9]\d*)$/;
+
+export function isCornerJoin(value: unknown): value is CornerJoin {
+  return typeof value === "string" && VALID_CORNER_JOINS.has(value as CornerJoin);
+}
 
 export const DEFAULT_RIBBON_STROKE_STYLE: RibbonStrokeStyle = {
   ribbonStyle: "solid",
   outlineWidth: 1.5,
   outlineColor: null,
   doubleGapRatio: 0.4,
+  cornerJoin: "round",
 };
 
 export const DEFAULT_PROJECT_STYLE: ProjectStyle = {
@@ -45,12 +54,16 @@ export function resolveRibbonStrokeStyle(style?: Partial<RibbonStrokeStyle>): Ri
     outlineColor:
       style?.outlineColor !== undefined ? style.outlineColor : DEFAULT_RIBBON_STROKE_STYLE.outlineColor,
     doubleGapRatio: style?.doubleGapRatio ?? DEFAULT_RIBBON_STROKE_STYLE.doubleGapRatio,
+    cornerJoin: style?.cornerJoin !== undefined ? style.cornerJoin : DEFAULT_RIBBON_STROKE_STYLE.cornerJoin,
   };
 
   if (!RIBBON_STYLES.includes(resolved.ribbonStyle)) {
     throw new Error(
       `ribbonStyle must be "solid", "outlined", or "double", received ${String(resolved.ribbonStyle)}`,
     );
+  }
+  if (!isCornerJoin(resolved.cornerJoin)) {
+    throw new Error(`cornerJoin must be "round" or "miter", received ${String(resolved.cornerJoin)}`);
   }
   const { outlineWidth, doubleGapRatio } = resolved;
   if (typeof outlineWidth !== "number" || !Number.isFinite(outlineWidth) || outlineWidth <= 0) {

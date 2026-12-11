@@ -8,6 +8,7 @@ import type {
   KnotGeometry,
   RibbonParams,
   Vec2,
+  VertexCornerStyle,
 } from "../../core/index.ts";
 import { getSymmetryAxes, getSymmetryTransforms } from "../../editor/tools/symmetry.ts";
 import type { SymmetryConfig } from "../../editor/tools/symmetry.ts";
@@ -36,11 +37,31 @@ export interface CornerOverrideMarker {
   readonly mid: Vec2;
 }
 
+export interface VertexCornerOverrideMarker {
+  readonly vertexId: string;
+  readonly cornerStyle: VertexCornerStyle;
+  readonly position: Vec2;
+}
+
 /** Corner cues show with the mesh overlay, and always while painting corners. */
 export function shouldShowCornerIndicators(
   ui: Pick<UiStoreState, "showMeshOverlay" | "activeTool" | "breaklineMode">,
 ): boolean {
-  return ui.showMeshOverlay || (ui.activeTool === "breakline" && ui.breaklineMode === "corner");
+  return (
+    ui.showMeshOverlay ||
+    ui.activeTool === "vertexCorner" ||
+    (ui.activeTool === "breakline" && ui.breaklineMode === "corner")
+  );
+}
+
+export function getVertexCornerOverrideMarkers(mesh: HalfEdgeMesh): VertexCornerOverrideMarker[] {
+  const markers: VertexCornerOverrideMarker[] = [];
+  for (const vertex of mesh.getVertices()) {
+    if (vertex.cornerStyle !== undefined) {
+      markers.push({ vertexId: vertex.id, cornerStyle: vertex.cornerStyle, position: { x: vertex.x, y: vertex.y } });
+    }
+  }
+  return markers;
 }
 
 export function getCornerOverrideMarkers(mesh: HalfEdgeMesh): CornerOverrideMarker[] {
