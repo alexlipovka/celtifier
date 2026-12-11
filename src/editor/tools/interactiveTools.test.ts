@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Vec2 } from "../../core/index.ts";
-import { click, edgeAt, makeGridContext } from "./toolTestFixtures.ts";
+import { click, edgeAt, hasVertex, makeGridContext } from "./toolTestFixtures.ts";
 
 describe("Breakline Corner brush", () => {
   test("paints boundary and interior wall edges, ignores non-wall edges, and undoes the stroke in 1 step", () => {
@@ -96,6 +96,19 @@ describe("symmetry replication in brushes", () => {
     expect(project.vertices.some((v) => v.x === 200 && v.y === -100)).toBe(true);
     ctx.doc.getState().undo();
     expect(ctx.doc.getState().project.faces).toHaveLength(4);
+  });
+
+  test("draw face with vertex snap off does not weld onto nearby vertices", () => {
+    const { ctx, controller } = makeMirrored();
+    ctx.ui.getState().setVertexSnapEnabled(false);
+    ctx.ui.getState().setActiveTool("draw");
+    ctx.ui.getState().setDrawMode("quad");
+    for (const p of [{ x: -200, y: -100 }, { x: -105, y: -100 }, { x: -105, y: 0 }, { x: -200, y: 0 }]) {
+      click(controller, p);
+    }
+    expect(ctx.doc.getState().project.faces).toHaveLength(6);
+    expect(hasVertex(ctx, { x: -105, y: -100 })).toBe(true);
+    expect(hasVertex(ctx, { x: 105, y: -100 })).toBe(true);
   });
 
   test("draw face is rejected whole when a mirrored copy is invalid", () => {

@@ -70,6 +70,24 @@ describe("Extrude tool", () => {
     expect(hasVertex(ctx, { x: 196, y: 103 })).toBe(false);
   });
 
+  test("does not weld the pulled corners when vertex snap is off", () => {
+    const { ctx, controller } = makeExtrude({ x: 0, y: 0 }, 2, 2);
+    ctx.ui.getState().setActiveTool("deleteFace");
+    click(controller, { x: 150, y: 50 }); // remove the top-right cell
+    ctx.ui.getState().setActiveTool("extrude");
+    ctx.ui.getState().setVertexSnapEnabled(false);
+
+    controller.onPointerDown({ x: 100, y: 50 });
+    controller.onPointerMove({ x: 196, y: 47 });
+    const draft = ctx.transient.getState().extrudeDraft!;
+    expect(draft.valid).toBe(true);
+    expect([draft.weldV0Id, draft.weldV1Id]).toEqual([null, null]);
+    controller.onPointerUp({ x: 196, y: 47 });
+
+    expect(ctx.doc.getState().project.faces).toHaveLength(4);
+    expect(hasVertex(ctx, { x: 196, y: 97 })).toBe(true);
+  });
+
   test("an invalid quad previews red, warns, and commits nothing", () => {
     const { ctx, controller } = makeExtrude();
     controller.onPointerDown({ x: 50, y: 0 });

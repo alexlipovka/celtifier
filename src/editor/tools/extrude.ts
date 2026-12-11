@@ -46,6 +46,7 @@ export interface ExtrudeUpdateInput {
   readonly camera: CameraState;
   readonly symmetry: SymmetryConfig;
   readonly tolerance: number;
+  readonly weldTolerance: number;
 }
 
 function snapScalar(value: number, ui: SnapUiSettings): number {
@@ -125,7 +126,7 @@ export function computeExtrudeDraft(input: ExtrudeUpdateInput): ExtrudeDraftStat
     return draft;
   }
   const trial = projectDataToMesh(meshToProjectData(mesh));
-  const res = applyExtrudeDraft(trial, draft, input.symmetry, input.tolerance);
+  const res = applyExtrudeDraft(trial, draft, input.symmetry, input.tolerance, input.weldTolerance);
   return res.ok ? { ...draft, valid: true } : { ...draft, error: res.error };
 }
 
@@ -135,6 +136,7 @@ export function applyExtrudeDraft(
   draft: ExtrudeDraftState,
   symmetry: SymmetryConfig,
   tolerance: number,
+  weldTolerance: number,
 ): SymmetricFacesResult {
-  return addSymmetricFaces(mesh, getExtrudeQuad(mesh, draft), symmetry, tolerance);
+  return addSymmetricFaces(mesh, getExtrudeQuad(mesh, draft), symmetry, tolerance, weldTolerance);
 }

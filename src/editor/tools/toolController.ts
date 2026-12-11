@@ -19,6 +19,7 @@ import { resolveSnap } from "./snap.ts";
 import { dragSymmetryAngle, dragSymmetryOrigin, hitTestSymmetryGizmo } from "./symmetryGizmo.ts";
 import {
   addSymmetricFaces,
+  EXACT_WELD_TOLERANCE,
   computeSymmetricVertexMoves,
   findSymmetricEdges,
   findSymmetricFaces,
@@ -37,6 +38,14 @@ export function getSymmetryTolerance(
   camera: CameraState,
 ): number {
   return ui.vertexSnapRadiusPx / camera.zoom;
+}
+
+/** Weld distance for new faces: the symmetry tolerance with vertex snap on, coincident points only with it off. */
+export function getWeldTolerance(
+  ui: Pick<UiStoreState, "vertexSnapEnabled" | "vertexSnapRadiusPx">,
+  camera: CameraState,
+): number {
+  return ui.vertexSnapEnabled ? getSymmetryTolerance(ui, camera) : EXACT_WELD_TOLERANCE;
 }
 
 export interface PointerModifiers {
@@ -209,7 +218,13 @@ function commitDrawFace(ctx: EditorContext, candidatePoints: readonly DrawDraftP
 
   if (ui.symmetry.mode !== "off") {
     const tolerance = getSymmetryTolerance(ui, transient.camera);
-    const res = addSymmetricFaces(mesh, candidatePoints.map((pt) => pt.position), ui.symmetry, tolerance);
+    const res = addSymmetricFaces(
+      mesh,
+      candidatePoints.map((pt) => pt.position),
+      ui.symmetry,
+      tolerance,
+      getWeldTolerance(ui, transient.camera),
+    );
     if (!res.ok) {
       transient.setDrawDraft({ ...transient.drawDraft, previewValid: false, previewError: res.error });
       ui.setWarningMessage(`Symmetric copy is invalid: ${res.error}`);
@@ -716,6 +731,7 @@ export class EditorToolController {
       camera: transient.camera,
       symmetry: this.getSymmetry(),
       tolerance: this.getSymmetryTolerance(),
+      weldTolerance: getWeldTolerance(ui, transient.camera),
     });
     transient.setExtrudeDraft(draft);
     if (draft.error !== null) {
@@ -765,7 +781,13 @@ export class EditorToolController {
     const doc = this.ctx.doc.getState();
     const project = doc.project;
     const mesh = projectDataToMesh(project);
-    const res = applyExtrudeDraft(mesh, draft, this.getSymmetry(), this.getSymmetryTolerance());
+    const res = applyExtrudeDraft(
+      mesh,
+      draft,
+      this.getSymmetry(),
+      this.getSymmetryTolerance(),
+      getWeldTolerance(this.ctx.ui.getState(), this.ctx.transient.getState().camera),
+    );
     if (!res.ok) {
       this.ctx.ui.getState().setWarningMessage(res.error);
       return;
