@@ -97,9 +97,7 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
   const inspectorOpen = useStore(ctx.ui, (s) => s.inspectorOpen);
   const themePreference = useStore(ctx.ui, (s) => s.themePreference);
   const systemDark = useStore(ctx.ui, (s) => s.systemDark);
-  const customInkColor = useStore(ctx.ui, (s) => s.customInkColor);
-  const customBackgroundColor = useStore(ctx.ui, (s) => s.customBackgroundColor);
-  const colorByStrand = useStore(ctx.ui, (s) => s.colorByStrand);
+  const projectStyle = useStore(ctx.doc, (s) => s.project.style);
   const vertexSnapEnabled = useStore(ctx.ui, (s) => s.vertexSnapEnabled);
   const vertexSnapRadiusPx = useStore(ctx.ui, (s) => s.vertexSnapRadiusPx);
   const gridSnapEnabled = useStore(ctx.ui, (s) => s.gridSnapEnabled);
@@ -141,13 +139,8 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
     );
   }
 
-  const colors = resolveUiCanvasColors({
-    themePreference,
-    systemDark,
-    customBackgroundColor,
-    customInkColor,
-  });
-  const hasCustomColors = customInkColor !== null || customBackgroundColor !== null;
+  const colors = resolveUiCanvasColors({ themePreference, systemDark }, projectStyle);
+  const hasCustomColors = projectStyle.inkColor !== null || projectStyle.backgroundColor !== null;
 
   const startSliderTransaction = (): void => {
     txCleanupRef.current?.();
@@ -458,7 +451,7 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
                   type="color"
                   className="studio-color-input"
                   value={colors.inkColor}
-                  onChange={(e) => ctx.ui.getState().setCustomInkColor(e.target.value)}
+                  onChange={(e) => ctx.doc.getState().setProjectStyle({ inkColor: e.target.value })}
                 />
               </label>
 
@@ -468,7 +461,7 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
                   type="color"
                   className="studio-color-input"
                   value={colors.backgroundColor}
-                  onChange={(e) => ctx.ui.getState().setCustomBackgroundColor(e.target.value)}
+                  onChange={(e) => ctx.doc.getState().setProjectStyle({ backgroundColor: e.target.value })}
                 />
               </label>
             </div>
@@ -477,7 +470,7 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
               type="button"
               className="studio-btn studio-btn-subtle studio-btn-block"
               disabled={!hasCustomColors}
-              onClick={() => ctx.ui.getState().resetColorsToTheme()}
+              onClick={() => ctx.doc.getState().setProjectStyle({ inkColor: null, backgroundColor: null })}
             >
               Reset to theme
             </button>
@@ -486,8 +479,10 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
               <span>Color by Strand</span>
               <input
                 type="checkbox"
-                checked={colorByStrand}
-                onChange={(e) => ctx.ui.getState().setColorByStrand(e.target.checked)}
+                checked={projectStyle.colorMode === "palette"}
+                onChange={(e) =>
+                  ctx.doc.getState().setProjectStyle({ colorMode: e.target.checked ? "palette" : "single" })
+                }
               />
             </label>
           </div>

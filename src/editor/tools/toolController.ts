@@ -2,6 +2,7 @@ import { dist, meshToProjectData, pointInPolygon, projectDataToMesh } from "../.
 import type { Edge, EdgeState, HalfEdgeMesh, ProjectData, Vec2, Vertex } from "../../core/index.ts";
 import type { EditorContext } from "../index.ts";
 import { hitTestStrand } from "../pipeline.ts";
+import { withProjectEdgeState } from "../projectEdits.ts";
 import { normalizeZero } from "../transientStore.ts";
 import type { CameraState, DrawDraftPoint, HoverState } from "../transientStore.ts";
 import type { BreaklineMode, UiStoreState } from "../uiStore.ts";
@@ -74,29 +75,7 @@ function withUpdatedEdgeState(
   nextState: EdgeState,
 ): ProjectData {
   const [v0, v1] = mesh.getEdgeEndpoints(edgeId);
-  let found = false;
-  let changed = false;
-  const edgeStates = project.edgeStates.map((entry) => {
-    const matches =
-      (entry.vertices[0] === v0.id && entry.vertices[1] === v1.id) ||
-      (entry.vertices[0] === v1.id && entry.vertices[1] === v0.id);
-    if (!matches) {
-      return entry;
-    }
-    found = true;
-    if (entry.state === nextState) {
-      return entry;
-    }
-    changed = true;
-    return { vertices: entry.vertices, state: nextState };
-  });
-
-  if (!found) {
-    changed = true;
-    edgeStates.push({ vertices: [v0.id, v1.id], state: nextState });
-  }
-
-  return changed ? { ...project, edgeStates } : project;
+  return withProjectEdgeState(project, [v0.id, v1.id], nextState);
 }
 
 function findFaceAtPoint(mesh: HalfEdgeMesh, worldPt: Vec2): string | null {

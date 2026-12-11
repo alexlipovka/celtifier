@@ -1,8 +1,11 @@
-import { deserializeProject, serializeProject } from "../core/index.ts";
+import { deserializeProject, resolveProjectStyle, serializeProject } from "../core/index.ts";
+import type { ProjectStyle } from "../core/index.ts";
 import type { ProjectData } from "../core/index.ts";
 import type { EditorContext } from "./index.ts";
 import { createInitialProject } from "./pipeline.ts";
 import type { ThemePreference } from "./theme.ts";
+import { resolveSymmetryConfig } from "./tools/symmetry.ts";
+import type { SymmetryConfig } from "./tools/symmetry.ts";
 import { sanitizeGridSpacing, sanitizeSnapRadius } from "./uiStore.ts";
 import type { UiPreferences } from "./uiStore.ts";
 
@@ -31,39 +34,66 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isNullableString(value: unknown): value is string | null {
-  return value === null || typeof value === "string";
+function isNullableColor(value: unknown): value is string | null {
+  return value === null || (typeof value === "string" && value.trim().length > 0);
 }
 
-function parseUiPreferences(raw: string | null): Partial<UiPreferences> {
+function parsePrefsRecord(raw: string | null): Record<string, unknown> {
   if (raw === null) {
     return {};
   }
-
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(raw);
+    const parsed: unknown = JSON.parse(raw);
+    return isPlainRecord(parsed) ? parsed : {};
   } catch {
     return {};
   }
+}
 
-  if (!isPlainRecord(parsed)) {
-    return {};
+function sanitizeSymmetry(value: unknown): SymmetryConfig | null {
+  if (!isPlainRecord(value)) {
+    return null;
   }
+  try {
+    return resolveSymmetryConfig(value as Partial<SymmetryConfig>);
+  } catch {
+    return null;
+  }
+}
 
+/** Style patch from the legacy color keys of ui-prefs, which a v1 project adopts on load. */
+function legacyStylePatch(parsed: Record<string, unknown>): Partial<ProjectStyle> {
+  const patch: { -readonly [K in keyof ProjectStyle]?: ProjectStyle[K] } = {};
+  if (isNullableColor(parsed.customInkColor)) {
+    patch.inkColor = parsed.customInkColor;
+  }
+  if (isNullableColor(parsed.customBackgroundColor)) {
+    patch.backgroundColor = parsed.customBackgroundColor;
+  }
+  if (typeof parsed.colorByStrand === "boolean") {
+    patch.colorMode = parsed.colorByStrand ? "palette" : "single";
+  }
+  return patch;
+}
+
+function isV1ProjectJson(raw: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return isPlainRecord(parsed) && parsed.version === 1;
+  } catch {
+    return false;
+  }
+}
+
+function parseUiPreferences(parsed: Record<string, unknown>): Partial<UiPreferences> {
   const prefs: { -readonly [K in keyof UiPreferences]?: UiPreferences[K] } = {};
 
   if (typeof parsed.themePreference === "string" && VALID_THEME_PREFERENCES.has(parsed.themePreference)) {
     prefs.themePreference = parsed.themePreference as ThemePreference;
   }
-  if (isNullableString(parsed.customInkColor)) {
-    prefs.customInkColor = parsed.customInkColor;
-  }
-  if (isNullableString(parsed.customBackgroundColor)) {
-    prefs.customBackgroundColor = parsed.customBackgroundColor;
-  }
-  if (typeof parsed.colorByStrand === "boolean") {
-    prefs.colorByStrand = parsed.colorByStrand;
+  const symmetry = sanitizeSymmetry(parsed.symmetry);
+  if (symmetry !== null) {
+    prefs.symmetry = symmetry;
   }
   if (typeof parsed.vertexSnapEnabled === "boolean") {
     prefs.vertexSnapEnabled = parsed.vertexSnapEnabled;
@@ -118,7 +148,8 @@ export function loadWorkspace(storage: StorageAdapter | null): LoadedWorkspace {
   }
 
   const prefsRead = safeReadStorage(storage, UI_PREFS_STORAGE_KEY);
-  const uiPrefs = prefsRead.ok ? parseUiPreferences(prefsRead.value) : {};
+  const prefsRecord = prefsRead.ok ? parsePrefsRecord(prefsRead.value) : {};
+  const uiPrefs = parseUiPreferences(prefsRecord);
 
   const projectRead = safeReadStorage(storage, PROJECT_STORAGE_KEY);
   if (!projectRead.ok) {
@@ -138,7 +169,10 @@ export function loadWorkspace(storage: StorageAdapter | null): LoadedWorkspace {
   }
 
   try {
-    const project = deserializeProject(projectRead.value);
+    let project = deserializeProject(projectRead.value);
+    if (isV1ProjectJson(projectRead.value)) {
+      project = { ...project, style: resolveProjectStyle({ ...project.style, ...legacyStylePatch(prefsRecord) }) };
+    }
     return {
       project,
       uiPrefs,

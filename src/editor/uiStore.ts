@@ -1,5 +1,7 @@
 import { create } from "zustand";
 import type { ThemePreference } from "./theme.ts";
+import { DEFAULT_SYMMETRY_CONFIG, resolveSymmetryConfig } from "./tools/symmetry.ts";
+import type { SymmetryConfig } from "./tools/symmetry.ts";
 
 export type EditorTool = "select" | "draw" | "breakline" | "deleteFace" | "pan";
 export type DrawMode = "quad" | "polygon";
@@ -10,9 +12,6 @@ export const MAX_VERTEX_SNAP_RADIUS_PX = 40;
 
 export interface UiPreferences {
   readonly themePreference: ThemePreference;
-  readonly customInkColor: string | null;
-  readonly customBackgroundColor: string | null;
-  readonly colorByStrand: boolean;
   readonly vertexSnapEnabled: boolean;
   readonly vertexSnapRadiusPx: number;
   readonly gridSnapEnabled: boolean;
@@ -20,6 +19,7 @@ export interface UiPreferences {
   readonly showMeshOverlay: boolean;
   readonly showGrid: boolean;
   readonly inspectorOpen: boolean;
+  readonly symmetry: SymmetryConfig;
 }
 
 export interface UiStoreState extends UiPreferences {
@@ -36,11 +36,6 @@ export interface UiStoreState extends UiPreferences {
   togglePinnedStrandId: (strandId: string) => void;
   setThemePreference: (pref: ThemePreference) => void;
   setSystemDark: (systemDark: boolean) => void;
-  setCustomInkColor: (color: string | null) => void;
-  setCustomBackgroundColor: (color: string | null) => void;
-  resetColorsToTheme: () => void;
-  setColorByStrand: (enabled: boolean) => void;
-  toggleColorByStrand: () => void;
   setVertexSnapEnabled: (enabled: boolean) => void;
   toggleVertexSnapEnabled: () => void;
   setVertexSnapRadiusPx: (radiusPx: number) => void;
@@ -53,6 +48,9 @@ export interface UiStoreState extends UiPreferences {
   toggleShowGrid: () => void;
   setInspectorOpen: (open: boolean) => void;
   toggleInspectorOpen: () => void;
+  setSymmetry: (patch: Partial<SymmetryConfig>) => void;
+  /** Move the symmetry origin back to (0, 0) and the angle to 0, keeping mode and order. */
+  resetSymmetry: () => void;
   setWarningMessage: (message: string | null) => void;
   clearWarning: () => void;
   extractUiPreferences: () => UiPreferences;
@@ -102,9 +100,6 @@ export function createUiStore() {
     pinnedStrandId: null,
     themePreference: "system",
     systemDark: false,
-    customInkColor: null,
-    customBackgroundColor: null,
-    colorByStrand: false,
     vertexSnapEnabled: true,
     vertexSnapRadiusPx: 12,
     gridSnapEnabled: false,
@@ -112,6 +107,7 @@ export function createUiStore() {
     showMeshOverlay: true,
     showGrid: true,
     inspectorOpen: true,
+    symmetry: DEFAULT_SYMMETRY_CONFIG,
     warningMessage: null,
 
     setActiveTool: (activeTool) => set({ activeTool }),
@@ -124,11 +120,6 @@ export function createUiStore() {
       })),
     setThemePreference: (themePreference) => set({ themePreference }),
     setSystemDark: (systemDark) => set({ systemDark }),
-    setCustomInkColor: (customInkColor) => set({ customInkColor }),
-    setCustomBackgroundColor: (customBackgroundColor) => set({ customBackgroundColor }),
-    resetColorsToTheme: () => set({ customInkColor: null, customBackgroundColor: null }),
-    setColorByStrand: (colorByStrand) => set({ colorByStrand }),
-    toggleColorByStrand: () => set((state) => ({ colorByStrand: !state.colorByStrand })),
     setVertexSnapEnabled: (vertexSnapEnabled) => set({ vertexSnapEnabled }),
     toggleVertexSnapEnabled: () =>
       set((state) => ({ vertexSnapEnabled: !state.vertexSnapEnabled })),
@@ -142,6 +133,15 @@ export function createUiStore() {
     toggleShowGrid: () => set((state) => ({ showGrid: !state.showGrid })),
     setInspectorOpen: (inspectorOpen) => set({ inspectorOpen }),
     toggleInspectorOpen: () => set((state) => ({ inspectorOpen: !state.inspectorOpen })),
+    setSymmetry: (patch) => set({ symmetry: resolveSymmetryConfig({ ...get().symmetry, ...patch }) }),
+    resetSymmetry: () =>
+      set({
+        symmetry: {
+          ...get().symmetry,
+          origin: DEFAULT_SYMMETRY_CONFIG.origin,
+          angleDeg: DEFAULT_SYMMETRY_CONFIG.angleDeg,
+        },
+      }),
     setWarningMessage: (warningMessage) => set({ warningMessage }),
     clearWarning: () => set({ warningMessage: null }),
 
@@ -149,9 +149,6 @@ export function createUiStore() {
       const s = get();
       return {
         themePreference: s.themePreference,
-        customInkColor: s.customInkColor,
-        customBackgroundColor: s.customBackgroundColor,
-        colorByStrand: s.colorByStrand,
         vertexSnapEnabled: s.vertexSnapEnabled,
         vertexSnapRadiusPx: s.vertexSnapRadiusPx,
         gridSnapEnabled: s.gridSnapEnabled,
@@ -159,16 +156,12 @@ export function createUiStore() {
         showMeshOverlay: s.showMeshOverlay,
         showGrid: s.showGrid,
         inspectorOpen: s.inspectorOpen,
+        symmetry: s.symmetry,
       };
     },
     applyUiPreferences: (prefs) => {
       const next: { -readonly [K in keyof UiPreferences]?: UiPreferences[K] } = {};
       if (prefs.themePreference !== undefined) next.themePreference = prefs.themePreference;
-      if (prefs.customInkColor !== undefined) next.customInkColor = prefs.customInkColor;
-      if (prefs.customBackgroundColor !== undefined) {
-        next.customBackgroundColor = prefs.customBackgroundColor;
-      }
-      if (prefs.colorByStrand !== undefined) next.colorByStrand = prefs.colorByStrand;
       if (prefs.vertexSnapEnabled !== undefined) next.vertexSnapEnabled = prefs.vertexSnapEnabled;
       if (prefs.vertexSnapRadiusPx !== undefined) {
         next.vertexSnapRadiusPx = clampSnapRadius(prefs.vertexSnapRadiusPx);
@@ -180,6 +173,7 @@ export function createUiStore() {
       if (prefs.showMeshOverlay !== undefined) next.showMeshOverlay = prefs.showMeshOverlay;
       if (prefs.showGrid !== undefined) next.showGrid = prefs.showGrid;
       if (prefs.inspectorOpen !== undefined) next.inspectorOpen = prefs.inspectorOpen;
+      if (prefs.symmetry !== undefined) next.symmetry = resolveSymmetryConfig(prefs.symmetry);
       set(next);
     },
   }));

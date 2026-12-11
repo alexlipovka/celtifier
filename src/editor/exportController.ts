@@ -1,7 +1,7 @@
 import { deserializeProject, exportToSvg, serializeProject } from "../core/index.ts";
 import type { ProjectData } from "../core/index.ts";
 import type { EditorContext } from "./index.ts";
-import { getStrandPalette, resolveUiCanvasColors } from "./theme.ts";
+import { resolveUiCanvasColors } from "./theme.ts";
 
 export type ImportProjectResult =
   | { readonly ok: true }
@@ -40,25 +40,17 @@ export function importProjectJson(ctx: EditorContext, raw: string): ImportProjec
   return { ok: true };
 }
 
-/**
- * Export the current knot geometry as a standalone SVG string using active canvas theme/custom
- * colors and optional strand palette, or a transparent background with white crossing halos.
- */
+/** Export the knot as standalone SVG with the project's style resolved against the active theme. */
 export function exportProjectSvg(ctx: EditorContext, options?: ExportSvgOptions): string {
-  const { geometry } = ctx.doc.getState().getDerived();
-  const ui = ctx.ui.getState();
-
-  const colors = resolveUiCanvasColors(ui);
-
-  const strandColors = ui.colorByStrand ? getStrandPalette(colors.resolvedTheme) : undefined;
-  const padding = options?.padding ?? DEFAULT_SVG_PADDING;
-  const backgroundColor =
-    options?.transparentBackground === true ? undefined : colors.backgroundColor;
+  const { geometry, project } = ctx.doc.getState().getDerived();
+  const colors = resolveUiCanvasColors(ctx.ui.getState(), project.style);
 
   return exportToSvg(geometry, {
     strokeColor: colors.inkColor,
-    backgroundColor,
-    padding,
-    strandColors,
+    backgroundColor: options?.transparentBackground === true ? undefined : colors.backgroundColor,
+    padding: options?.padding ?? DEFAULT_SVG_PADDING,
+    ribbonStroke: project.ribbonStroke,
+    style: project.style,
+    theme: colors.resolvedTheme,
   });
 }

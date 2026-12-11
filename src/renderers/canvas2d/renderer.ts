@@ -1,7 +1,7 @@
 import type { HalfEdgeMesh, Vec2 } from "../../core/index.ts";
 import type { EditorContext } from "../../editor/index.ts";
 import type { DerivedKnotState } from "../../editor/pipeline.ts";
-import { getStrandColor, resolveUiCanvasColors } from "../../editor/theme.ts";
+import { resolveStrandColors, resolveUiCanvasColors } from "../../editor/theme.ts";
 import type { ResolvedCanvasColors, ResolvedTheme } from "../../editor/theme.ts";
 import type { CameraState, TransientStoreState } from "../../editor/transientStore.ts";
 import type { UiStoreState } from "../../editor/uiStore.ts";
@@ -111,12 +111,9 @@ function drawKnotRibbons(
     ui.activeTool === "select" ? (ui.pinnedStrandId ?? transient.hoveredStrandId) : null;
 
   const strandColorById = new Map<string, string>();
+  const strandColors = resolveStrandColors(derived.project.style, cached.strands.length, colors);
   for (let i = 0; i < cached.strands.length; i++) {
-    const strand = cached.strands[i]!;
-    const color = ui.colorByStrand
-      ? getStrandColor(i, colors.resolvedTheme)
-      : colors.inkColor;
-    strandColorById.set(strand.strandId, color);
+    strandColorById.set(cached.strands[i]!.strandId, strandColors[i]!);
   }
 
   ctx2d.setLineDash([]);
@@ -547,7 +544,7 @@ export class Canvas2DRenderer {
     const transient = this.ctx.transient.getState();
     const derived = doc.getDerived();
 
-    const colors = resolveUiCanvasColors(ui);
+    const colors = resolveUiCanvasColors(ui, derived.project.style);
 
     // 1. Background fill
     ctx2d.setTransform(1, 0, 0, 1, 0, 0);

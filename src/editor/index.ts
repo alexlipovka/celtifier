@@ -32,6 +32,7 @@ export * from "./theme.ts";
 export * from "./documentStore.ts";
 export * from "./uiStore.ts";
 export * from "./transientStore.ts";
+export * from "./projectEdits.ts";
 export * from "./persistence.ts";
 export * from "./exportController.ts";
 export * from "./tools/index.ts";

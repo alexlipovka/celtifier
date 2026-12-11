@@ -475,9 +475,7 @@ describe("Seam 2 E2E — Undo/Redo Isolation & Ribbon Transaction", () => {
     ui.setPinnedStrandId("s0");
     ui.setThemePreference("dark");
     ui.setSystemDark(true);
-    ui.setCustomInkColor("#ffaa00");
-    ui.setCustomBackgroundColor("#111827");
-    ui.setColorByStrand(true);
+    ui.setSymmetry({ mode: "d2", origin: { x: 10, y: 0 } });
     ui.setVertexSnapEnabled(false);
     ui.setVertexSnapRadiusPx(20);
     ui.setGridSnapEnabled(true);
@@ -640,9 +638,7 @@ describe("Seam 2 E2E — JSON Round-Trip & Error Guard", () => {
 
     // Customize UI preferences (must never leak into exported project JSON)
     ui.setThemePreference("dark");
-    ui.setCustomInkColor("#abcdef");
-    ui.setCustomBackgroundColor("#101010");
-    ui.setColorByStrand(true);
+    ui.setSymmetry({ mode: "cn", order: 5 });
     ui.setVertexSnapEnabled(false);
     ui.setGridSnapEnabled(true);
     ui.setShowMeshOverlay(false);
@@ -665,9 +661,7 @@ describe("Seam 2 E2E — JSON Round-Trip & Error Guard", () => {
     const parsed = JSON.parse(exported) as Record<string, unknown>;
     for (const uiKey of [
       "themePreference",
-      "customInkColor",
-      "customBackgroundColor",
-      "colorByStrand",
+      "symmetry",
       "vertexSnapEnabled",
       "vertexSnapRadiusPx",
       "gridSnapEnabled",
@@ -707,7 +701,7 @@ describe("Seam 2 E2E — JSON Round-Trip & Error Guard", () => {
 });
 
 describe("Seam 2 E2E — SVG Export Wiring", () => {
-  test("applies theme/custom colors, colorByStrand palette, padding, and transparentBackground without <rect> or <mask>", () => {
+  test("applies theme/project colors, strand palette, padding, and transparentBackground without <rect> or <mask>", () => {
     const ctx = createEditorContext();
     applyGenerator(ctx, "matrix", { rows: 2, cols: 2, width: 200, height: 200 });
     expect(ctx.doc.getState().getDerived().topology.loopCount).toBe(2);
@@ -728,10 +722,12 @@ describe("Seam 2 E2E — SVG Export Wiring", () => {
     expect(widthMatch40).not.toBeNull();
     expect(Number(widthMatch40![1]) - Number(widthMatch0![1])).toBeCloseTo(80, 6);
 
-    // 2. Custom colors + colorByStrand palette
-    ui.setCustomBackgroundColor("#112233");
-    ui.setCustomInkColor("#445566");
-    ui.setColorByStrand(true);
+    // 2. Project colors + strand palette
+    ctx.doc.getState().setProjectStyle({
+      backgroundColor: "#112233",
+      inkColor: "#445566",
+      colorMode: "palette",
+    });
     const palette = getStrandPalette("dark");
     const svgColored = exportProjectSvg(ctx);
     expect(svgColored).toContain('fill="#112233"');

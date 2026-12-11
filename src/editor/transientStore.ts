@@ -1,5 +1,6 @@
 import { createStore } from "zustand/vanilla";
-import type { EdgeState, Vec2 } from "../core/index.ts";
+import { createCoonsPatchPreset } from "../core/index.ts";
+import type { CoonsPatchControls, CoonsPatchPreset, EdgeState, Vec2 } from "../core/index.ts";
 
 export interface CameraState {
   readonly x: number;
@@ -34,6 +35,44 @@ export interface BrushStrokeState {
   readonly latchedEdgeState: EdgeState | null;
 }
 
+export type CoonsHandleRef =
+  | { readonly kind: "corner"; readonly index: 0 | 1 | 2 | 3 }
+  | { readonly kind: "handle"; readonly side: "top" | "right" | "bottom" | "left"; readonly index: 0 | 1 };
+
+/** Coons Patch staging: the patch being shaped on canvas before Apply. */
+export interface CoonsDraftState {
+  readonly rows: number;
+  readonly cols: number;
+  /** Preset the controls started from; `null` once a handle has been edited by hand. */
+  readonly preset: CoonsPatchPreset | null;
+  readonly controls: CoonsPatchControls;
+  readonly activeHandle: CoonsHandleRef | null;
+}
+
+/** Face Extrude preview: quad `[v0, v1, p1, p0]` pulled off boundary edge `edgeId`. */
+export interface ExtrudeDraftState {
+  readonly edgeId: string;
+  readonly v0Id: string;
+  readonly v1Id: string;
+  readonly anchor: Vec2;
+  readonly offset: Vec2;
+  readonly normalLocked: boolean;
+  readonly p0: Vec2;
+  readonly p1: Vec2;
+  /** Existing vertices `p0` / `p1` snap-weld onto, if any. */
+  readonly weldV0Id: string | null;
+  readonly weldV1Id: string | null;
+  readonly valid: boolean;
+  readonly error: string | null;
+}
+
+export interface SymmetryGizmoDragState {
+  readonly kind: "origin" | "angle";
+  readonly startPointer: Vec2;
+  readonly startOrigin: Vec2;
+  readonly startAngleDeg: number;
+}
+
 export interface HoverState {
   readonly hoveredVertexId: string | null;
   readonly hoveredEdgeId: string | null;
@@ -49,6 +88,9 @@ export interface TransientStoreState extends HoverState {
   readonly drawDraft: DrawDraftState;
   readonly brushStroke: BrushStrokeState | null;
   readonly spacePanning: boolean;
+  readonly coonsDraft: CoonsDraftState | null;
+  readonly extrudeDraft: ExtrudeDraftState | null;
+  readonly symmetryGizmoDrag: SymmetryGizmoDragState | null;
   setCamera: (camera: CameraState) => void;
   setPointer: (pointerScreen: Vec2 | null, pointerWorld: Vec2 | null) => void;
   setHover: (patch: Partial<HoverState>) => void;
@@ -58,6 +100,9 @@ export interface TransientStoreState extends HoverState {
   resetDrawDraft: () => void;
   setBrushStroke: (brushStroke: BrushStrokeState | null) => void;
   setSpacePanning: (spacePanning: boolean) => void;
+  setCoonsDraft: (coonsDraft: CoonsDraftState | null) => void;
+  setExtrudeDraft: (extrudeDraft: ExtrudeDraftState | null) => void;
+  setSymmetryGizmoDrag: (symmetryGizmoDrag: SymmetryGizmoDragState | null) => void;
   resetTransientInteractions: () => void;
 }
 
@@ -69,6 +114,29 @@ function createEmptyDrawDraft(): DrawDraftState {
     snappedToGrid: false,
     previewValid: false,
     previewError: null,
+  };
+}
+
+const DEFAULT_COONS_WIDTH = 400;
+const DEFAULT_COONS_HEIGHT = 300;
+
+/** Start a Coons Patch draft from `preset`, centered on the world origin. */
+export function createCoonsDraft(preset: CoonsPatchPreset = "rectangle", rows = 4, cols = 4): CoonsDraftState {
+  for (const [label, value] of [["rows", rows], ["cols", cols]] as const) {
+    if (!Number.isInteger(value) || value < 1) {
+      throw new Error(`${label} must be a positive integer, received ${String(value)}`);
+    }
+  }
+  return {
+    rows,
+    cols,
+    preset,
+    controls: createCoonsPatchPreset(preset, {
+      width: DEFAULT_COONS_WIDTH,
+      height: DEFAULT_COONS_HEIGHT,
+      origin: { x: -DEFAULT_COONS_WIDTH / 2, y: -DEFAULT_COONS_HEIGHT / 2 },
+    }),
+    activeHandle: null,
   };
 }
 
@@ -106,6 +174,9 @@ export function createTransientStore() {
     drawDraft: createEmptyDrawDraft(),
     brushStroke: null,
     spacePanning: false,
+    coonsDraft: null,
+    extrudeDraft: null,
+    symmetryGizmoDrag: null,
 
     setCamera: (camera) => set({ camera: assertValidCamera(camera) }),
     setPointer: (pointerScreen, pointerWorld) => set({ pointerScreen, pointerWorld }),
@@ -122,6 +193,9 @@ export function createTransientStore() {
     resetDrawDraft: () => set({ drawDraft: createEmptyDrawDraft() }),
     setBrushStroke: (brushStroke) => set({ brushStroke }),
     setSpacePanning: (spacePanning) => set({ spacePanning }),
+    setCoonsDraft: (coonsDraft) => set({ coonsDraft }),
+    setExtrudeDraft: (extrudeDraft) => set({ extrudeDraft }),
+    setSymmetryGizmoDrag: (symmetryGizmoDrag) => set({ symmetryGizmoDrag }),
     resetTransientInteractions: () =>
       set({
         hoveredVertexId: null,
@@ -132,6 +206,9 @@ export function createTransientStore() {
         drawDraft: createEmptyDrawDraft(),
         brushStroke: null,
         spacePanning: false,
+        coonsDraft: null,
+        extrudeDraft: null,
+        symmetryGizmoDrag: null,
       }),
   }));
 }

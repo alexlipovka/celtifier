@@ -344,7 +344,7 @@ describe("Canvas2DRenderer", () => {
       const ctx = createEditorContext(meshToProjectData(mesh));
       ctx.ui.getState().setShowGrid(false);
       ctx.ui.getState().setShowMeshOverlay(false);
-      ctx.ui.getState().setColorByStrand(true);
+      ctx.doc.getState().setProjectStyle({ colorMode: "palette" });
       const derived = ctx.doc.getState().getDerived();
       expect(derived.geometry.strands.length).toBe(2);
 
