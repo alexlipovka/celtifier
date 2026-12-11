@@ -3,7 +3,6 @@ import type { Mutate, StoreApi, UseBoundStore } from "zustand";
 import { temporal } from "zundo";
 import type { TemporalState } from "zundo";
 import {
-  meshToProjectData,
   projectDataToMesh,
   resolveProjectStyle,
   resolveRibbonParams,
@@ -19,6 +18,7 @@ import type {
   RibbonStrokeStyle,
   SingleStrandResult,
 } from "../core/index.ts";
+import { withMesh } from "./projectEdits.ts";
 import { KnotPipeline, createInitialProject } from "./pipeline.ts";
 import type { DerivedKnotState } from "./pipeline.ts";
 
@@ -142,7 +142,7 @@ export function createDocumentStore(initialProject?: ProjectData): DocumentStore
             const mesh = projectDataToMesh(project);
             const result = solveSingleStrand(mesh);
             if (result.flips.length > 0) {
-              get().setProject(meshToProjectData(mesh, project.ribbon, project.generator, project));
+              get().setProject(withMesh(project, mesh));
             }
             return result;
           },
@@ -151,7 +151,7 @@ export function createDocumentStore(initialProject?: ProjectData): DocumentStore
             let next: ProjectData;
             try {
               const mesh = subdivideCatmullClark(projectDataToMesh(project), options);
-              next = meshToProjectData(mesh, project.ribbon, project.generator, project);
+              next = withMesh(project, mesh);
             } catch (err) {
               return { ok: false, error: err instanceof Error ? err.message : String(err) };
             }

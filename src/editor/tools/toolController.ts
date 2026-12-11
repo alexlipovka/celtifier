@@ -1,8 +1,8 @@
-import { dist, meshToProjectData, pointInPolygon, projectDataToMesh } from "../../core/index.ts";
+import { dist, pointInPolygon, projectDataToMesh } from "../../core/index.ts";
 import type { Edge, EdgeState, HalfEdgeMesh, ProjectData, Vec2, Vertex } from "../../core/index.ts";
 import type { EditorContext } from "../index.ts";
 import { hitTestStrand } from "../pipeline.ts";
-import { withProjectCornerOverride, withProjectEdgeState } from "../projectEdits.ts";
+import { withMesh, withProjectCornerOverride, withProjectEdgeState } from "../projectEdits.ts";
 import { normalizeZero } from "../transientStore.ts";
 import type { CameraState, DrawDraftPoint, HoverState } from "../transientStore.ts";
 import type { BreaklineMode, UiStoreState } from "../uiStore.ts";
@@ -182,7 +182,7 @@ function deleteFacesFromProject(project: ProjectData, faceIds: readonly string[]
       mesh.deleteFace(faceId);
     }
   }
-  return meshToProjectData(mesh, project.ribbon, project.generator, project);
+  return withMesh(project, mesh);
 }
 
 function allocateUniqueId(prefix: string, used: Set<string>, start = 0): string {
@@ -230,7 +230,7 @@ function commitDrawFace(ctx: EditorContext, candidatePoints: readonly DrawDraftP
       ui.setWarningMessage(`Symmetric copy is invalid: ${res.error}`);
       return false;
     }
-    doc.setProject(meshToProjectData(mesh, project.ribbon, project.generator, project));
+    doc.setProject(withMesh(project, mesh));
     transient.resetDrawDraft();
     ui.clearWarning();
     return true;
@@ -253,7 +253,7 @@ function commitDrawFace(ctx: EditorContext, candidatePoints: readonly DrawDraftP
   const faceId = allocateUniqueId("f", usedFaceIds, usedFaceIds.size);
   mesh.addFace(faceVertexIds, faceId);
 
-  const nextProject = meshToProjectData(mesh, project.ribbon, project.generator, project);
+  const nextProject = withMesh(project, mesh);
   doc.setProject(nextProject);
   transient.resetDrawDraft();
   ui.clearWarning();
@@ -798,7 +798,7 @@ export class EditorToolController {
       this.ctx.ui.getState().setWarningMessage(res.error);
       return;
     }
-    doc.setProject(meshToProjectData(mesh, project.ribbon, project.generator, project));
+    doc.setProject(withMesh(project, mesh));
     this.ctx.ui.getState().clearWarning();
   }
 

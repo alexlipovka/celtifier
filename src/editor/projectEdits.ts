@@ -1,4 +1,5 @@
-import type { CornerStyle, EdgeState, ProjectData } from "../core/index.ts";
+import { meshToProjectData } from "../core/index.ts";
+import type { CornerStyle, EdgeState, HalfEdgeMesh, ProjectData } from "../core/index.ts";
 
 type VertexPair = readonly [string, string];
 
@@ -58,4 +59,9 @@ export function withProjectCornerOverride(
   const cornerOverrides = project.cornerOverrides.slice();
   cornerOverrides[index] = { vertices: existing.vertices, cornerStyle };
   return { ...project, cornerOverrides };
+}
+
+/** `project` rebuilt from an edited `mesh`, keeping its ribbon, generator and appearance. */
+export function withMesh(project: ProjectData, mesh: HalfEdgeMesh): ProjectData {
+  return meshToProjectData(mesh, project.ribbon, project.generator, project);
 }
