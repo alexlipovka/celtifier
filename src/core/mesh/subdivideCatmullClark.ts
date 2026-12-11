@@ -4,13 +4,30 @@ import { HalfEdgeMesh } from "./halfEdgeMesh.ts";
 export type SubdivisionBoundaryMode = "pinCorners" | "smooth";
 
 export interface CatmullClarkOptions {
-  /** `pinCorners` (default) keeps every original boundary vertex in place; `smooth` applies the B-spline boundary rule. */
+  /**
+   * `smooth` applies the B-spline boundary rule to every boundary vertex; `pinCorners` (default) does
+   * the same but keeps corners fixed (see `CORNER_TURN_THRESHOLD_DEG`).
+   */
   readonly boundaryMode?: SubdivisionBoundaryMode;
   /** Maximum face count of the result (default 4000). */
   readonly maxFaces?: number;
 }
 
 export const DEFAULT_SUBDIVISION_MAX_FACES = 4000;
+
+/**
+ * A boundary vertex is a corner when the boundary turns by more than this angle there (either way),
+ * or when it does not have exactly two boundary neighbours.
+ */
+export const CORNER_TURN_THRESHOLD_DEG = 30;
+
+function boundaryTurnDeg(prev: Vec2, at: Vec2, next: Vec2): number {
+  const ax = at.x - prev.x;
+  const ay = at.y - prev.y;
+  const bx = next.x - at.x;
+  const by = next.y - at.y;
+  return (Math.abs(Math.atan2(ax * by - ay * bx, ax * bx + ay * by)) * 180) / Math.PI;
+}
 
 function average(points: readonly Vec2[]): Vec2 {
   let x = 0;
@@ -83,8 +100,11 @@ export function subdivideCatmullClark(
       continue;
     }
     if (boundaryNeighbors.length > 0) {
-      if (boundaryMode === "smooth" && boundaryNeighbors.length === 2) {
-        const [n0, n1] = boundaryNeighbors as [Vec2, Vec2];
+      const [n0, n1] = boundaryNeighbors as [Vec2, Vec2];
+      const smoothed =
+        boundaryNeighbors.length === 2 &&
+        (boundaryMode === "smooth" || boundaryTurnDeg(n0, vertex, n1) <= CORNER_TURN_THRESHOLD_DEG);
+      if (smoothed) {
         vertexPoints.set(vertex.id, {
           x: 0.75 * vertex.x + 0.125 * (n0.x + n1.x),
           y: 0.75 * vertex.y + 0.125 * (n0.y + n1.y),
