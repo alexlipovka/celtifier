@@ -82,6 +82,12 @@ export interface HoverState {
 
 export type PointerKind = "mouse" | "touch" | "pen";
 
+/** Pointer driving the active tool on canvas; `modifierDown` is a second finger holding Shift. */
+export interface ToolDragState {
+  readonly pointerType: string;
+  readonly modifierDown: boolean;
+}
+
 export interface TransientStoreState extends HoverState {
   readonly camera: CameraState;
   /** `pointerType` of the latest pointerdown anywhere on the page; drives input-aware hints. */
@@ -95,6 +101,7 @@ export interface TransientStoreState extends HoverState {
   readonly coonsDraft: CoonsDraftState | null;
   readonly extrudeDraft: ExtrudeDraftState | null;
   readonly symmetryGizmoDrag: SymmetryGizmoDragState | null;
+  readonly toolDrag: ToolDragState | null;
   setCamera: (camera: CameraState) => void;
   setPointer: (pointerScreen: Vec2 | null, pointerWorld: Vec2 | null) => void;
   setLastPointerType: (lastPointerType: PointerKind) => void;
@@ -108,6 +115,7 @@ export interface TransientStoreState extends HoverState {
   setCoonsDraft: (coonsDraft: CoonsDraftState | null) => void;
   setExtrudeDraft: (extrudeDraft: ExtrudeDraftState | null) => void;
   setSymmetryGizmoDrag: (symmetryGizmoDrag: SymmetryGizmoDragState | null) => void;
+  setToolDrag: (toolDrag: ToolDragState | null) => void;
   resetTransientInteractions: () => void;
 }
 
@@ -183,6 +191,7 @@ export function createTransientStore() {
     coonsDraft: null,
     extrudeDraft: null,
     symmetryGizmoDrag: null,
+    toolDrag: null,
 
     setCamera: (camera) => set({ camera: assertValidCamera(camera) }),
     setPointer: (pointerScreen, pointerWorld) => set({ pointerScreen, pointerWorld }),
@@ -203,6 +212,7 @@ export function createTransientStore() {
     setCoonsDraft: (coonsDraft) => set({ coonsDraft }),
     setExtrudeDraft: (extrudeDraft) => set({ extrudeDraft }),
     setSymmetryGizmoDrag: (symmetryGizmoDrag) => set({ symmetryGizmoDrag }),
+    setToolDrag: (toolDrag) => set({ toolDrag }),
     resetTransientInteractions: () =>
       set({
         hoveredVertexId: null,

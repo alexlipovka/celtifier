@@ -30,7 +30,7 @@ import { validateCandidateFace } from "./validateFace.ts";
 const VERTEX_PICK_RADIUS_PX = 12;
 const EDGE_PICK_RADIUS_PX = 12;
 const STRAND_PICK_RADIUS_PX = 10;
-const CLICK_DRAG_THRESHOLD_PX = 4;
+export const CLICK_DRAG_THRESHOLD_PX = 4;
 
 /** World-unit tolerance for symmetry welding and partner matching: the vertex snap radius at the current zoom. */
 export function getSymmetryTolerance(
