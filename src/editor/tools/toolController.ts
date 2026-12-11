@@ -7,6 +7,13 @@ import { normalizeZero } from "../transientStore.ts";
 import type { CameraState, DrawDraftPoint, HoverState } from "../transientStore.ts";
 import type { BreaklineMode, UiStoreState } from "../uiStore.ts";
 import { screenToWorld, worldToScreen } from "./coords.ts";
+import {
+  applyCoonsStaging,
+  cancelCoonsStaging,
+  coonsPointerDown,
+  coonsPointerMove,
+  coonsPointerUp,
+} from "./coonsStaging.ts";
 import { applyExtrudeDraft, computeExtrudeDraft, findBoundaryEdgeAt } from "./extrude.ts";
 import { resolveSnap } from "./snap.ts";
 import { dragSymmetryAngle, dragSymmetryOrigin, hitTestSymmetryGizmo } from "./symmetryGizmo.ts";
@@ -251,6 +258,11 @@ export class EditorToolController {
       return;
     }
 
+    if (transient.coonsDraft !== null) {
+      coonsPointerDown(this.ctx, screenPt);
+      return;
+    }
+
     if (ui.activeTool !== "select" && transient.hoveredStrandId !== null) {
       transient.setHover({ hoveredStrandId: null });
     }
@@ -274,6 +286,11 @@ export class EditorToolController {
 
     if (ui.activeTool === "pan" || transient.spacePanning) {
       transient.clearHover();
+      return;
+    }
+
+    if (transient.coonsDraft !== null) {
+      coonsPointerMove(this.ctx, worldPt);
       return;
     }
 
@@ -310,6 +327,11 @@ export class EditorToolController {
     const worldPt = screenToWorld(screenPt, transient.camera);
     transient.setPointer(screenPt, worldPt);
 
+    if (transient.coonsDraft !== null) {
+      coonsPointerUp(this.ctx);
+      return;
+    }
+
     if (ui.activeTool === "select") {
       this.handleSelectUp(screenPt, worldPt);
     } else if (ui.activeTool === "breakline" || ui.activeTool === "deleteFace") {
@@ -322,6 +344,15 @@ export class EditorToolController {
   onKeyDown(key: string): void {
     const ui = this.ctx.ui.getState();
     const transient = this.ctx.transient.getState();
+
+    if (transient.coonsDraft !== null) {
+      if (key === "Escape") {
+        cancelCoonsStaging(this.ctx);
+      } else if (key === "Enter") {
+        applyCoonsStaging(this.ctx);
+      }
+      return;
+    }
 
     if (key === "Escape") {
       if (ui.activeTool === "select") {

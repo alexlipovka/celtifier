@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { EditorToolController, createEditorContext } from "../editor/index.ts";
+import { EditorToolController, createEditorContext, startCoonsStaging } from "../editor/index.ts";
 import { createInitialProject } from "../editor/pipeline.ts";
 import {
   cycleThemePreference,
@@ -177,6 +177,18 @@ describe("keyboard shortcuts", () => {
     expect(handleEditorKeyDown(makeKeyEvent("d", { ctrlKey: true }), ctx, actions)).toBe(false);
     expect(handleEditorKeyDown(makeKeyEvent("d", { metaKey: true }), ctx, actions)).toBe(false);
     expect(handleEditorKeyDown(makeKeyEvent("d", { altKey: true }), ctx, actions)).toBe(false);
+  });
+
+  test("Enter applies a staged Coons Patch outside the Draw tool", () => {
+    const ctx = createEditorContext(createInitialProject());
+    const toolController = new EditorToolController(ctx);
+    const actions = { fitToView: () => {}, toolController };
+    expect(handleEditorKeyDown(makeKeyEvent("Enter"), ctx, actions)).toBe(false);
+
+    startCoonsStaging(ctx, { rows: 2, cols: 2 });
+    expect(handleEditorKeyDown(makeKeyEvent("Enter"), ctx, actions)).toBe(true);
+    expect(ctx.transient.getState().coonsDraft).toBeNull();
+    expect(ctx.doc.getState().project.generator?.kind).toBe("coonsPatch");
   });
 
   test("handleEditorKeyDown and handleEditorKeyUp handle undo/redo, spacePanning, and tool keys", () => {
