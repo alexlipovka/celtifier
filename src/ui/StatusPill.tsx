@@ -1,16 +1,16 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { useStore } from "zustand";
-import type { EditorContext, EditorToolController } from "../editor/index.ts";
-import { ActionStrip } from "./ActionStrip.tsx";
+import type { EditorContext } from "../editor/index.ts";
 import { CloseIcon } from "./Icons.tsx";
-import { isTouchToolDrag, resolveStatusReadout } from "./studioHelpers.ts";
+import { isDirectToolDrag, resolveStatusReadout } from "./studioHelpers.ts";
 
 export interface StatusPillProps {
   readonly ctx: EditorContext;
-  readonly getToolController: () => EditorToolController | null;
+  /** Rendered beside the pill on the same row. */
+  readonly children?: ReactNode;
 }
 
-export function StatusPill({ ctx, getToolController }: StatusPillProps) {
+export function StatusPill({ ctx, children }: StatusPillProps) {
   const warningMessage = useStore(ctx.ui, (s) => s.warningMessage);
 
   const zoomRef = useRef<HTMLSpanElement | null>(null);
@@ -20,9 +20,7 @@ export function StatusPill({ ctx, getToolController }: StatusPillProps) {
   useEffect(() => {
     const syncTransientReadout = (): void => {
       const transient = ctx.transient.getState();
-      const readout = resolveStatusReadout(ctx.ui.getState(), transient, {
-        touchDragActive: isTouchToolDrag(transient.toolDrag),
-      });
+      const readout = resolveStatusReadout(ctx.ui.getState(), transient, isDirectToolDrag(transient.toolDrag));
 
       if (zoomRef.current) {
         zoomRef.current.textContent = readout.zoomText;
@@ -90,7 +88,7 @@ export function StatusPill({ ctx, getToolController }: StatusPillProps) {
           <span className="studio-divider" aria-hidden="true" />
           <span ref={hintRef} className="studio-status-hint" />
         </div>
-        <ActionStrip ctx={ctx} getToolController={getToolController} />
+        {children}
       </div>
     </div>
   );

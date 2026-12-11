@@ -5,7 +5,7 @@ import {
   defaultInspectorOpen,
   getModifierFingerHint,
   getToolHint,
-  isTouchToolDrag,
+  isDirectToolDrag,
   resolveStatusReadout,
 } from "../studioHelpers.ts";
 
@@ -66,8 +66,8 @@ describe("input-aware status hints", () => {
       startOrigin: { x: 0, y: 0 },
       startAngleDeg: 0,
     });
-    const hint = (touchDragActive: boolean) =>
-      resolveStatusReadout(ctx.ui.getState(), ctx.transient.getState(), { touchDragActive }).hintText;
+    const hint = (directToolDrag: boolean) =>
+      resolveStatusReadout(ctx.ui.getState(), ctx.transient.getState(), directToolDrag).hintText;
     expect(hint(true)).toBe("Drag vertices · Tap strand to pin · + finger: snap angle");
     expect(hint(false)).toBe("Drag vertices · Tap strand to pin");
     expect(resolveStatusReadout(ctx.ui.getState(), ctx.transient.getState()).hintText).toBe(
@@ -136,12 +136,12 @@ describe("modifier-finger hint with toggles on", () => {
   });
 });
 
-describe("touch tool drag", () => {
+describe("direct tool drag", () => {
   test("counts touch and pen drags, not mouse drags or no drag", () => {
-    expect(isTouchToolDrag({ pointerType: "touch", modifierDown: false })).toBe(true);
-    expect(isTouchToolDrag({ pointerType: "pen", modifierDown: true })).toBe(true);
-    expect(isTouchToolDrag({ pointerType: "mouse", modifierDown: false })).toBe(false);
-    expect(isTouchToolDrag(null)).toBe(false);
+    expect(isDirectToolDrag({ pointerType: "touch" })).toBe(true);
+    expect(isDirectToolDrag({ pointerType: "pen" })).toBe(true);
+    expect(isDirectToolDrag({ pointerType: "mouse" })).toBe(false);
+    expect(isDirectToolDrag(null)).toBe(false);
   });
 });
 

@@ -3,7 +3,7 @@ import type { Edge, EdgeState, HalfEdgeMesh, ProjectData, Vec2, Vertex } from ".
 import type { EditorContext } from "../index.ts";
 import { hitTestStrand } from "../pipeline.ts";
 import { withMesh, withProjectCornerOverride, withProjectEdgeState } from "../projectEdits.ts";
-import { normalizeZero } from "../transientStore.ts";
+import { isDirectInput, normalizeZero } from "../transientStore.ts";
 import type { CameraState, DrawDraftPoint, HoverState, PointerKind } from "../transientStore.ts";
 import type { BreaklineMode, UiStoreState } from "../uiStore.ts";
 import { screenToWorld, worldToScreen } from "./coords.ts";
@@ -64,11 +64,6 @@ interface ToolPointerHandler {
   readonly down?: (screenPt: Vec2, worldPt: Vec2, modifiers: PointerModifiers) => void;
   readonly move: (screenPt: Vec2, worldPt: Vec2, modifiers: PointerModifiers) => void;
   readonly up?: (screenPt: Vec2, worldPt: Vec2, modifiers: PointerModifiers) => void;
-}
-
-/** Touch and pen have no hover: a press stands in for it and the release is the click. */
-function isDirectInput(modifiers: PointerModifiers): boolean {
-  return modifiers.pointerType === "touch" || modifiers.pointerType === "pen";
 }
 
 /** Widened for fingers only: a pen tip is as precise as a cursor. */
@@ -330,7 +325,7 @@ export class EditorToolController {
     const worldPt = screenToWorld(screenPt, transient.camera);
     transient.setPointer(screenPt, worldPt);
     this.activeHandler().up?.(screenPt, worldPt, modifiers);
-    if (isDirectInput(modifiers)) {
+    if (isDirectInput(modifiers.pointerType)) {
       this.clearToolHover();
     }
   }
@@ -356,13 +351,15 @@ export class EditorToolController {
       case "draw":
         return {
           down: (screenPt, worldPt, modifiers) =>
-            isDirectInput(modifiers) ? this.handleDrawMove(screenPt, worldPt) : this.handleDrawDown(screenPt, worldPt),
+            isDirectInput(modifiers.pointerType)
+              ? this.handleDrawMove(screenPt, worldPt)
+              : this.handleDrawDown(screenPt, worldPt),
           move: (screenPt, worldPt) => {
             this.clearToolHover();
             this.handleDrawMove(screenPt, worldPt);
           },
           up: (screenPt, worldPt, modifiers) => {
-            if (isDirectInput(modifiers)) {
+            if (isDirectInput(modifiers.pointerType)) {
               this.handleDrawDown(screenPt, worldPt);
               this.clearDrawPreview();
             }
@@ -577,6 +574,11 @@ export class EditorToolController {
     this.updateDrawPreview(screenPt, worldPt, points);
   }
 
+  private pickStrandAt(worldPt: Vec2, modifiers: PointerModifiers): string | null {
+    const radiusWorld = pickRadiusPx(STRAND_PICK_RADIUS_PX, modifiers) / this.ctx.transient.getState().camera.zoom;
+    return hitTestStrand(this.ctx.doc.getState().getDerived().strandPolylines, worldPt, radiusWorld);
+  }
+
   private handleSelectDown(screenPt: Vec2, worldPt: Vec2, modifiers: PointerModifiers): void {
     const doc = this.ctx.doc.getState();
     const ui = this.ctx.ui.getState();
@@ -634,16 +636,12 @@ export class EditorToolController {
       startScreen: { x: screenPt.x, y: screenPt.y },
       moved: false,
     };
-    if (isDirectInput(modifiers)) {
+    if (isDirectInput(modifiers.pointerType)) {
       transient.setHover({
         hoveredVertexId: null,
         hoveredEdgeId: null,
         hoveredFaceId: null,
-        hoveredStrandId: hitTestStrand(
-          derived.strandPolylines,
-          worldPt,
-          pickRadiusPx(STRAND_PICK_RADIUS_PX, modifiers) / transient.camera.zoom,
-        ),
+        hoveredStrandId: this.pickStrandAt(worldPt, modifiers),
       });
     }
   }
@@ -732,11 +730,7 @@ export class EditorToolController {
       return;
     }
 
-    const strandId = hitTestStrand(
-      derived.strandPolylines,
-      worldPt,
-      pickRadiusPx(STRAND_PICK_RADIUS_PX, modifiers) / transient.camera.zoom,
-    );
+    const strandId = this.pickStrandAt(worldPt, modifiers);
     transient.setHover({
       hoveredVertexId: null,
       hoveredEdgeId: null,
@@ -773,13 +767,7 @@ export class EditorToolController {
     const pending = this.pendingStrandClick;
     this.pendingStrandClick = null;
     if (pending !== null && !pending.moved) {
-      const derived = doc.getDerived();
-      const strandId = hitTestStrand(
-        derived.strandPolylines,
-        worldPt,
-        pickRadiusPx(STRAND_PICK_RADIUS_PX, modifiers) / transient.camera.zoom,
-      );
-      ui.setPinnedStrandId(strandId);
+      ui.setPinnedStrandId(this.pickStrandAt(worldPt, modifiers));
       ui.clearWarning();
     }
   }

@@ -1069,18 +1069,17 @@ describe("ViewportController", () => {
       controller.dispose();
     });
 
-    test("publishes the tool drag pointer type and whether a modifier finger is down", () => {
+    test("publishes the pointer type of the tool drag while it lasts", () => {
       const { ctx, controller, send } = setup();
       const toolDrag = () => ctx.transient.getState().toolDrag;
       expect(toolDrag()).toBeNull();
       send("pointerdown", 1, 100, 100);
       expect(toolDrag()).toBeNull();
       jest.advanceTimersByTime(110);
-      expect(toolDrag()).toEqual({ pointerType: "touch", modifierDown: false });
+      expect(toolDrag()).toEqual({ pointerType: "touch" });
       send("pointerdown", 2, 300, 300);
-      expect(toolDrag()).toEqual({ pointerType: "touch", modifierDown: true });
       send("pointerup", 2, 300, 300);
-      expect(toolDrag()).toEqual({ pointerType: "touch", modifierDown: false });
+      expect(toolDrag()).toEqual({ pointerType: "touch" });
       send("pointerup", 1, 100, 100);
       expect(toolDrag()).toBeNull();
       controller.dispose();

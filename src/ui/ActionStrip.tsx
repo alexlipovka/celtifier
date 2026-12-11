@@ -1,28 +1,27 @@
 import { useStore } from "zustand";
+import { useShallow } from "zustand/react/shallow";
 import type { EditorContext, EditorToolController } from "../editor/index.ts";
-import { resolveActionStrip, runActionStripAction } from "./actionStrip.ts";
+import {
+  readActionStripState,
+  resolveActionStrip,
+  runActionStripAction,
+  type ActionStripState,
+} from "./actionStrip.ts";
 
 export interface ActionStripProps {
   readonly ctx: EditorContext;
   readonly getToolController: () => EditorToolController | null;
 }
 
-export function ActionStrip({ ctx, getToolController }: ActionStripProps) {
-  const viewMode = useStore(ctx.ui, (s) => s.viewMode);
-  const activeTool = useStore(ctx.ui, (s) => s.activeTool);
-  const drawMode = useStore(ctx.ui, (s) => s.drawMode);
-  const hasPinnedStrand = useStore(ctx.ui, (s) => s.pinnedStrandId !== null);
-  const hasCoonsDraft = useStore(ctx.transient, (s) => s.coonsDraft !== null);
-  const drawPointCount = useStore(ctx.transient, (s) => s.drawDraft.points.length);
+/** Re-renders only when a field of the strip state changes, not on every pointer move. */
+function useActionStripState(ctx: EditorContext): ActionStripState {
+  const read = (): ActionStripState => readActionStripState(ctx.ui.getState(), ctx.transient.getState());
+  useStore(ctx.ui, useShallow(read));
+  return useStore(ctx.transient, useShallow(read));
+}
 
-  const actions = resolveActionStrip({
-    viewMode,
-    activeTool,
-    drawMode,
-    hasPinnedStrand,
-    hasCoonsDraft,
-    drawPointCount,
-  });
+export function ActionStrip({ ctx, getToolController }: ActionStripProps) {
+  const actions = resolveActionStrip(useActionStripState(ctx));
   if (actions.length === 0) {
     return null;
   }
