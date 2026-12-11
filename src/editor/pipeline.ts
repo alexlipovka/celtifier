@@ -17,13 +17,13 @@ import type {
   HalfEdgeMesh,
   KnotGeometry,
   KnotTopology,
-  ProjectCornerOverride,
   ProjectData,
   ProjectEdgeState,
   ProjectVertex,
   RibbonParams,
   StrandCurve,
   Vec2,
+  VertexPair,
 } from "../core/index.ts";
 import { normalizeZero } from "./transientStore.ts";
 
@@ -162,64 +162,109 @@ function hasSameRibbon(a: RibbonParams, b: RibbonParams): boolean {
   );
 }
 
+/** A per-edge attribute the pipeline syncs from ProjectData onto the cached mesh. */
+interface EdgeAttribute<T> {
+  readonly collection: "edgeStates" | "cornerOverrides";
+  readonly appliesTo: (mesh: HalfEdgeMesh, edgeId: string) => boolean;
+  /** The value the mesh should hold for `edgeId` given the project's entries. */
+  readonly resolve: (desired: ReadonlyMap<string, T>, edgeId: string) => T | undefined;
+  readonly read: (mesh: HalfEdgeMesh, edgeId: string) => T | undefined;
+  readonly write: (mesh: HalfEdgeMesh, edgeId: string, value: T | undefined) => void;
+}
+
+const EDGE_STATE_ATTRIBUTE: EdgeAttribute<EdgeState> = {
+  collection: "edgeStates",
+  appliesTo: (mesh, edgeId) => !mesh.isBoundaryEdge(edgeId),
+  resolve: (desired, edgeId) => desired.get(edgeId) ?? "cross",
+  read: (mesh, edgeId) => mesh.getEdge(edgeId)!.state,
+  write: (mesh, edgeId, state) => mesh.setEdgeState(edgeId, state ?? "cross"),
+};
+
+const CORNER_ATTRIBUTE: EdgeAttribute<CornerStyle> = {
+  collection: "cornerOverrides",
+  appliesTo: () => true,
+  resolve: (desired, edgeId) => desired.get(edgeId),
+  read: (mesh, edgeId) => mesh.getEdgeCornerStyle(edgeId),
+  write: (mesh, edgeId, style) => {
+    if (style === undefined) {
+      mesh.clearEdgeCornerStyle(edgeId);
+    } else {
+      mesh.setEdgeCornerStyle(edgeId, style);
+    }
+  },
+};
+
+/** Map each entry's vertex pair to its mesh edge id; `check` adds collection-specific validation. */
+function resolveDesired<T, E extends { readonly vertices: VertexPair }>(
+  mesh: HalfEdgeMesh,
+  attribute: EdgeAttribute<T>,
+  entries: readonly E[],
+  value: (entry: E) => T,
+  check: (entry: E, index: number, edgeId: string) => void = () => {},
+): Map<string, T> {
+  const { collection } = attribute;
+  const desired = new Map<string, T>();
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]!;
+    const [vA, vB] = entry.vertices;
+    if (vA === vB) {
+      throw new Error(`${collection}[${i}].vertices must reference two distinct vertices`);
+    }
+    const edge = mesh.findEdgeBetween(vA, vB);
+    if (!edge) {
+      throw new Error(`${collection} entry references non-existent mesh edge [${vA}, ${vB}]`);
+    }
+    check(entry, i, edge.id);
+    if (desired.has(edge.id)) {
+      throw new Error(`Duplicate ${collection} entry for vertex pair [${vA}, ${vB}]`);
+    }
+    desired.set(edge.id, value(entry));
+  }
+  return desired;
+}
+
 function resolveDesiredEdgeStates(
   mesh: HalfEdgeMesh,
   edgeStates: readonly ProjectEdgeState[],
 ): Map<string, EdgeState> {
-  const desired = new Map<string, EdgeState>();
-  for (let i = 0; i < edgeStates.length; i++) {
-    const entry = edgeStates[i]!;
-    const [vA, vB] = entry.vertices;
-    if (vA === vB) {
-      throw new Error(`edgeStates[${i}].vertices must reference two distinct vertices`);
-    }
-    const edge = mesh.findEdgeBetween(vA, vB);
-    if (!edge) {
-      throw new Error(`edgeStates entry references non-existent mesh edge [${vA}, ${vB}]`);
-    }
-    if (mesh.isBoundaryEdge(edge.id)) {
+  return resolveDesired(mesh, EDGE_STATE_ATTRIBUTE, edgeStates, (e) => e.state, (entry, i, edgeId) => {
+    if (mesh.isBoundaryEdge(edgeId)) {
+      const [vA, vB] = entry.vertices;
       throw new Error(`edgeStates entry cannot target boundary edge [${vA}, ${vB}]`);
-    }
-    if (desired.has(edge.id)) {
-      throw new Error(`Duplicate edgeStates entry for vertex pair [${vA}, ${vB}]`);
     }
     if (!VALID_EDGE_STATES.has(entry.state)) {
       throw new Error(`Invalid edge state "${String(entry.state)}" at edgeStates[${i}]`);
     }
-    desired.set(edge.id, entry.state);
-  }
-  return desired;
+  });
 }
 
-function resolveDesiredCornerOverrides(
-  mesh: HalfEdgeMesh,
-  overrides: readonly ProjectCornerOverride[],
-): Map<string, CornerStyle> {
-  const desired = new Map<string, CornerStyle>();
-  for (const entry of overrides) {
-    const [vA, vB] = entry.vertices;
-    const edge = mesh.findEdgeBetween(vA, vB);
-    if (!edge) {
-      throw new Error(`cornerOverrides entry references non-existent mesh edge [${vA}, ${vB}]`);
-    }
-    if (desired.has(edge.id)) {
-      throw new Error(`Duplicate cornerOverrides entry for vertex pair [${vA}, ${vB}]`);
-    }
-    desired.set(edge.id, entry.cornerStyle);
-  }
-  return desired;
+function needsUpdate<T>(mesh: HalfEdgeMesh, attribute: EdgeAttribute<T>, desired: ReadonlyMap<string, T>): boolean {
+  return mesh
+    .getEdges()
+    .some((e) => attribute.appliesTo(mesh, e.id) && attribute.read(mesh, e.id) !== attribute.resolve(desired, e.id));
 }
 
-function cornerOverridesNeedUpdate(
-  mesh: HalfEdgeMesh,
-  desired: ReadonlyMap<string, CornerStyle>,
-): boolean {
+type EdgeSnapshot<T> = Array<{ readonly id: string; readonly value: T | undefined }>;
+
+function snapshot<T>(mesh: HalfEdgeMesh, attribute: EdgeAttribute<T>): EdgeSnapshot<T> {
+  return mesh
+    .getEdges()
+    .filter((e) => attribute.appliesTo(mesh, e.id))
+    .map((e) => ({ id: e.id, value: attribute.read(mesh, e.id) }));
+}
+
+function applyDesired<T>(mesh: HalfEdgeMesh, attribute: EdgeAttribute<T>, desired: ReadonlyMap<string, T>): void {
   for (const edge of mesh.getEdges()) {
-    if (mesh.getEdgeCornerStyle(edge.id) !== desired.get(edge.id)) {
-      return true;
+    if (attribute.appliesTo(mesh, edge.id)) {
+      attribute.write(mesh, edge.id, attribute.resolve(desired, edge.id));
     }
   }
-  return false;
+}
+
+function restore<T>(mesh: HalfEdgeMesh, attribute: EdgeAttribute<T>, saved: EdgeSnapshot<T>): void {
+  for (const { id, value } of saved) {
+    attribute.write(mesh, id, value);
+  }
 }
 
 function collectCoordUpdates(
@@ -254,22 +299,6 @@ function collectCoordUpdates(
   }
 
   return updates;
-}
-
-function edgeStatesNeedUpdate(
-  mesh: HalfEdgeMesh,
-  desired: ReadonlyMap<string, EdgeState>,
-): boolean {
-  for (const edge of mesh.getEdges()) {
-    if (mesh.isBoundaryEdge(edge.id)) {
-      continue;
-    }
-    const nextState = desired.get(edge.id) ?? "cross";
-    if (edge.state !== nextState) {
-      return true;
-    }
-  }
-  return false;
 }
 
 function refreshCrossingMidpoints(
@@ -337,15 +366,15 @@ export class KnotPipeline {
     let edgeStatesChanged = false;
     if (project.edgeStates !== prev.project.edgeStates) {
       desiredEdgeStates = resolveDesiredEdgeStates(prev.mesh, project.edgeStates);
-      edgeStatesChanged = edgeStatesNeedUpdate(prev.mesh, desiredEdgeStates);
+      edgeStatesChanged = needsUpdate(prev.mesh, EDGE_STATE_ATTRIBUTE, desiredEdgeStates);
     }
 
     // setEdgeState drops overrides on edges leaving `wall`, so overrides are re-synced whenever either list changes.
     let desiredCorners: Map<string, CornerStyle> | null = null;
     let cornersChanged = false;
     if (project.cornerOverrides !== prev.project.cornerOverrides || edgeStatesChanged) {
-      desiredCorners = resolveDesiredCornerOverrides(prev.mesh, project.cornerOverrides);
-      cornersChanged = edgeStatesChanged || cornerOverridesNeedUpdate(prev.mesh, desiredCorners);
+      desiredCorners = resolveDesired(prev.mesh, CORNER_ATTRIBUTE, project.cornerOverrides, (e) => e.cornerStyle);
+      cornersChanged = edgeStatesChanged || needsUpdate(prev.mesh, CORNER_ATTRIBUTE, desiredCorners);
     }
 
     const ribbonChanged = !hasSameRibbon(prev.project.ribbon, project.ribbon);
@@ -359,16 +388,8 @@ export class KnotPipeline {
       return nextState;
     }
 
-    const prevEdgeStates: Array<{ id: string; state: EdgeState }> = [];
-    const prevCorners: Array<{ id: string; style: CornerStyle }> = [];
-    if (cornersChanged) {
-      for (const edge of prev.mesh.getEdges()) {
-        const style = prev.mesh.getEdgeCornerStyle(edge.id);
-        if (style !== undefined) {
-          prevCorners.push({ id: edge.id, style });
-        }
-      }
-    }
+    const prevEdgeStates = edgeStatesChanged ? snapshot(prev.mesh, EDGE_STATE_ATTRIBUTE) : [];
+    const prevCorners = cornersChanged ? snapshot(prev.mesh, CORNER_ATTRIBUTE) : [];
     try {
       for (const u of coordUpdates) {
         const v = prev.mesh.requireVertex(u.id);
@@ -377,23 +398,11 @@ export class KnotPipeline {
       }
 
       if (edgeStatesChanged && desiredEdgeStates !== null) {
-        for (const edge of prev.mesh.getEdges()) {
-          if (!prev.mesh.isBoundaryEdge(edge.id)) {
-            prevEdgeStates.push({ id: edge.id, state: edge.state });
-            prev.mesh.setEdgeState(edge.id, desiredEdgeStates.get(edge.id) ?? "cross");
-          }
-        }
+        applyDesired(prev.mesh, EDGE_STATE_ATTRIBUTE, desiredEdgeStates);
       }
 
       if (cornersChanged && desiredCorners !== null) {
-        for (const edge of prev.mesh.getEdges()) {
-          const style = desiredCorners.get(edge.id);
-          if (style === undefined) {
-            prev.mesh.clearEdgeCornerStyle(edge.id);
-          } else {
-            prev.mesh.setEdgeCornerStyle(edge.id, style);
-          }
-        }
+        applyDesired(prev.mesh, CORNER_ATTRIBUTE, desiredCorners);
       }
 
       let topology = prev.topology;
@@ -429,17 +438,8 @@ export class KnotPipeline {
         v.x = u.prevX;
         v.y = u.prevY;
       }
-      for (const pe of prevEdgeStates) {
-        prev.mesh.setEdgeState(pe.id, pe.state);
-      }
-      if (cornersChanged) {
-        for (const edge of prev.mesh.getEdges()) {
-          prev.mesh.clearEdgeCornerStyle(edge.id);
-        }
-        for (const pc of prevCorners) {
-          prev.mesh.setEdgeCornerStyle(pc.id, pc.style);
-        }
-      }
+      restore(prev.mesh, EDGE_STATE_ATTRIBUTE, prevEdgeStates);
+      restore(prev.mesh, CORNER_ATTRIBUTE, prevCorners);
       throw err;
     }
   }

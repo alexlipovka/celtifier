@@ -378,23 +378,27 @@ function drawExtrudePreview(
   mesh: HalfEdgeMesh,
   zoom: number,
   transient: TransientStoreState,
+  symmetry: SymmetryConfig,
 ): void {
   const draft = transient.extrudeDraft;
   if (draft === null) {
     return;
   }
-  const preview = getExtrudePreview(mesh, draft);
+  const preview = getExtrudePreview(mesh, draft, symmetry);
   if (preview === null) {
     return;
   }
-  drawPolygonPath(ctx2d, preview.quad);
-  ctx2d.fillStyle = preview.valid ? VALID_DRAW_FILL : INVALID_FILL;
-  ctx2d.fill();
-  ctx2d.setLineDash([]);
   ctx2d.lineJoin = "round";
   ctx2d.lineWidth = 2 / zoom;
+  ctx2d.fillStyle = preview.valid ? VALID_DRAW_FILL : INVALID_FILL;
   ctx2d.strokeStyle = preview.valid ? VALID_DRAW_COLOR : INVALID_COLOR;
-  ctx2d.stroke();
+  for (const quad of [preview.quad, ...preview.copies]) {
+    drawPolygonPath(ctx2d, quad);
+    ctx2d.fill();
+    ctx2d.setLineDash(quad === preview.quad ? [] : [6 / zoom, 4 / zoom]);
+    ctx2d.stroke();
+  }
+  ctx2d.setLineDash([]);
 
   for (const p of preview.weldPoints) {
     ctx2d.beginPath();
@@ -579,7 +583,6 @@ function drawToolOverlays(
   transient: TransientStoreState,
   palette: MeshOverlayPalette,
 ): void {
-  // Breakline / Extrude edge hover highlight
   if (transient.hoveredEdgeId !== null) {
     const edge = mesh.getEdge(transient.hoveredEdgeId);
     if (edge !== undefined) {
@@ -638,7 +641,7 @@ function drawToolOverlays(
     ctx2d.stroke();
   }
 
-  drawExtrudePreview(ctx2d, mesh, zoom, transient);
+  drawExtrudePreview(ctx2d, mesh, zoom, transient, ui.symmetry);
 
   // Draw Face preview
   if (
@@ -766,13 +769,11 @@ export class Canvas2DRenderer {
 
     const colors = resolveUiCanvasColors(ui, derived.project.style);
 
-    // 1. Background fill
     ctx2d.setTransform(1, 0, 0, 1, 0, 0);
     ctx2d.globalAlpha = 1;
     ctx2d.fillStyle = colors.backgroundColor;
     ctx2d.fillRect(0, 0, this.canvas.width, this.canvas.height);
 
-    // 2. Camera transform
     const { camera } = transient;
     ctx2d.setTransform(
       this.dpr * camera.zoom,
@@ -783,12 +784,10 @@ export class Canvas2DRenderer {
       this.dpr * camera.y,
     );
 
-    // 3. Optional background grid
     if (ui.showGrid) {
       drawGrid(ctx2d, camera, this.cssWidth, this.cssHeight, ui.gridSpacing, colors.resolvedTheme);
     }
 
-    // 4. Styled knot ribbons
     drawKnotRibbons(ctx2d, this.pathCache, derived, ui, transient, colors);
 
     const overlayPalette = getMeshOverlayPalette(colors.resolvedTheme);
@@ -797,12 +796,10 @@ export class Canvas2DRenderer {
     // Symmetry is suspended while a Coons Patch is staged.
     const symmetryActive = ui.symmetry.mode !== "off" && coonsDraft === null;
 
-    // 5. Symmetry axes
     if (symmetryActive) {
       drawSymmetryAxes(ctx2d, ui.symmetry, viewBounds, camera.zoom, overlayPalette);
     }
 
-    // 6. Optional mesh overlay and corner override cues
     if (ui.showMeshOverlay) {
       drawMeshOverlay(ctx2d, derived.mesh, camera.zoom, transient, overlayPalette);
     }
@@ -810,10 +807,8 @@ export class Canvas2DRenderer {
       drawCornerIndicators(ctx2d, derived.mesh, camera.zoom, overlayPalette, colors.backgroundColor);
     }
 
-    // 7. Tool overlays
     drawToolOverlays(ctx2d, derived.mesh, camera.zoom, ui, transient, overlayPalette);
 
-    // 8. Symmetry gizmo (Select only)
     if (symmetryActive && ui.activeTool === "select") {
       drawSymmetryGizmo(
         ctx2d,
@@ -824,7 +819,6 @@ export class Canvas2DRenderer {
       );
     }
 
-    // 9. Coons Patch staging on top of a dimmed document
     if (coonsDraft !== null) {
       drawCoonsStaging(
         ctx2d,

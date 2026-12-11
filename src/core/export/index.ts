@@ -3,7 +3,9 @@ export {
   deserializeProject,
   meshToProjectData,
   projectDataToMesh,
+  sameVertexPair,
   serializeProject,
+  vertexPairKey,
 } from "./json.ts";
 export type {
   ProjectAppearance,
@@ -13,6 +15,7 @@ export type {
   ProjectFace,
   ProjectGeneratorMetadata,
   ProjectVertex,
+  VertexPair,
 } from "./json.ts";
 export { exportToSvg } from "./svg.ts";
 export type { SvgExportOptions } from "./svg.ts";

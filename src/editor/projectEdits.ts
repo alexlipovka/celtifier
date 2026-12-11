@@ -1,17 +1,12 @@
-import type { CornerStyle, EdgeState, ProjectData } from "../core/index.ts";
-
-type VertexPair = readonly [string, string];
-
-function samePair(a: VertexPair, b: VertexPair): boolean {
-  return (a[0] === b[0] && a[1] === b[1]) || (a[0] === b[1] && a[1] === b[0]);
-}
+import { meshToProjectData, sameVertexPair } from "../core/index.ts";
+import type { CornerStyle, EdgeState, HalfEdgeMesh, ProjectData, VertexPair } from "../core/index.ts";
 
 /** Set the state of the interior edge `pair`, dropping its corner override when it leaves `wall`. */
 export function withProjectEdgeState(project: ProjectData, pair: VertexPair, state: EdgeState): ProjectData {
   let found = false;
   let changed = false;
   const edgeStates = project.edgeStates.map((entry) => {
-    if (!samePair(entry.vertices, pair)) {
+    if (!sameVertexPair(entry.vertices, pair)) {
       return entry;
     }
     found = true;
@@ -30,7 +25,7 @@ export function withProjectEdgeState(project: ProjectData, pair: VertexPair, sta
   }
 
   const cornerOverrides =
-    state === "wall" ? project.cornerOverrides : project.cornerOverrides.filter((o) => !samePair(o.vertices, pair));
+    state === "wall" ? project.cornerOverrides : project.cornerOverrides.filter((o) => !sameVertexPair(o.vertices, pair));
   return {
     ...project,
     edgeStates,
@@ -44,7 +39,7 @@ export function withProjectCornerOverride(
   pair: VertexPair,
   cornerStyle: CornerStyle | null,
 ): ProjectData {
-  const index = project.cornerOverrides.findIndex((o) => samePair(o.vertices, pair));
+  const index = project.cornerOverrides.findIndex((o) => sameVertexPair(o.vertices, pair));
   if (cornerStyle === null) {
     return index < 0 ? project : { ...project, cornerOverrides: project.cornerOverrides.filter((_, i) => i !== index) };
   }
@@ -58,4 +53,9 @@ export function withProjectCornerOverride(
   const cornerOverrides = project.cornerOverrides.slice();
   cornerOverrides[index] = { vertices: existing.vertices, cornerStyle };
   return { ...project, cornerOverrides };
+}
+
+/** `project` rebuilt from an edited `mesh`, keeping its ribbon, generator and appearance. */
+export function withMesh(project: ProjectData, mesh: HalfEdgeMesh): ProjectData {
+  return meshToProjectData(mesh, project.ribbon, project.generator, project);
 }

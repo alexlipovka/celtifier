@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Vec2 } from "../../core/index.ts";
-import { click, edgeAt, makeGridContext } from "./toolTestFixtures.ts";
+import { click, edgeAt, hasVertex, makeGridContext } from "./toolTestFixtures.ts";
 
 describe("Breakline Corner brush", () => {
   test("paints boundary and interior wall edges, ignores non-wall edges, and undoes the stroke in 1 step", () => {
@@ -98,6 +98,19 @@ describe("symmetry replication in brushes", () => {
     expect(ctx.doc.getState().project.faces).toHaveLength(4);
   });
 
+  test("draw face with vertex snap off does not weld onto nearby vertices", () => {
+    const { ctx, controller } = makeMirrored();
+    ctx.ui.getState().setVertexSnapEnabled(false);
+    ctx.ui.getState().setActiveTool("draw");
+    ctx.ui.getState().setDrawMode("quad");
+    for (const p of [{ x: -200, y: -100 }, { x: -105, y: -100 }, { x: -105, y: 0 }, { x: -200, y: 0 }]) {
+      click(controller, p);
+    }
+    expect(ctx.doc.getState().project.faces).toHaveLength(6);
+    expect(hasVertex(ctx, { x: -105, y: -100 })).toBe(true);
+    expect(hasVertex(ctx, { x: 105, y: -100 })).toBe(true);
+  });
+
   test("draw face is rejected whole when a mirrored copy is invalid", () => {
     const { ctx, controller } = makeMirrored();
     ctx.ui.getState().setActiveTool("draw");
@@ -141,6 +154,28 @@ describe("symmetry replication in brushes", () => {
     controller.onPointerUp({ x: 8, y: 6 });
     expect(ctx.doc.getState().project.vertices.some((v) => v.x === 0 && v.y === 0)).toBe(true);
     expect(ctx.doc.getState().canUndo()).toBe(false);
+  });
+
+  test("move vertex reports partners that could not move and leaves them in place", () => {
+    const { ctx, controller } = makeGridContext({ x: -100, y: -100 });
+    const vertexAt = (p: Vec2) => ctx.doc.getState().project.vertices.find((v) => v.x === p.x && v.y === p.y);
+    ctx.ui.getState().setGridSnapEnabled(false);
+    controller.onPointerDown({ x: 100, y: 0 });
+    controller.onPointerMove({ x: 100, y: -50 });
+    controller.onPointerUp({ x: 100, y: -50 });
+    ctx.ui.getState().setSymmetry({ mode: "d1", angleDeg: 90 });
+    const undoBefore = ctx.doc.temporal.getState().pastStates.length;
+
+    controller.onPointerDown({ x: -100, y: -100 });
+    controller.onPointerMove({ x: -100, y: -30 });
+    expect(ctx.ui.getState().warningMessage).toContain("1 symmetric partner could not move");
+    controller.onPointerUp({ x: -100, y: -30 });
+
+    expect(vertexAt({ x: -100, y: -30 })).toBeDefined();
+    expect(vertexAt({ x: 100, y: -100 })).toBeDefined();
+    expect(vertexAt({ x: 100, y: -30 })).toBeUndefined();
+    expect(ctx.ui.getState().warningMessage).toContain("1 symmetric partner could not move");
+    expect(ctx.doc.temporal.getState().pastStates.length).toBe(undoBefore + 1);
   });
 
   test("symmetry off keeps single-target behaviour", () => {

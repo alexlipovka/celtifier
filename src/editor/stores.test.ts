@@ -3,8 +3,6 @@ import { createDocumentStore } from "./documentStore.ts";
 import { createEditorContext, defaultEditorContext } from "./index.ts";
 import { createInitialProject } from "./pipeline.ts";
 import {
-  getStrandColor,
-  getStrandPalette,
   resolveCanvasColors,
   resolveStrandColors,
   resolveTheme,
@@ -71,22 +69,6 @@ describe("theme", () => {
       backgroundColor: "#0f172a",
       inkColor: "#abcdef",
     });
-  });
-
-  test("getStrandPalette and getStrandColor return deterministic 8-10 studio colors with wrap-around", () => {
-    const lightPalette = getStrandPalette("light");
-    const darkPalette = getStrandPalette("dark");
-
-    expect(lightPalette.length).toBeGreaterThanOrEqual(8);
-    expect(lightPalette.length).toBeLessThanOrEqual(10);
-    expect(darkPalette.length).toBeGreaterThanOrEqual(8);
-    expect(darkPalette.length).toBeLessThanOrEqual(10);
-    expect(new Set(lightPalette).size).toBe(lightPalette.length);
-    expect(new Set(darkPalette).size).toBe(darkPalette.length);
-
-    expect(getStrandColor(0, "light")).toBe(lightPalette[0]!);
-    expect(getStrandColor(lightPalette.length, "light")).toBe(lightPalette[0]!);
-    expect(getStrandColor(-1, "dark")).toBe(darkPalette[darkPalette.length - 1]!);
   });
 });
 

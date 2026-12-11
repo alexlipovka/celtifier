@@ -12,7 +12,6 @@ export const CORNER_STYLES: readonly CornerStyle[] = ["round", "sharp", "pike", 
 
 const VALID_CORNER_STYLES: ReadonlySet<CornerStyle> = new Set(CORNER_STYLES);
 
-/** True when `value` is a known `CornerStyle`. */
 export function isCornerStyle(value: unknown): value is CornerStyle {
   return typeof value === "string" && VALID_CORNER_STYLES.has(value as CornerStyle);
 }

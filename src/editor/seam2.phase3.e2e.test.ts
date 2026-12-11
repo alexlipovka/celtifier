@@ -240,7 +240,7 @@ describe("Seam 2 Phase 3 — symmetry across tools", () => {
     ext.ctx.ui.getState().setActiveTool("extrude");
     ext.controller.onPointerDown({ x: -50, y: -100 });
     ext.controller.onPointerMove({ x: -40, y: -170 }, { shiftKey: true });
-    ext.controller.onPointerUp({ x: -40, y: -170 }, { shiftKey: true });
+    ext.controller.onPointerUp({ x: -40, y: -170 });
     expect(faceCount(ext.ctx)).toBe(8);
     expect(undoDepth(ext.ctx)).toBe(1);
     for (const p of [{ x: -100, y: -170 }, { x: 170, y: -100 }, { x: 100, y: 170 }, { x: -170, y: 100 }]) {

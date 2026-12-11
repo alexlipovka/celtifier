@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { deserializeProject, generateMatrixMesh, meshToProjectData, serializeProject } from "../core/index.ts";
+import { STRAND_PALETTES, deserializeProject, generateMatrixMesh, meshToProjectData, serializeProject } from "../core/index.ts";
 import {
   exportProjectJson,
   exportProjectSvg,
@@ -10,7 +10,6 @@ import { createInitialProject } from "./pipeline.ts";
 import {
   DARK_THEME_COLORS,
   LIGHT_THEME_COLORS,
-  getStrandPalette,
 } from "./theme.ts";
 import {
   PROJECT_STORAGE_KEY,
@@ -530,7 +529,7 @@ describe("exportController - SVG export", () => {
     ctx.ui.getState().setThemePreference("dark");
     ctx.doc.getState().setProjectStyle({ colorMode: "palette" });
     ctx.doc.getState().setStrandColorOverride(1, "#00ff00");
-    const palette = getStrandPalette("dark");
+    const palette = STRAND_PALETTES.studio.dark;
     const coloredSvg = exportProjectSvg(ctx);
     expect(coloredSvg).toContain(`stroke="${palette[0]}"`);
     expect(coloredSvg).not.toContain(`stroke="${palette[1]}"`);

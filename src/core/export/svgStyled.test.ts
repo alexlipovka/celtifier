@@ -37,7 +37,7 @@ describe("exportToSvg — ribbon stroke styles", () => {
   test("outlined ribbons layer an outline at ribbonWidth under a narrower strand-colored fill", () => {
     const svg = exportToSvg(gridGeometry(), {
       backgroundColor: "#fafafa",
-      strandColors: ["#aa0000", "#00aa00"],
+      style: resolveProjectStyle({ colorMode: "palette", strandColors: { "0": "#aa0000", "1": "#00aa00" } }),
       ribbonStroke: { ribbonStyle: "outlined", outlineWidth: 2, outlineColor: "#000000" },
     });
     const [outline, fill, ...rest] = strandGroup(svg, "strand-1");

@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { HalfEdgeMesh, meshToProjectData } from "../../core/index.ts";
+import { HalfEdgeMesh, STRAND_PALETTES, meshToProjectData } from "../../core/index.ts";
 import { createInitialProject } from "../../editor/pipeline.ts";
-import { getStrandColor } from "../../editor/theme.ts";
 import { screenToWorld } from "../../editor/tools/coords.ts";
 import { EditorToolController } from "../../editor/tools/toolController.ts";
 import { createEditorContext } from "../../editor/index.ts";
@@ -361,9 +360,9 @@ describe("Canvas2DRenderer", () => {
       const strandStrokes = calls
         .filter((c) => c.op === "stroke" && c.args[0] instanceof FakePath2D)
         .slice(0, 2);
-      expect(strandStrokes[0]!.state.strokeStyle).toBe(getStrandColor(0, "light"));
+      expect(strandStrokes[0]!.state.strokeStyle).toBe(STRAND_PALETTES.studio.light[0]!);
       expect(strandStrokes[0]!.state.globalAlpha).toBe(1);
-      expect(strandStrokes[1]!.state.strokeStyle).toBe(getStrandColor(1, "light"));
+      expect(strandStrokes[1]!.state.strokeStyle).toBe(STRAND_PALETTES.studio.light[1]!);
       expect(strandStrokes[1]!.state.globalAlpha).toBe(0.22);
 
       // Highlighting disabled outside select tool

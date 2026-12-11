@@ -1,6 +1,7 @@
 import type { BoundingBox, HalfEdgeMesh, Vec2 } from "../../core/index.ts";
 import { assertValidCamera, normalizeZero } from "../../editor/transientStore.ts";
-import type { CameraState } from "../../editor/transientStore.ts";
+import type { CameraState, CoonsDraftState } from "../../editor/transientStore.ts";
+import { getCoonsHandlePoints } from "../../editor/tools/coonsStaging.ts";
 
 export const DEFAULT_MIN_ZOOM = 0.08;
 export const DEFAULT_MAX_ZOOM = 24;
@@ -137,21 +138,36 @@ export function computeFitToViewCamera(
   };
 }
 
-/** Compute the axis-aligned bounding box of all vertices in `mesh`, or `null` if empty. */
-export function computeMeshVertexBounds(mesh: HalfEdgeMesh): BoundingBox | null {
+function computePointBounds(points: Iterable<Vec2>): BoundingBox | null {
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
   let count = 0;
 
-  for (const v of mesh.getVertices()) {
-    minX = Math.min(minX, v.x);
-    minY = Math.min(minY, v.y);
-    maxX = Math.max(maxX, v.x);
-    maxY = Math.max(maxY, v.y);
+  for (const p of points) {
+    minX = Math.min(minX, p.x);
+    minY = Math.min(minY, p.y);
+    maxX = Math.max(maxX, p.x);
+    maxY = Math.max(maxY, p.y);
     count += 1;
   }
 
   return count > 0 ? { minX, minY, maxX, maxY } : null;
+}
+
+/** Compute the axis-aligned bounding box of all vertices in `mesh`, or `null` if empty. */
+export function computeMeshVertexBounds(mesh: HalfEdgeMesh): BoundingBox | null {
+  return computePointBounds(mesh.getVertices());
+}
+
+/** What Fit to View frames: every control point of a staged Coons Patch, else the knot (or its mesh). */
+export function computeFitBounds(
+  derived: { readonly bounds: BoundingBox | null; readonly mesh: HalfEdgeMesh },
+  coonsDraft: CoonsDraftState | null,
+): BoundingBox | null {
+  if (coonsDraft !== null) {
+    return computePointBounds(getCoonsHandlePoints(coonsDraft.controls).map((p) => p.position));
+  }
+  return derived.bounds ?? computeMeshVertexBounds(derived.mesh);
 }

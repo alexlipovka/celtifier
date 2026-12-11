@@ -1,8 +1,8 @@
-import { dist, meshToProjectData, pointInPolygon, projectDataToMesh } from "../../core/index.ts";
+import { dist, pointInPolygon, projectDataToMesh } from "../../core/index.ts";
 import type { Edge, EdgeState, HalfEdgeMesh, ProjectData, Vec2, Vertex } from "../../core/index.ts";
 import type { EditorContext } from "../index.ts";
 import { hitTestStrand } from "../pipeline.ts";
-import { withProjectCornerOverride, withProjectEdgeState } from "../projectEdits.ts";
+import { withMesh, withProjectCornerOverride, withProjectEdgeState } from "../projectEdits.ts";
 import { normalizeZero } from "../transientStore.ts";
 import type { CameraState, DrawDraftPoint, HoverState } from "../transientStore.ts";
 import type { BreaklineMode, UiStoreState } from "../uiStore.ts";
@@ -19,6 +19,7 @@ import { resolveSnap } from "./snap.ts";
 import { dragSymmetryAngle, dragSymmetryOrigin, hitTestSymmetryGizmo } from "./symmetryGizmo.ts";
 import {
   addSymmetricFaces,
+  EXACT_WELD_TOLERANCE,
   computeSymmetricVertexMoves,
   findSymmetricEdges,
   findSymmetricFaces,
@@ -39,9 +40,22 @@ export function getSymmetryTolerance(
   return ui.vertexSnapRadiusPx / camera.zoom;
 }
 
-/** Keyboard modifiers held during a pointer event. */
+/** Weld distance for new faces: the symmetry tolerance with vertex snap on, coincident points only with it off. */
+export function getWeldTolerance(
+  ui: Pick<UiStoreState, "vertexSnapEnabled" | "vertexSnapRadiusPx">,
+  camera: CameraState,
+): number {
+  return ui.vertexSnapEnabled ? getSymmetryTolerance(ui, camera) : EXACT_WELD_TOLERANCE;
+}
+
 export interface PointerModifiers {
   readonly shiftKey?: boolean;
+}
+
+interface ToolPointerHandler {
+  readonly down?: (screenPt: Vec2, worldPt: Vec2, modifiers: PointerModifiers) => void;
+  readonly move: (screenPt: Vec2, worldPt: Vec2, modifiers: PointerModifiers) => void;
+  readonly up?: (screenPt: Vec2, worldPt: Vec2) => void;
 }
 
 interface PendingStrandClick {
@@ -88,13 +102,16 @@ function withUpdatedVertexPositions(project: ProjectData, moves: ReadonlyMap<str
 
 /**
  * Move several vertices; each pass retries the moves that failed, since a partner may only
- * become valid once another has moved. Throws the last error if no pass makes progress.
+ * become valid once another has moved. Returns the moves that never succeeded with the last error.
  */
-function applyVertexMoves(mesh: HalfEdgeMesh, moves: ReadonlyMap<string, Vec2>): void {
+function applyVertexMoves(
+  mesh: HalfEdgeMesh,
+  moves: ReadonlyMap<string, Vec2>,
+): { readonly failedIds: ReadonlySet<string>; readonly lastError: unknown } {
   let pending = [...moves];
+  let lastError: unknown = null;
   while (pending.length > 0) {
     const failed: typeof pending = [];
-    let lastError: unknown = null;
     for (const [id, pos] of pending) {
       try {
         mesh.moveVertex(id, pos);
@@ -104,10 +121,17 @@ function applyVertexMoves(mesh: HalfEdgeMesh, moves: ReadonlyMap<string, Vec2>):
       }
     }
     if (failed.length === pending.length) {
-      throw lastError;
+      break;
     }
     pending = failed;
   }
+  return { failedIds: new Set(pending.map(([id]) => id)), lastError };
+}
+
+function formatSkippedPartners(count: number): string {
+  return count === 1
+    ? "1 symmetric partner could not move"
+    : `${count} symmetric partners could not move`;
 }
 
 function findInteriorEdgeAt(
@@ -164,7 +188,7 @@ function deleteFacesFromProject(project: ProjectData, faceIds: readonly string[]
       mesh.deleteFace(faceId);
     }
   }
-  return meshToProjectData(mesh, project.ribbon, project.generator, project);
+  return withMesh(project, mesh);
 }
 
 function allocateUniqueId(prefix: string, used: Set<string>, start = 0): string {
@@ -200,13 +224,19 @@ function commitDrawFace(ctx: EditorContext, candidatePoints: readonly DrawDraftP
 
   if (ui.symmetry.mode !== "off") {
     const tolerance = getSymmetryTolerance(ui, transient.camera);
-    const res = addSymmetricFaces(mesh, candidatePoints.map((pt) => pt.position), ui.symmetry, tolerance);
+    const res = addSymmetricFaces(
+      mesh,
+      candidatePoints.map((pt) => pt.position),
+      ui.symmetry,
+      tolerance,
+      getWeldTolerance(ui, transient.camera),
+    );
     if (!res.ok) {
       transient.setDrawDraft({ ...transient.drawDraft, previewValid: false, previewError: res.error });
       ui.setWarningMessage(`Symmetric copy is invalid: ${res.error}`);
       return false;
     }
-    doc.setProject(meshToProjectData(mesh, project.ribbon, project.generator, project));
+    doc.setProject(withMesh(project, mesh));
     transient.resetDrawDraft();
     ui.clearWarning();
     return true;
@@ -229,7 +259,7 @@ function commitDrawFace(ctx: EditorContext, candidatePoints: readonly DrawDraftP
   const faceId = allocateUniqueId("f", usedFaceIds, usedFaceIds.size);
   mesh.addFace(faceVertexIds, faceId);
 
-  const nextProject = meshToProjectData(mesh, project.ribbon, project.generator, project);
+  const nextProject = withMesh(project, mesh);
   doc.setProject(nextProject);
   transient.resetDrawDraft();
   ui.clearWarning();
@@ -242,6 +272,7 @@ export class EditorToolController {
   private dragMesh: HalfEdgeMesh | null = null;
   /** The mesh at drag start: symmetric partners are matched against these positions. */
   private dragStartMesh: HalfEdgeMesh | null = null;
+  private dragSkippedPartners = 0;
   private pendingStrandClick: PendingStrandClick | null = null;
 
   constructor(ctx: EditorContext) {
@@ -257,25 +288,10 @@ export class EditorToolController {
     if (ui.activeTool === "pan" || transient.spacePanning) {
       return;
     }
-
-    if (transient.coonsDraft !== null) {
-      coonsPointerDown(this.ctx, screenPt);
-      return;
-    }
-
-    if (ui.activeTool !== "select" && transient.hoveredStrandId !== null) {
+    if (transient.coonsDraft === null && ui.activeTool !== "select" && transient.hoveredStrandId !== null) {
       transient.setHover({ hoveredStrandId: null });
     }
-
-    if (ui.activeTool === "select") {
-      this.handleSelectDown(screenPt, worldPt);
-    } else if (ui.activeTool === "draw") {
-      this.handleDrawDown(screenPt, worldPt);
-    } else if (ui.activeTool === "breakline" || ui.activeTool === "deleteFace") {
-      this.beginBrushStroke(ui.activeTool, worldPt);
-    } else if (ui.activeTool === "extrude") {
-      this.handleExtrudeDown(worldPt, modifiers);
-    }
+    this.activeHandler().down?.(screenPt, worldPt, modifiers);
   }
 
   onPointerMove(screenPt: Vec2, modifiers: PointerModifiers = {}): void {
@@ -288,57 +304,66 @@ export class EditorToolController {
       transient.clearHover();
       return;
     }
+    this.activeHandler().move(screenPt, worldPt, modifiers);
+  }
 
-    if (transient.coonsDraft !== null) {
-      coonsPointerMove(this.ctx, worldPt);
-      return;
+  onPointerUp(screenPt: Vec2): void {
+    const transient = this.ctx.transient.getState();
+    const worldPt = screenToWorld(screenPt, transient.camera);
+    transient.setPointer(screenPt, worldPt);
+    this.activeHandler().up?.(screenPt, worldPt);
+  }
+
+  /** Pointer handlers of the active tool; a staged Coons Patch takes every pointer event. */
+  private activeHandler(): ToolPointerHandler {
+    if (this.ctx.transient.getState().coonsDraft !== null) {
+      return {
+        down: (screenPt) => coonsPointerDown(this.ctx, screenPt),
+        move: (_screenPt, worldPt) => coonsPointerMove(this.ctx, worldPt),
+        up: () => coonsPointerUp(this.ctx),
+      };
     }
-
-    if (ui.activeTool === "select") {
-      this.handleSelectMove(screenPt, worldPt, modifiers);
-      return;
+    const tool = this.ctx.ui.getState().activeTool;
+    switch (tool) {
+      case "select":
+        return {
+          down: (screenPt, worldPt) => this.handleSelectDown(screenPt, worldPt),
+          move: (screenPt, worldPt, modifiers) => this.handleSelectMove(screenPt, worldPt, modifiers),
+          up: (screenPt, worldPt) => this.handleSelectUp(screenPt, worldPt),
+        };
+      case "draw":
+        return {
+          down: (screenPt, worldPt) => this.handleDrawDown(screenPt, worldPt),
+          move: (screenPt, worldPt) => {
+            this.clearToolHover();
+            this.handleDrawMove(screenPt, worldPt);
+          },
+        };
+      case "breakline":
+      case "deleteFace":
+        return {
+          down: (_screenPt, worldPt) => this.beginBrushStroke(tool, worldPt),
+          move: (_screenPt, worldPt) => this.moveBrushStroke(tool, worldPt),
+          up: () => this.commitBrushStroke(tool),
+        };
+      case "extrude":
+        return {
+          down: (_screenPt, worldPt, modifiers) => this.handleExtrudeDown(worldPt, modifiers),
+          move: (_screenPt, worldPt, modifiers) => this.handleExtrudeMove(worldPt, modifiers),
+          up: () => this.handleExtrudeUp(),
+        };
+      case "pan":
+        return { move: () => this.clearToolHover() };
     }
+  }
 
-    if (ui.activeTool === "breakline" || ui.activeTool === "deleteFace") {
-      this.moveBrushStroke(ui.activeTool, worldPt);
-      return;
-    }
-
-    if (ui.activeTool === "extrude") {
-      this.handleExtrudeMove(worldPt, modifiers);
-      return;
-    }
-
-    transient.setHover({
+  private clearToolHover(): void {
+    this.ctx.transient.getState().setHover({
       hoveredVertexId: null,
       hoveredEdgeId: null,
       hoveredFaceId: null,
       hoveredStrandId: null,
     });
-
-    if (ui.activeTool === "draw") {
-      this.handleDrawMove(screenPt, worldPt);
-    }
-  }
-
-  onPointerUp(screenPt: Vec2, _modifiers: PointerModifiers = {}): void {
-    const transient = this.ctx.transient.getState();
-    const ui = this.ctx.ui.getState();
-    const worldPt = screenToWorld(screenPt, transient.camera);
-    transient.setPointer(screenPt, worldPt);
-
-    if (transient.coonsDraft !== null) {
-      coonsPointerUp(this.ctx);
-      return;
-    }
-
-    if (ui.activeTool === "select") {
-      this.handleSelectUp(screenPt, worldPt);
-    } else if (ui.activeTool === "breakline" || ui.activeTool === "deleteFace") {
-      this.commitBrushStroke(ui.activeTool);
-    } else if (ui.activeTool === "extrude") {
-      this.handleExtrudeUp();
-    }
   }
 
   onKeyDown(key: string): void {
@@ -410,7 +435,13 @@ export class EditorToolController {
     this.dragMesh = null;
     this.dragStartMesh = null;
     this.pendingStrandClick = null;
-    this.ctx.transient.getState().resetTransientInteractions();
+    const transient = this.ctx.transient.getState();
+    const coonsDraft = transient.coonsDraft;
+    transient.resetTransientInteractions();
+    if (coonsDraft !== null) {
+      // Only Escape, Cancel or Apply end Coons staging.
+      transient.setCoonsDraft({ ...coonsDraft, activeHandle: null });
+    }
     this.ctx.ui.getState().clearWarning();
   }
 
@@ -534,6 +565,7 @@ export class EditorToolController {
       doc.beginTransaction();
       this.dragMesh = projectDataToMesh(doc.project);
       this.dragStartMesh = projectDataToMesh(doc.project);
+      this.dragSkippedPartners = 0;
       transient.setVertexDrag({
         vertexId: hitVertex.id,
         originalPos: { x: hitVertex.x, y: hitVertex.y },
@@ -591,23 +623,29 @@ export class EditorToolController {
       );
       const candidatePos = moves.get(drag.vertexId)!;
 
-      try {
-        applyVertexMoves(candidateMesh, moves);
-        transient.setVertexDrag({
-          ...drag,
-          lastValidPos: candidatePos,
-          invalidGhostPos: null,
-        });
-        ui.clearWarning();
-        doc.updateProjectLive(withUpdatedVertexPositions(doc.project, moves));
-      } catch (err) {
+      const { failedIds, lastError } = applyVertexMoves(candidateMesh, moves);
+      if (failedIds.has(drag.vertexId)) {
         this.dragMesh = projectDataToMesh(doc.project);
         transient.setVertexDrag({
           ...drag,
           invalidGhostPos: candidatePos,
         });
-        ui.setWarningMessage(err instanceof Error ? err.message : String(err));
+        ui.setWarningMessage(lastError instanceof Error ? lastError.message : String(lastError));
+        return;
       }
+      const appliedMoves = new Map([...moves].filter(([id]) => !failedIds.has(id)));
+      this.dragSkippedPartners = failedIds.size;
+      transient.setVertexDrag({
+        ...drag,
+        lastValidPos: candidatePos,
+        invalidGhostPos: null,
+      });
+      if (failedIds.size > 0) {
+        ui.setWarningMessage(formatSkippedPartners(failedIds.size));
+      } else {
+        ui.clearWarning();
+      }
+      doc.updateProjectLive(withUpdatedVertexPositions(doc.project, appliedMoves));
       return;
     }
 
@@ -663,9 +701,12 @@ export class EditorToolController {
       this.dragMesh = null;
       this.dragStartMesh = null;
       transient.setVertexDrag(null);
-      if (drag.invalidGhostPos === null) {
+      if (this.dragSkippedPartners > 0) {
+        ui.setWarningMessage(formatSkippedPartners(this.dragSkippedPartners));
+      } else if (drag.invalidGhostPos === null) {
         ui.clearWarning();
       }
+      this.dragSkippedPartners = 0;
       return;
     }
 
@@ -696,6 +737,7 @@ export class EditorToolController {
       camera: transient.camera,
       symmetry: this.getSymmetry(),
       tolerance: this.getSymmetryTolerance(),
+      weldTolerance: getWeldTolerance(ui, transient.camera),
     });
     transient.setExtrudeDraft(draft);
     if (draft.error !== null) {
@@ -705,23 +747,8 @@ export class EditorToolController {
     }
   }
 
-  private handleExtrudeDown(worldPt: Vec2, modifiers: PointerModifiers): void {
+  private hoverExtrudeEdge(worldPt: Vec2): Edge | null {
     const transient = this.ctx.transient.getState();
-    const mesh = this.ctx.doc.getState().getDerived().mesh;
-    const edge = findBoundaryEdgeAt(mesh, worldPt, EDGE_PICK_RADIUS_PX / transient.camera.zoom);
-    transient.setHover({ hoveredEdgeId: edge?.id ?? null, hoveredVertexId: null, hoveredFaceId: null });
-    if (edge !== null) {
-      this.updateExtrudeDraft(edge.id, worldPt, worldPt, modifiers);
-    }
-  }
-
-  private handleExtrudeMove(worldPt: Vec2, modifiers: PointerModifiers): void {
-    const transient = this.ctx.transient.getState();
-    const draft = transient.extrudeDraft;
-    if (draft !== null) {
-      this.updateExtrudeDraft(draft.edgeId, draft.anchor, worldPt, modifiers);
-      return;
-    }
     const mesh = this.ctx.doc.getState().getDerived().mesh;
     const edge = findBoundaryEdgeAt(mesh, worldPt, EDGE_PICK_RADIUS_PX / transient.camera.zoom);
     transient.setHover({
@@ -730,6 +757,23 @@ export class EditorToolController {
       hoveredFaceId: null,
       hoveredStrandId: null,
     });
+    return edge;
+  }
+
+  private handleExtrudeDown(worldPt: Vec2, modifiers: PointerModifiers): void {
+    const edge = this.hoverExtrudeEdge(worldPt);
+    if (edge !== null) {
+      this.updateExtrudeDraft(edge.id, worldPt, worldPt, modifiers);
+    }
+  }
+
+  private handleExtrudeMove(worldPt: Vec2, modifiers: PointerModifiers): void {
+    const draft = this.ctx.transient.getState().extrudeDraft;
+    if (draft !== null) {
+      this.updateExtrudeDraft(draft.edgeId, draft.anchor, worldPt, modifiers);
+      return;
+    }
+    this.hoverExtrudeEdge(worldPt);
   }
 
   private handleExtrudeUp(): void {
@@ -745,12 +789,18 @@ export class EditorToolController {
     const doc = this.ctx.doc.getState();
     const project = doc.project;
     const mesh = projectDataToMesh(project);
-    const res = applyExtrudeDraft(mesh, draft, this.getSymmetry(), this.getSymmetryTolerance());
+    const res = applyExtrudeDraft(
+      mesh,
+      draft,
+      this.getSymmetry(),
+      this.getSymmetryTolerance(),
+      getWeldTolerance(this.ctx.ui.getState(), this.ctx.transient.getState().camera),
+    );
     if (!res.ok) {
       this.ctx.ui.getState().setWarningMessage(res.error);
       return;
     }
-    doc.setProject(meshToProjectData(mesh, project.ribbon, project.generator, project));
+    doc.setProject(withMesh(project, mesh));
     this.ctx.ui.getState().clearWarning();
   }
 

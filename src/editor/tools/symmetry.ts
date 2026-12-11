@@ -229,15 +229,20 @@ export type SymmetricFacesResult =
   | { readonly ok: true; readonly faceIds: readonly string[] }
   | { readonly ok: false; readonly error: string };
 
+/** Weld distance used when vertex snap is off: only coincident points are merged. */
+export const EXACT_WELD_TOLERANCE = 1e-6;
+
 /**
- * Add `polygon` and its symmetric copies atomically: points weld within `tolerance` (snapping onto
- * axes/center), copies matching an existing face are skipped, and one invalid copy rejects them all.
+ * Add `polygon` and its symmetric copies atomically: points snap onto axes/center within `tolerance`
+ * and weld onto vertices within `weldTolerance`, copies matching an existing face are skipped, and
+ * one invalid copy rejects them all.
  */
 export function addSymmetricFaces(
   mesh: HalfEdgeMesh,
   polygon: readonly Vec2[],
   config: SymmetryConfig,
   tolerance: number,
+  weldTolerance: number = tolerance,
 ): SymmetricFacesResult {
   const base = polygon.map((p) => snapToSymmetryElements(config, p, tolerance));
   const work = projectDataToMesh(meshToProjectData(mesh));
@@ -249,7 +254,7 @@ export function addSymmetricFaces(
   for (const transform of getSymmetryTransforms(config)) {
     const image = base.map((p) => transform.apply(p));
     const points: CandidateFacePoint[] = image.map((p) => {
-      const hit = findVertexNear(work, p, tolerance);
+      const hit = findVertexNear(work, p, weldTolerance);
       return hit ? { position: { x: hit.x, y: hit.y }, snappedVertexId: hit.id } : { position: p, snappedVertexId: null };
     });
 

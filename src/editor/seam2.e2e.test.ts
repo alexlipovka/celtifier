@@ -7,6 +7,7 @@ import {
   dist,
   projectDataToMesh,
   solveKnot,
+  STRAND_PALETTES,
 } from "../core/index.ts";
 import type { ProjectData, Vec2 } from "../core/index.ts";
 import {
@@ -18,7 +19,6 @@ import {
   createEditorContext,
   exportProjectJson,
   exportProjectSvg,
-  getStrandPalette,
   importProjectJson,
   loadWorkspace,
   resetWorkspace,
@@ -728,7 +728,7 @@ describe("Seam 2 E2E — SVG Export Wiring", () => {
       inkColor: "#445566",
       colorMode: "palette",
     });
-    const palette = getStrandPalette("dark");
+    const palette = STRAND_PALETTES.studio.dark;
     const svgColored = exportProjectSvg(ctx);
     expect(svgColored).toContain('fill="#112233"');
     expect(svgColored).toContain(`stroke="${palette[0]}"`);

@@ -3,6 +3,7 @@ import { generateMatrixMesh, meshToProjectData } from "../core/index.ts";
 import { createEditorContext } from "../editor/index.ts";
 import { createInitialProject } from "../editor/pipeline.ts";
 import {
+  canMakeSingleStrand,
   centerSymmetryOnMesh,
   findStrandIndex,
   makeSingleStrand,
@@ -36,6 +37,29 @@ describe("inspector actions", () => {
     expect(ctx.ui.getState().warningMessage).toBeNull();
     ctx.doc.getState().undo();
     expect(ctx.doc.getState().getDerived().topology.loopCount).toBeGreaterThan(1);
+  });
+
+  test("Make Single Strand is unavailable once every component is a single strand", () => {
+    const project = createInitialProject();
+    const mesh = generateMatrixMesh({ rows: 2, cols: 5, width: 500, height: 200, margin: 0 });
+    for (const face of mesh.getFaces()) {
+      const xs = mesh.getFaceVertices(face.id).map((v) => v.x);
+      if (Math.min(...xs) === 200) {
+        mesh.deleteFace(face.id);
+      }
+    }
+    const islands = meshToProjectData(mesh, project.ribbon, undefined, project);
+    const ctx = createEditorContext(createInitialProject());
+    ctx.doc.getState().setProject({
+      ...islands,
+      edgeStates: islands.edgeStates.map((e) => ({ ...e, state: "wall" as const })),
+    });
+    expect(canMakeSingleStrand(ctx.doc.getState().getDerived())).toBe(true);
+
+    makeSingleStrand(ctx);
+    expect(ctx.doc.getState().getDerived().topology.loopCount).toBe(2);
+    expect(canMakeSingleStrand(ctx.doc.getState().getDerived())).toBe(false);
+    expect(canMakeSingleStrand(createEditorContext(createInitialProject()).doc.getState().getDerived())).toBe(false);
   });
 
   test("subdivideMesh shows the cap error as a warning and leaves the document alone", () => {

@@ -2,16 +2,14 @@ import { resolveRibbonParams } from "../curves/index.ts";
 import { cubicBezierBounds } from "../math/index.ts";
 import type { BoundingBox, CubicBezier } from "../math/index.ts";
 import type { KnotGeometry } from "../ribbon/index.ts";
-import { computeRibbonStrokeLayers, resolveRibbonStrokeStyle, resolveStrandColor, THEME_INK } from "../style/index.ts";
-import type { ProjectStyle, ResolvedTheme, RibbonStrokeLayer, RibbonStrokeStyle } from "../style/index.ts";
+import { planKnotPaint, resolveRibbonStrokeStyle, resolveStrandColor, THEME_INK } from "../style/index.ts";
+import type { ProjectStyle, ResolvedTheme, RibbonStrokeStyle } from "../style/index.ts";
 
 export interface SvgExportOptions {
   /** Ink color; overrides `style.inkColor` and the theme ink. */
   readonly strokeColor?: string;
   readonly backgroundColor?: string;
   readonly padding?: number;
-  /** Explicit cycled strand colors; ignored when `style` is given. */
-  readonly strandColors?: readonly string[];
   readonly ribbonStroke?: Partial<RibbonStrokeStyle>;
   /** Resolves strand colors from color mode, palette and per-strand overrides. */
   readonly style?: ProjectStyle;
@@ -25,7 +23,7 @@ const DEFAULT_HALO_COLOR = "#ffffff";
 function strokePath(
   cls: string | null,
   d: string,
-  layer: RibbonStrokeLayer,
+  layer: { readonly color: string; readonly width: number },
   linecap: "round" | "butt",
 ): string {
   const classAttr = cls !== null ? `class="${cls}" ` : "";
@@ -128,7 +126,6 @@ export function exportToSvg(geometry: KnotGeometry, options?: SvgExportOptions):
   const theme = options?.theme ?? "light";
   const style = options?.style;
   const defaultStroke = options?.strokeColor ?? style?.inkColor ?? THEME_INK[theme];
-  const strandColors = options?.strandColors;
   const backgroundColor = options?.backgroundColor;
   const haloColor =
     backgroundColor && backgroundColor !== "none" && backgroundColor !== "transparent"
@@ -154,46 +151,43 @@ export function exportToSvg(geometry: KnotGeometry, options?: SvgExportOptions):
     );
   }
 
-  const strandColorById = new Map<string, string>();
+  const plan = planKnotPaint({
+    strandIds: geometry.strands.map((s) => s.strandId),
+    bridgeOverStrandIds: geometry.bridges.map((b) => b.overStrandId),
+    strandColors: geometry.strands.map((_, i) =>
+      style !== undefined ? resolveStrandColor(style, i, theme, defaultStroke) : defaultStroke,
+    ),
+    ribbonWidth: params.ribbonWidth,
+    crossingGap: params.crossingGap,
+    stroke,
+    inkColor: defaultStroke,
+    haloColor,
+  });
+
   lines.push('  <g class="strands">');
-  for (let i = 0; i < geometry.strands.length; i++) {
-    const strand = geometry.strands[i]!;
-    let color = defaultStroke;
-    if (style !== undefined) {
-      color = resolveStrandColor(style, i, theme, defaultStroke);
-    } else if (strandColors && strandColors.length > 0) {
-      color = strandColors[i % strandColors.length] ?? defaultStroke;
-    }
-    strandColorById.set(strand.strandId, color);
+  geometry.strands.forEach((strand, i) => {
     lines.push(`    <g id="${escapeXmlAttr(strand.strandId)}">`);
     if (strand.segments.length > 0) {
       const d = closedBezierLoopPath(strand.segments);
-      for (const layer of computeRibbonStrokeLayers(stroke, params.ribbonWidth, color, defaultStroke, haloColor)) {
+      for (const layer of plan.strands[i]!) {
         const cls = layer.role === "stroke" ? null : `ribbon-${layer.role}`;
         lines.push(`      ${strokePath(cls, d, layer, "round")}`);
       }
     }
     lines.push("    </g>");
-  }
+  });
   lines.push("  </g>");
 
-  const haloWidth = params.ribbonWidth + 2 * params.crossingGap;
-  const bridgePaths = geometry.bridges.map((bridge) => ({
-    bridge,
-    d: openBridgePath(bridge.inSegment, bridge.outSegment),
-  }));
+  const bridgePaths = geometry.bridges.map((bridge) => openBridgePath(bridge.inSegment, bridge.outSegment));
   lines.push('  <g class="bridges">');
-  for (const { d } of bridgePaths) {
-    lines.push(
-      `    <path class="bridge-halo" d="${d}" fill="none" stroke="${escapeXmlAttr(haloColor)}" stroke-width="${formatNumber(haloWidth)}" stroke-linecap="butt" stroke-linejoin="round" />`,
-    );
+  for (const d of bridgePaths) {
+    lines.push(`    ${strokePath("bridge-halo", d, plan.halo, "butt")}`);
   }
-  for (const { bridge, d } of bridgePaths) {
-    const bridgeColor = strandColorById.get(bridge.overStrandId) ?? defaultStroke;
-    for (const layer of computeRibbonStrokeLayers(stroke, params.ribbonWidth, bridgeColor, defaultStroke, haloColor)) {
+  bridgePaths.forEach((d, i) => {
+    for (const layer of plan.bridges[i]!) {
       lines.push(`    ${strokePath(`bridge-${layer.role}`, d, layer, "butt")}`);
     }
-  }
+  });
   lines.push("  </g>");
 
   lines.push("</svg>");

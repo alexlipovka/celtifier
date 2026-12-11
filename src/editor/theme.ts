@@ -33,6 +33,12 @@ export const DARK_THEME_COLORS: ThemeColorDefaults = {
   ink: THEME_INK.dark,
 };
 
+/** Centerline colour of the highlighted strand, by theme. */
+export const HIGHLIGHT_ACCENT: Readonly<Record<ResolvedTheme, string>> = { light: "#38bdf8", dark: "#0284c7" };
+
+/** Highlight centerline colour for a strand already drawn in the accent colour. */
+export const HIGHLIGHT_ACCENT_ALTERNATE = "#f59e0b";
+
 /** Resolve a theme preference against the host dark-mode flag. */
 export function resolveTheme(preference: ThemePreference, systemDark: boolean): ResolvedTheme {
   if (preference === "system") {
@@ -82,17 +88,4 @@ export function resolveStrandColors(
   return Array.from({ length: count }, (_, i) =>
     resolveStrandColor(style, i, colors.resolvedTheme, colors.inkColor),
   );
-}
-
-/** Return the deterministic studio strand color palette for a resolved theme. */
-export function getStrandPalette(resolvedTheme: ResolvedTheme): readonly string[] {
-  return STRAND_PALETTES.studio[resolvedTheme];
-}
-
-/** Return a deterministic high-contrast strand color for `index`. */
-export function getStrandColor(index: number, resolvedTheme: ResolvedTheme): string {
-  const palette = getStrandPalette(resolvedTheme);
-  const safeIndex = Number.isFinite(index) ? Math.trunc(index) : 0;
-  const wrapped = ((safeIndex % palette.length) + palette.length) % palette.length;
-  return palette[wrapped]!;
 }

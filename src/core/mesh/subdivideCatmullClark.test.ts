@@ -44,7 +44,7 @@ describe("subdivideCatmullClark", () => {
     expect(mesh.getFaces()).toHaveLength(1);
   });
 
-  test("pinCorners keeps original boundary vertices in place", () => {
+  test("pinCorners keeps the corners of a square in place", () => {
     const out = subdivideCatmullClark(unitSquare(), { boundaryMode: "pinCorners" });
 
     for (const [x, y] of [
@@ -58,6 +58,51 @@ describe("subdivideCatmullClark", () => {
       expect(hasVertexAt(out, x, y)).toBe(true);
     }
     expect(out.getVertices()).toHaveLength(9);
+  });
+
+  test("pinCorners smooths gently bent boundary vertices but keeps sharp corners fixed", () => {
+    const mesh = new HalfEdgeMesh();
+    const [a, b, c, d, e, f] = [
+      { x: 0, y: 0 },
+      { x: 100, y: -10 },
+      { x: 200, y: 0 },
+      { x: 200, y: 100 },
+      { x: 100, y: 100 },
+      { x: 0, y: 100 },
+    ].map((p) => mesh.addVertex(p).id) as [string, string, string, string, string, string];
+    mesh.addFace([a, b, e, f]);
+    mesh.addFace([b, c, d, e]);
+
+    const out = subdivideCatmullClark(mesh, { boundaryMode: "pinCorners" });
+
+    // (100, -10) turns ~11 degrees: 3/4 * (100, -10) + 1/8 * ((0, 0) + (200, 0))
+    expect(hasVertexAt(out, 100, -7.5)).toBe(true);
+    expect(hasVertexAt(out, 100, -10)).toBe(false);
+    for (const [x, y] of [
+      [0, 0],
+      [200, 0],
+      [200, 100],
+      [0, 100],
+    ] as const) {
+      expect(hasVertexAt(out, x, y)).toBe(true);
+    }
+  });
+
+  test("pinCorners keeps reflex corners fixed", () => {
+    const mesh = new HalfEdgeMesh();
+    const p = (x: number, y: number) => mesh.addVertex({ x, y }).id;
+    const [v00, v10, v20, v01, v11, v21, v02, v12] = [
+      p(0, 0), p(100, 0), p(200, 0), p(0, 100), p(100, 100), p(200, 100), p(0, 200), p(100, 200),
+    ] as [string, string, string, string, string, string, string, string];
+    mesh.addFace([v00, v10, v11, v01]);
+    mesh.addFace([v10, v20, v21, v11]);
+    mesh.addFace([v01, v11, v12, v02]);
+
+    const out = subdivideCatmullClark(mesh, { boundaryMode: "pinCorners" });
+
+    expect(hasVertexAt(out, 200, 100)).toBe(true);
+    expect(hasVertexAt(out, 100, 200)).toBe(true);
+    expect(hasVertexAt(out, 100, 100)).toBe(true);
   });
 
   test("smooth boundary applies the cubic B-spline rule to boundary vertices", () => {

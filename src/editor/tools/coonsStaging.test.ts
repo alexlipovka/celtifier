@@ -7,6 +7,7 @@ import {
   setCoonsPreset,
   startCoonsStaging,
 } from "./index.ts";
+import { selectEditorTool } from "../../ui/useKeyboardShortcuts.ts";
 import { makeGridContext } from "./toolTestFixtures.ts";
 
 // The default draft is a 400x300 patch centred on the origin: TL (-200,-150), BR (200,150).
@@ -84,6 +85,21 @@ describe("Coons Patch staging", () => {
     cancelCoonsStaging(cancel.ctx);
     expect(cancel.ctx.transient.getState().coonsDraft).toBeNull();
     expect(cancel.ctx.doc.getState().canUndo()).toBe(false);
+  });
+
+  test("switching tools keeps the staged patch; Escape still discards it", () => {
+    const { ctx, controller } = makeStaging();
+    controller.onPointerDown({ x: -200, y: -150 });
+    controller.onPointerMove({ x: -230, y: -160 });
+
+    selectEditorTool(ctx, "draw", controller);
+    const draft = ctx.transient.getState().coonsDraft!;
+    expect(draft.controls.corners[0]).toEqual({ x: -230, y: -160 });
+    expect(draft.activeHandle).toBeNull();
+    expect(ctx.ui.getState().activeTool).toBe("draw");
+
+    controller.onKeyDown("Escape");
+    expect(ctx.transient.getState().coonsDraft).toBeNull();
   });
 
   test("an invalid patch is blocked: red preview cells, warning, nothing committed", () => {

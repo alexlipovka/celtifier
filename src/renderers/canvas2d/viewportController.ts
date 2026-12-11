@@ -4,8 +4,8 @@ import { screenToWorld } from "../../editor/tools/coords.ts";
 import type { EditorToolController } from "../../editor/tools/toolController.ts";
 import type { CameraState } from "../../editor/transientStore.ts";
 import {
+  computeFitBounds,
   computeFitToViewCamera,
-  computeMeshVertexBounds,
   panByScreenDelta,
   zoomAtScreenPoint,
 } from "./camera.ts";
@@ -58,10 +58,9 @@ export class ViewportController {
     canvas.addEventListener("pointercancel", this.handlePointerUp);
   }
 
-  /** Fit the active knot (or mesh vertices fallback) cleanly inside the canvas viewport. */
+  /** Fit the staged Coons Patch, else the active knot (or mesh vertices fallback), inside the canvas viewport. */
   fitToView(): CameraState {
-    const derived = this.ctx.doc.getState().getDerived();
-    const bounds = derived.bounds ?? computeMeshVertexBounds(derived.mesh);
+    const bounds = computeFitBounds(this.ctx.doc.getState().getDerived(), this.ctx.transient.getState().coonsDraft);
     const rect = this.canvas.getBoundingClientRect();
     const width = rect.width > 0 ? rect.width : this.canvas.clientWidth;
     const height = rect.height > 0 ? rect.height : this.canvas.clientHeight;
@@ -254,7 +253,7 @@ export class ViewportController {
 
     if (this.activeToolPointerId === e.pointerId) {
       this.activeToolPointerId = null;
-      this.tools.onPointerUp(pt, { shiftKey: e.shiftKey });
+      this.tools.onPointerUp(pt);
     }
   };
 }
