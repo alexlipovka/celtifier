@@ -224,10 +224,37 @@ function fillStrokeCircle(ctx2d: CanvasRenderingContext2D, center: Vec2, radius:
   ctx2d.stroke();
 }
 
-/**
- * Glyph per corner style: round = circle, sharp = square, pike = triangle, pinched = diamond,
- * arc = half disc, bevel = octagon (chamfered square).
- */
+function tracePolygonGlyph(ctx2d: CanvasRenderingContext2D, c: Vec2, pts: readonly Vec2[]): void {
+  ctx2d.moveTo(c.x + pts[0]!.x, c.y + pts[0]!.y);
+  for (const p of pts.slice(1)) {
+    ctx2d.lineTo(c.x + p.x, c.y + p.y);
+  }
+  ctx2d.closePath();
+}
+
+type GlyphTracer = (ctx2d: CanvasRenderingContext2D, c: Vec2, r: number) => void;
+
+const CORNER_GLYPHS: Readonly<Record<CornerStyle | VertexCornerStyle, GlyphTracer>> = {
+  round: (ctx2d, c, r) => ctx2d.arc(c.x, c.y, r, 0, Math.PI * 2),
+  arc: (ctx2d, c, r) => {
+    ctx2d.arc(c.x, c.y, 1.2 * r, Math.PI, Math.PI * 2);
+    ctx2d.closePath();
+  },
+  sharp: (ctx2d, c, r) =>
+    tracePolygonGlyph(ctx2d, c, [{ x: -r, y: -r }, { x: r, y: -r }, { x: r, y: r }, { x: -r, y: r }]),
+  pike: (ctx2d, c, r) =>
+    tracePolygonGlyph(ctx2d, c, [{ x: 0, y: -1.2 * r }, { x: 1.1 * r, y: 0.8 * r }, { x: -1.1 * r, y: 0.8 * r }]),
+  pinched: (ctx2d, c, r) =>
+    tracePolygonGlyph(ctx2d, c, [{ x: 0, y: -1.3 * r }, { x: r, y: 0 }, { x: 0, y: 1.3 * r }, { x: -r, y: 0 }]),
+  bevel: (ctx2d, c, r) => {
+    const k = 0.45 * r;
+    tracePolygonGlyph(ctx2d, c, [
+      { x: -k, y: -r }, { x: k, y: -r }, { x: r, y: -k }, { x: r, y: k },
+      { x: k, y: r }, { x: -k, y: r }, { x: -r, y: k }, { x: -r, y: -k },
+    ]);
+  },
+};
+
 function traceCornerGlyph(
   ctx2d: CanvasRenderingContext2D,
   style: CornerStyle | VertexCornerStyle,
@@ -235,32 +262,7 @@ function traceCornerGlyph(
   r: number,
 ): void {
   ctx2d.beginPath();
-  if (style === "round") {
-    ctx2d.arc(c.x, c.y, r, 0, Math.PI * 2);
-    return;
-  }
-  if (style === "arc") {
-    ctx2d.arc(c.x, c.y, 1.2 * r, Math.PI, Math.PI * 2);
-    ctx2d.closePath();
-    return;
-  }
-  const k = 0.45 * r;
-  const pts: Vec2[] =
-    style === "sharp"
-      ? [{ x: -r, y: -r }, { x: r, y: -r }, { x: r, y: r }, { x: -r, y: r }]
-      : style === "pike"
-        ? [{ x: 0, y: -1.2 * r }, { x: 1.1 * r, y: 0.8 * r }, { x: -1.1 * r, y: 0.8 * r }]
-        : style === "bevel"
-          ? [
-              { x: -k, y: -r }, { x: k, y: -r }, { x: r, y: -k }, { x: r, y: k },
-              { x: k, y: r }, { x: -k, y: r }, { x: -r, y: k }, { x: -r, y: -k },
-            ]
-          : [{ x: 0, y: -1.3 * r }, { x: r, y: 0 }, { x: 0, y: 1.3 * r }, { x: -r, y: 0 }];
-  ctx2d.moveTo(c.x + pts[0]!.x, c.y + pts[0]!.y);
-  for (const p of pts.slice(1)) {
-    ctx2d.lineTo(c.x + p.x, c.y + p.y);
-  }
-  ctx2d.closePath();
+  CORNER_GLYPHS[style](ctx2d, c, r);
 }
 
 function drawCornerIndicators(
