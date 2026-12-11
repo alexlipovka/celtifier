@@ -1,0 +1,34 @@
+import type { ProjectData } from "../core/index.ts";
+import { createDocumentStore, useDocumentStore } from "./documentStore.ts";
+import type { DocumentStore } from "./documentStore.ts";
+import { createTransientStore, useTransientStore } from "./transientStore.ts";
+import type { TransientStore } from "./transientStore.ts";
+import { createUiStore, useUiStore } from "./uiStore.ts";
+import type { UiStore } from "./uiStore.ts";
+
+export interface EditorContext {
+  readonly doc: DocumentStore;
+  readonly ui: UiStore;
+  readonly transient: TransientStore;
+}
+
+/** Create an isolated three-store editor context (document, UI, transient). */
+export function createEditorContext(initialProject?: ProjectData): EditorContext {
+  return {
+    doc: createDocumentStore(initialProject),
+    ui: createUiStore(),
+    transient: createTransientStore(),
+  };
+}
+
+export const defaultEditorContext: EditorContext = {
+  doc: useDocumentStore,
+  ui: useUiStore,
+  transient: useTransientStore,
+};
+
+export * from "./pipeline.ts";
+export * from "./theme.ts";
+export * from "./documentStore.ts";
+export * from "./uiStore.ts";
+export * from "./transientStore.ts";
