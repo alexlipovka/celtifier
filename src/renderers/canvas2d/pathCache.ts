@@ -1,4 +1,4 @@
-import type { CrossingBridge, StrandCurve } from "../../core/index.ts";
+import type { CrossingBridge, KnotGeometry, StrandCurve } from "../../core/index.ts";
 import type { DerivedKnotState } from "../../editor/pipeline.ts";
 
 export interface CachedStrandPath {
@@ -57,6 +57,22 @@ function buildBridgePath(bridge: CrossingBridge): Path2D {
 }
 
 /** Caches Canvas2D `Path2D` instances for knot strands and crossing bridges by `geometryVersion`. */
+/** `Path2D`s for every strand and crossing bridge of `geometry`. */
+export function buildKnotPaths(geometry: KnotGeometry): Omit<CachedKnotPaths, "geometryVersion"> {
+  return {
+    strands: geometry.strands.map((strand) => ({
+      strandId: strand.strandId,
+      path: buildStrandPath(strand),
+    })),
+    bridges: geometry.bridges.map((bridge) => ({
+      edgeId: bridge.edgeId,
+      overStrandId: bridge.overStrandId,
+      underStrandId: bridge.underStrandId,
+      path: buildBridgePath(bridge),
+    })),
+  };
+}
+
 export class Canvas2DPathCache {
   private cached: CachedKnotPaths | null = null;
 
@@ -64,24 +80,7 @@ export class Canvas2DPathCache {
     if (this.cached !== null && this.cached.geometryVersion === derived.geometryVersion) {
       return this.cached;
     }
-
-    const strands: CachedStrandPath[] = derived.geometry.strands.map((strand) => ({
-      strandId: strand.strandId,
-      path: buildStrandPath(strand),
-    }));
-
-    const bridges: CachedBridgePath[] = derived.geometry.bridges.map((bridge) => ({
-      edgeId: bridge.edgeId,
-      overStrandId: bridge.overStrandId,
-      underStrandId: bridge.underStrandId,
-      path: buildBridgePath(bridge),
-    }));
-
-    this.cached = {
-      geometryVersion: derived.geometryVersion,
-      strands,
-      bridges,
-    };
+    this.cached = { geometryVersion: derived.geometryVersion, ...buildKnotPaths(derived.geometry) };
     return this.cached;
   }
 

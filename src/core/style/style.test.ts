@@ -3,6 +3,7 @@ import {
   DEFAULT_PROJECT_STYLE,
   DEFAULT_RIBBON_STROKE_STYLE,
   STRAND_PALETTE_IDS,
+  computeRibbonStrokeLayers,
   getPaletteColors,
   resolveProjectStyle,
   resolveRibbonStrokeStyle,
@@ -76,5 +77,47 @@ describe("project style and palettes", () => {
     const colors = getPaletteColors("celtic", "light");
     expect(resolveStrandColor(palette, 0, "light", ink)).toBe(colors[0]!);
     expect(resolveStrandColor(palette, colors.length + 2, "light", ink)).toBe(colors[2]!);
+  });
+});
+
+describe("ribbon stroke layers", () => {
+  const stroke = resolveRibbonStrokeStyle;
+
+  test("solid is one stroke spanning the ribbon width", () => {
+    expect(computeRibbonStrokeLayers(stroke({}), 10, "#123456", "#000000", "#ffffff")).toEqual([
+      { role: "stroke", color: "#123456", width: 10 },
+    ]);
+  });
+
+  test("outlined is an ink border around a narrower strand fill", () => {
+    expect(
+      computeRibbonStrokeLayers(stroke({ ribbonStyle: "outlined", outlineWidth: 2 }), 10, "#aa0000", "#111111", "#ffffff"),
+    ).toEqual([
+      { role: "outline", color: "#111111", width: 10 },
+      { role: "fill", color: "#aa0000", width: 6 },
+    ]);
+  });
+
+  test("outlined hollows a fill matching the outline and drops a non-positive fill", () => {
+    const layers = computeRibbonStrokeLayers(
+      stroke({ ribbonStyle: "outlined", outlineWidth: 1 }),
+      4,
+      "#111111",
+      "#111111",
+      "#fafafa",
+    );
+    expect(layers[1]).toEqual({ role: "fill", color: "#fafafa", width: 2 });
+    expect(
+      computeRibbonStrokeLayers(stroke({ ribbonStyle: "outlined", outlineWidth: 5 }), 10, "#a", "#b", "#c"),
+    ).toEqual([{ role: "outline", color: "#b", width: 10 }]);
+  });
+
+  test("double is strand-colored rails with a halo slit of gapRatio * width", () => {
+    expect(
+      computeRibbonStrokeLayers(stroke({ ribbonStyle: "double", doubleGapRatio: 0.25 }), 8, "#aa0000", "#111111", "#ffffff"),
+    ).toEqual([
+      { role: "rails", color: "#aa0000", width: 8 },
+      { role: "slit", color: "#ffffff", width: 2 },
+    ]);
   });
 });
