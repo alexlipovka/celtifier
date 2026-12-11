@@ -119,7 +119,7 @@ export function App({ ctx = defaultEditorContext }: AppProps) {
       {viewMode === "2d" && <ToolRail ctx={ctx} getToolController={getToolController} />}
       <ActionBar ctx={ctx} fitToView={fitToView} />
       <Inspector ctx={ctx} fitToView={fitToView} />
-      <StatusPill ctx={ctx} />
+      <StatusPill ctx={ctx} getToolController={getToolController} />
     </main>
   );
 }
