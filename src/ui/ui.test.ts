@@ -7,6 +7,7 @@ import {
   formatZoomPercent,
   getThemeLabel,
   getToolHint,
+  parseNumberInput,
   resolveStatusReadout,
 } from "./studioHelpers.ts";
 import {
@@ -250,6 +251,15 @@ describe("keyboard shortcuts", () => {
 });
 
 describe("studioHelpers", () => {
+  test("parseNumberInput ignores empty or partial number input instead of reading it as 0", () => {
+    expect(parseNumberInput("90")).toBe(90);
+    expect(parseNumberInput("-12.5")).toBe(-12.5);
+    expect(parseNumberInput("0")).toBe(0);
+    expect(parseNumberInput("")).toBeNull();
+    expect(parseNumberInput("  ")).toBeNull();
+    expect(parseNumberInput("abc")).toBeNull();
+  });
+
   test("cycleThemePreference and getThemeLabel cycle system -> light -> dark -> system", () => {
     expect(cycleThemePreference("system")).toBe("light");
     expect(cycleThemePreference("light")).toBe("dark");

@@ -18,7 +18,7 @@ import {
   ThemeIcon,
   UndoIcon,
 } from "./Icons.tsx";
-import { cycleThemePreference, downloadTextFile, getThemeLabel } from "./studioHelpers.ts";
+import { cycleThemePreference, downloadTextFile, getThemeLabel, parseNumberInput } from "./studioHelpers.ts";
 
 export interface ActionBarProps {
   readonly ctx: EditorContext;
@@ -209,8 +209,8 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
                   step={2}
                   value={svgPadding}
                   onChange={(e) => {
-                    const next = Number(e.target.value);
-                    if (Number.isFinite(next) && next >= 0) {
+                    const next = parseNumberInput(e.target.value);
+                    if (next !== null && next >= 0) {
                       setSvgPadding(next);
                     }
                   }}

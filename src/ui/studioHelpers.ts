@@ -43,6 +43,15 @@ export function getThemeLabel(pref: ThemePreference): string {
   }
 }
 
+/** A number input's value, or null while it is empty or mid-edit (`Number("")` would read as 0). */
+export function parseNumberInput(raw: string): number | null {
+  if (raw.trim() === "") {
+    return null;
+  }
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 /** Format loop count for the studio strand badge (`1 strand` vs `N strands`). */
 export function formatStrandCount(loopCount: number): string {
   return loopCount === 1 ? "1 strand" : `${loopCount} strands`;
