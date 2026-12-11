@@ -21,6 +21,7 @@ export type {
   ProjectFace,
   ProjectGeneratorMetadata,
   ProjectVertex,
+  ProjectVertexCornerOverride,
   VertexPair,
 } from "./json.ts";
 export { DEFAULT_STL_TARGET_WIDTH_MM, exportToBinaryStl } from "./stl.ts";

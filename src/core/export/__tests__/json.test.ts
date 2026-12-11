@@ -30,6 +30,7 @@ describe("versioned JSON project serialization", () => {
       weaveAngleDeg: 40,
       tension: 0.6,
       cornerStyle: "pike" as const,
+      vertexCornerStyle: "inherit" as const,
     };
     const generator: ProjectGeneratorMetadata = {
       kind: "matrix",

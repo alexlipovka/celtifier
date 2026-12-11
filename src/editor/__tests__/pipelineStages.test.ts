@@ -49,7 +49,13 @@ describe("KnotPipeline dirty stages", () => {
 
     const s2 = pipeline.evaluate({
       ...project,
-      ribbonStroke: { ribbonStyle: "double", outlineWidth: 3, outlineColor: "#abcdef", doubleGapRatio: 0.25 },
+      ribbonStroke: {
+        ribbonStyle: "double",
+        outlineWidth: 3,
+        outlineColor: "#abcdef",
+        doubleGapRatio: 0.25,
+        cornerJoin: "round",
+      },
     });
 
     expect(s2.geometry).toBe(s1.geometry);

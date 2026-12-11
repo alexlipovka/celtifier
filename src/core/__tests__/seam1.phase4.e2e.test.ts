@@ -435,7 +435,11 @@ describe("Seam 1 Phase 4 E2E — ribbon styles, corner styles & baseplates", () 
       const mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 180, height: 180 });
       const wallEdge = mesh.getEdges().find((e) => !mesh.isBoundaryEdge(e.id))!;
       mesh.setEdgeState(wallEdge.id, "wall");
-      mesh.setEdgeCornerStyle(wallEdge.id, cornerStyle);
+      const styledEdge =
+        cornerStyle === "arc"
+          ? mesh.getEdges().find((e) => mesh.isBoundaryEdge(e.id))!
+          : wallEdge;
+      mesh.setEdgeCornerStyle(styledEdge.id, cornerStyle);
 
       const topology = solveKnot(mesh);
       const geometry = buildKnotGeometry(mesh, topology, {

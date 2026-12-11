@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import {
+  CORNER_JOINS,
+  DEFAULT_MITER_LIMIT,
   DEFAULT_PROJECT_STYLE,
   DEFAULT_RIBBON_STROKE_STYLE,
   STRAND_PALETTE_IDS,
   computeRibbonStrokeLayers,
   getPaletteColors,
+  isCornerJoin,
   planKnotPaint,
   resolveProjectStyle,
   resolveRibbonStrokeStyle,
@@ -12,23 +15,34 @@ import {
 } from "../index.ts";
 
 describe("ribbon stroke style", () => {
-  test("defaults to a solid ribbon following the theme ink for outlines", () => {
+  test("defaults to a solid ribbon with round cornerJoin following the theme ink for outlines", () => {
+    expect(CORNER_JOINS).toEqual(["round", "miter"]);
+    expect(DEFAULT_MITER_LIMIT).toBe(2.5);
+    expect(isCornerJoin("round")).toBe(true);
+    expect(isCornerJoin("miter")).toBe(true);
+    expect(isCornerJoin("bevel")).toBe(false);
     expect(DEFAULT_RIBBON_STROKE_STYLE).toEqual({
       ribbonStyle: "solid",
       outlineWidth: 1.5,
       outlineColor: null,
       doubleGapRatio: 0.4,
+      cornerJoin: "round",
     });
     expect(resolveRibbonStrokeStyle()).toEqual(DEFAULT_RIBBON_STROKE_STYLE);
-    expect(resolveRibbonStrokeStyle({ ribbonStyle: "double", doubleGapRatio: 0.25 })).toEqual({
+    expect(
+      resolveRibbonStrokeStyle({ ribbonStyle: "double", doubleGapRatio: 0.25, cornerJoin: "miter" }),
+    ).toEqual({
       ...DEFAULT_RIBBON_STROKE_STYLE,
       ribbonStyle: "double",
       doubleGapRatio: 0.25,
+      cornerJoin: "miter",
     });
   });
 
   test("rejects unknown styles and out-of-range options", () => {
     expect(() => resolveRibbonStrokeStyle({ ribbonStyle: "dashed" as "solid" })).toThrow(/ribbonStyle/);
+    expect(() => resolveRibbonStrokeStyle({ cornerJoin: "bevel" as "round" })).toThrow(/cornerJoin/);
+    expect(() => resolveRibbonStrokeStyle({ cornerJoin: null as unknown as "round" })).toThrow(/cornerJoin/);
     expect(() => resolveRibbonStrokeStyle({ outlineWidth: 0 })).toThrow(/outlineWidth/);
     expect(() => resolveRibbonStrokeStyle({ outlineWidth: Number.NaN })).toThrow(/outlineWidth/);
     expect(() => resolveRibbonStrokeStyle({ doubleGapRatio: 0 })).toThrow(/doubleGapRatio/);

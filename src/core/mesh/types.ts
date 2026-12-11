@@ -1,4 +1,4 @@
-import type { CornerStyle } from "../curves/types.ts";
+import type { CornerStyle, VertexCornerStyle } from "../curves/types.ts";
 
 export type EdgeState = "cross" | "wall" | "straight";
 
@@ -7,6 +7,8 @@ export interface Vertex {
   x: number;
   y: number;
   incidentEdge: string | null;
+  /** Per-vertex override for incident wall->wall corners. */
+  cornerStyle?: VertexCornerStyle;
 }
 
 export interface HalfEdge {

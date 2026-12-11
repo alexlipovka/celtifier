@@ -174,5 +174,12 @@ export function subdivideCatmullClark(
     }
   }
 
+  for (const [oldVid, newVid] of vertexIds) {
+    const cornerStyle = mesh.getVertexCornerStyle(oldVid);
+    if (cornerStyle !== undefined && out.hasWallCornerAtVertex(newVid)) {
+      out.setVertexCornerStyle(newVid, cornerStyle);
+    }
+  }
+
   return out;
 }

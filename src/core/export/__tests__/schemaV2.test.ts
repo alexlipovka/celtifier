@@ -15,10 +15,12 @@ function styledMesh() {
   const mesh = generateMatrixMesh({ rows: 1, cols: 2, width: 200, height: 100, margin: 0 });
   const interior = mesh.getEdges().find((e) => !mesh.isBoundaryEdge(e.id))!;
   const boundary = mesh.getEdges().find((e) => mesh.isBoundaryEdge(e.id))!;
+  const cornerVertex = mesh.getVertices().find((v) => Math.abs(v.x) < 1e-6 && Math.abs(v.y) < 1e-6)!;
   mesh.setEdgeState(interior.id, "wall");
   mesh.setEdgeCornerStyle(interior.id, "pinched");
-  mesh.setEdgeCornerStyle(boundary.id, "sharp");
-  return { mesh, interiorId: interior.id, boundaryId: boundary.id };
+  mesh.setEdgeCornerStyle(boundary.id, "arc");
+  mesh.setVertexCornerStyle(cornerVertex.id, "bevel");
+  return { mesh, interiorId: interior.id, boundaryId: boundary.id, cornerVertexId: cornerVertex.id };
 }
 
 /** A v1 document (1x2 grid, interior edge set to wall). */
@@ -42,12 +44,17 @@ const V1_DOCUMENT = JSON.stringify({
 });
 
 describe("project schema v2", () => {
-  test("persists corner overrides, ribbon stroke style and project style through a lossless round-trip", () => {
-    const { mesh, interiorId, boundaryId } = styledMesh();
+  test("persists corner overrides, vertex corner overrides, ribbon stroke style and project style through a lossless round-trip", () => {
+    const { mesh, interiorId, boundaryId, cornerVertexId } = styledMesh();
     const [ia, ib] = mesh.getEdgeEndpoints(interiorId);
     const [ba, bb] = mesh.getEdgeEndpoints(boundaryId);
 
-    const ribbonStroke = { ribbonStyle: "outlined" as const, outlineWidth: 2, outlineColor: "#000000" };
+    const ribbonStroke = {
+      ribbonStyle: "outlined" as const,
+      outlineWidth: 2,
+      outlineColor: "#000000",
+      cornerJoin: "miter" as const,
+    };
     const style = {
       colorMode: "palette" as const,
       paletteId: "celtic" as const,
@@ -55,22 +62,30 @@ describe("project schema v2", () => {
       inkColor: null,
       backgroundColor: "#fdf6e3",
     };
-    const project = meshToProjectData(mesh, { cornerStyle: "round" }, undefined, { ribbonStroke, style });
+    const project = meshToProjectData(
+      mesh,
+      { cornerStyle: "round", vertexCornerStyle: "sharp" },
+      undefined,
+      { ribbonStroke, style },
+    );
 
     expect(PROJECT_SCHEMA_VERSION).toBe(2);
     expect(project.version).toBe(2);
+    expect(project.ribbon.vertexCornerStyle).toBe("sharp");
     expect(project.ribbonStroke).toEqual({ ...DEFAULT_RIBBON_STROKE_STYLE, ...ribbonStroke });
     expect(project.style).toEqual(style);
     expect(project.cornerOverrides).toHaveLength(2);
     expect(project.cornerOverrides).toContainEqual({ vertices: [ia.id, ib.id], cornerStyle: "pinched" });
-    expect(project.cornerOverrides).toContainEqual({ vertices: [ba.id, bb.id], cornerStyle: "sharp" });
+    expect(project.cornerOverrides).toContainEqual({ vertices: [ba.id, bb.id], cornerStyle: "arc" });
+    expect(project.vertexCornerOverrides).toEqual([{ vertexId: cornerVertexId, cornerStyle: "bevel" }]);
 
     const restored = deserializeProject(serializeProject(project));
     expect(restored).toEqual(project);
 
     const restoredMesh = projectDataToMesh(restored);
     expect(restoredMesh.getEdgeCornerStyle(restoredMesh.findEdgeBetween(ia.id, ib.id)!.id)).toBe("pinched");
-    expect(restoredMesh.getEdgeCornerStyle(restoredMesh.findEdgeBetween(ba.id, bb.id)!.id)).toBe("sharp");
+    expect(restoredMesh.getEdgeCornerStyle(restoredMesh.findEdgeBetween(ba.id, bb.id)!.id)).toBe("arc");
+    expect(restoredMesh.getVertexCornerStyle(cornerVertexId)).toBe("bevel");
     expect(buildStrandCurves(restoredMesh, solveKnot(restoredMesh), restored.ribbon)).toEqual(
       buildStrandCurves(mesh, solveKnot(mesh), project.ribbon),
     );
@@ -79,33 +94,51 @@ describe("project schema v2", () => {
   test("defaults stroke style, style and overrides when not supplied", () => {
     const project = meshToProjectData(generateMatrixMesh({ rows: 1, cols: 1 }));
     expect(project.cornerOverrides).toEqual([]);
+    expect(project.vertexCornerOverrides).toEqual([]);
+    expect(project.ribbon.vertexCornerStyle).toBe("inherit");
     expect(project.ribbonStroke).toEqual(DEFAULT_RIBBON_STROKE_STYLE);
     expect(project.style).toEqual(DEFAULT_PROJECT_STYLE);
   });
 
-  test("upgrades a version 1 document losslessly with default styling", () => {
+  test("upgrades a version 1 document and older v2 documents missing new fields with defaults", () => {
     const upgraded = deserializeProject(V1_DOCUMENT);
     const v1 = JSON.parse(V1_DOCUMENT);
 
     expect(upgraded).toEqual({
       ...v1,
       version: 2,
+      ribbon: { ...v1.ribbon, vertexCornerStyle: "inherit" },
       cornerOverrides: [],
+      vertexCornerOverrides: [],
       ribbonStroke: DEFAULT_RIBBON_STROKE_STYLE,
       style: DEFAULT_PROJECT_STYLE,
     });
     const mesh = projectDataToMesh(upgraded);
     expect(mesh.getEffectiveEdgeState(mesh.findEdgeBetween("v1", "v4")!.id)).toBe("wall");
     expect(deserializeProject(serializeProject(upgraded))).toEqual(upgraded);
+
+    // Older v2 document omitting ribbon.vertexCornerStyle, ribbonStroke.cornerJoin, and vertexCornerOverrides
+    const base = meshToProjectData(generateMatrixMesh({ rows: 1, cols: 2, width: 200, height: 100 }));
+    const { vertexCornerStyle: _vcs, ...oldRibbon } = base.ribbon;
+    const { cornerJoin: _cj, ...oldStroke } = base.ribbonStroke;
+    const { vertexCornerOverrides: _vco, ...oldBase } = base;
+    const legacyV2 = { ...oldBase, ribbon: oldRibbon, ribbonStroke: oldStroke };
+    const migratedV2 = deserializeProject(legacyV2);
+    expect(migratedV2.ribbon.vertexCornerStyle).toBe("inherit");
+    expect(migratedV2.ribbonStroke.cornerJoin).toBe("round");
+    expect(migratedV2.vertexCornerOverrides).toEqual([]);
   });
 
-  test("rejects malformed v2 styling and invalid corner overrides", () => {
-    const { mesh, interiorId } = styledMesh();
+  test("rejects malformed v2 styling, invalid corner overrides, and invalid vertex corner overrides", () => {
+    const { mesh, interiorId, cornerVertexId } = styledMesh();
     const base = meshToProjectData(mesh);
     const [ia, ib] = mesh.getEdgeEndpoints(interiorId);
     const crossMesh = generateMatrixMesh({ rows: 1, cols: 2, width: 200, height: 100, margin: 0 });
     const crossBase = meshToProjectData(crossMesh);
     const crossPair = crossBase.edgeStates[0]!.vertices;
+    const flatBoundaryVertexId = crossMesh
+      .getVertices()
+      .find((v) => !crossMesh.hasWallCornerAtVertex(v.id))!.id;
 
     expect(() => deserializeProject({ ...base, version: 3 })).toThrow(/version/i);
     const { cornerOverrides: _c, ...noOverrides } = base;
@@ -137,5 +170,47 @@ describe("project schema v2", () => {
     expect(() =>
       deserializeProject({ ...base, cornerOverrides: [{ vertices: ["v0", "missing"], cornerStyle: "sharp" }] }),
     ).toThrow(/unknown vertex/);
+    expect(() =>
+      deserializeProject({ ...base, cornerOverrides: [{ vertices: [ia.id, ib.id], cornerStyle: "arc" }] }),
+    ).toThrow(/boundary/i);
+
+    expect(() =>
+      deserializeProject({ ...base, ribbon: { ...base.ribbon, vertexCornerStyle: null } }),
+    ).toThrow(/vertexCornerStyle/);
+    expect(() =>
+      deserializeProject({ ...base, ribbon: { ...base.ribbon, vertexCornerStyle: "arc" } }),
+    ).toThrow(/vertexCornerStyle/);
+    expect(() =>
+      deserializeProject({ ...base, ribbonStroke: { ...base.ribbonStroke, cornerJoin: null } }),
+    ).toThrow(/cornerJoin/);
+    expect(() =>
+      deserializeProject({ ...base, ribbonStroke: { ...base.ribbonStroke, cornerJoin: "bevel" } }),
+    ).toThrow(/cornerJoin/);
+
+    expect(() => deserializeProject({ ...base, vertexCornerOverrides: null })).toThrow(/vertexCornerOverrides/);
+    expect(() =>
+      deserializeProject({ ...base, vertexCornerOverrides: [{ vertexId: "missing", cornerStyle: "bevel" }] }),
+    ).toThrow(/unknown vertex/);
+    expect(() =>
+      deserializeProject({
+        ...base,
+        vertexCornerOverrides: [
+          { vertexId: cornerVertexId, cornerStyle: "bevel" },
+          { vertexId: cornerVertexId, cornerStyle: "sharp" },
+        ],
+      }),
+    ).toThrow(/Duplicate vertexCornerOverrides/);
+    expect(() =>
+      deserializeProject({
+        ...base,
+        vertexCornerOverrides: [{ vertexId: cornerVertexId, cornerStyle: "inherit" }],
+      }),
+    ).toThrow(/cornerStyle/);
+    expect(() =>
+      deserializeProject({
+        ...crossBase,
+        vertexCornerOverrides: [{ vertexId: flatBoundaryVertexId, cornerStyle: "bevel" }],
+      }),
+    ).toThrow(/wall/);
   });
 });

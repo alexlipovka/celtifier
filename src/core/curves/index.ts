@@ -1,3 +1,17 @@
 export { buildStrandCurves } from "./buildStrandCurves.ts";
-export { CORNER_STYLES, DEFAULT_RIBBON_PARAMS, isCornerStyle, resolveRibbonParams } from "./params.ts";
-export type { CornerStyle, RibbonParams, StrandCurve } from "./types.ts";
+export {
+  CORNER_STYLES,
+  DEFAULT_RIBBON_PARAMS,
+  VERTEX_CORNER_STYLES,
+  isCornerStyle,
+  isVertexCornerSetting,
+  isVertexCornerStyle,
+  resolveRibbonParams,
+} from "./params.ts";
+export type {
+  CornerStyle,
+  RibbonParams,
+  StrandCurve,
+  VertexCornerSetting,
+  VertexCornerStyle,
+} from "./types.ts";

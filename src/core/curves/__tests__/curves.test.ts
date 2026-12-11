@@ -11,7 +11,16 @@ import { add, cubicBezierTangent, dist, dot, len, normalize, perp, scale, sub } 
 import type { CubicBezier, Vec2 } from "../../math/index.ts";
 import { HalfEdgeMesh } from "../../mesh/index.ts";
 import type { EdgeState } from "../../mesh/index.ts";
-import { buildStrandCurves, DEFAULT_RIBBON_PARAMS } from "../index.ts";
+import {
+  buildStrandCurves,
+  CORNER_STYLES,
+  DEFAULT_RIBBON_PARAMS,
+  isCornerStyle,
+  isVertexCornerSetting,
+  isVertexCornerStyle,
+  resolveRibbonParams,
+  VERTEX_CORNER_STYLES,
+} from "../index.ts";
 import type { StrandCurve } from "../index.ts";
 
 function assertFiniteVec2(v: Vec2): void {
@@ -66,7 +75,30 @@ describe("buildStrandCurves — empty & validation", () => {
       weaveAngleDeg: 45,
       tension: 0.55,
       cornerStyle: "round",
+      vertexCornerStyle: "inherit",
     });
+    expect(CORNER_STYLES).toEqual(["round", "sharp", "pike", "pinched", "arc"]);
+    expect(VERTEX_CORNER_STYLES).toEqual(["round", "sharp", "pike", "pinched", "bevel"]);
+    expect(isCornerStyle("arc")).toBe(true);
+    expect(isCornerStyle("bevel")).toBe(false);
+    expect(isVertexCornerStyle("bevel")).toBe(true);
+    expect(isVertexCornerStyle("inherit")).toBe(false);
+    expect(isVertexCornerStyle("arc")).toBe(false);
+    expect(isVertexCornerSetting("inherit")).toBe(true);
+    expect(isVertexCornerSetting("bevel")).toBe(true);
+    expect(isVertexCornerSetting("arc")).toBe(false);
+  });
+
+  test("resolves and validates vertexCornerStyle and arc cornerStyle", () => {
+    expect(resolveRibbonParams()).toEqual(DEFAULT_RIBBON_PARAMS);
+    expect(resolveRibbonParams({ cornerStyle: "arc", vertexCornerStyle: "bevel" })).toEqual({
+      ...DEFAULT_RIBBON_PARAMS,
+      cornerStyle: "arc",
+      vertexCornerStyle: "bevel",
+    });
+    expect(() => resolveRibbonParams({ vertexCornerStyle: "arc" as "inherit" })).toThrow(/vertexCornerStyle/);
+    expect(() => resolveRibbonParams({ vertexCornerStyle: null as unknown as "inherit" })).toThrow(/vertexCornerStyle/);
+    expect(() => resolveRibbonParams({ cornerStyle: null as unknown as "round" })).toThrow(/cornerStyle/);
   });
 
   test("rejects invalid ribbon parameters", () => {
@@ -87,6 +119,9 @@ describe("buildStrandCurves — empty & validation", () => {
     expect(() => buildStrandCurves(mesh, topology, { tension: 2 })).toThrow();
     expect(() =>
       buildStrandCurves(mesh, topology, { cornerStyle: "bevel" as "round" }),
+    ).toThrow();
+    expect(() =>
+      buildStrandCurves(mesh, topology, { vertexCornerStyle: "bogus" as "inherit" }),
     ).toThrow();
   });
 });
