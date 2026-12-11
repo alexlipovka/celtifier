@@ -747,7 +747,6 @@ export class EditorToolController {
     }
   }
 
-  /** Hover the boundary edge under `worldPt` (or nothing) and return it. */
   private hoverExtrudeEdge(worldPt: Vec2): Edge | null {
     const transient = this.ctx.transient.getState();
     const mesh = this.ctx.doc.getState().getDerived().mesh;

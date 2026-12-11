@@ -55,7 +55,6 @@ export interface KnotPaintInput {
 
 /** Paint order of a knot: every strand, then a halo under every bridge, then every bridge. */
 export interface KnotPaintPlan {
-  /** Layers of each strand, by strand index. */
   readonly strands: RibbonStrokeLayer[][];
   /** Stroke under each bridge that cuts the under-strand. */
   readonly halo: { readonly color: string; readonly width: number };
