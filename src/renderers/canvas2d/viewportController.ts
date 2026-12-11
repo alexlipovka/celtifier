@@ -172,7 +172,7 @@ export class ViewportController {
 
     this.activeToolPointerId = e.pointerId;
     this.capturePointer(e.pointerId);
-    this.tools.onPointerDown(pt);
+    this.tools.onPointerDown(pt, { shiftKey: e.shiftKey });
   };
 
   private readonly handlePointerMove = (e: PointerEvent): void => {
@@ -227,7 +227,7 @@ export class ViewportController {
       return;
     }
 
-    this.tools.onPointerMove(pt);
+    this.tools.onPointerMove(pt, { shiftKey: e.shiftKey });
   };
 
   private readonly handlePointerUp = (e: PointerEvent): void => {
@@ -254,7 +254,7 @@ export class ViewportController {
 
     if (this.activeToolPointerId === e.pointerId) {
       this.activeToolPointerId = null;
-      this.tools.onPointerUp(pt);
+      this.tools.onPointerUp(pt, { shiftKey: e.shiftKey });
     }
   };
 }

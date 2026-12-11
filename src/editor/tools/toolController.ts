@@ -2,18 +2,47 @@ import { dist, meshToProjectData, pointInPolygon, projectDataToMesh } from "../.
 import type { Edge, EdgeState, HalfEdgeMesh, ProjectData, Vec2, Vertex } from "../../core/index.ts";
 import type { EditorContext } from "../index.ts";
 import { hitTestStrand } from "../pipeline.ts";
-import { withProjectEdgeState } from "../projectEdits.ts";
+import { withProjectCornerOverride, withProjectEdgeState } from "../projectEdits.ts";
 import { normalizeZero } from "../transientStore.ts";
 import type { CameraState, DrawDraftPoint, HoverState } from "../transientStore.ts";
 import type { BreaklineMode, UiStoreState } from "../uiStore.ts";
 import { screenToWorld, worldToScreen } from "./coords.ts";
+import {
+  applyCoonsStaging,
+  cancelCoonsStaging,
+  coonsPointerDown,
+  coonsPointerMove,
+  coonsPointerUp,
+} from "./coonsStaging.ts";
+import { applyExtrudeDraft, computeExtrudeDraft, findBoundaryEdgeAt } from "./extrude.ts";
 import { resolveSnap } from "./snap.ts";
+import { dragSymmetryAngle, dragSymmetryOrigin, hitTestSymmetryGizmo } from "./symmetryGizmo.ts";
+import {
+  addSymmetricFaces,
+  computeSymmetricVertexMoves,
+  findSymmetricEdges,
+  findSymmetricFaces,
+} from "./symmetry.ts";
+import type { SymmetryConfig } from "./symmetry.ts";
 import { validateCandidateFace } from "./validateFace.ts";
 
 const VERTEX_PICK_RADIUS_PX = 12;
 const EDGE_PICK_RADIUS_PX = 12;
 const STRAND_PICK_RADIUS_PX = 10;
 const CLICK_DRAG_THRESHOLD_PX = 4;
+
+/** World-unit tolerance for symmetry welding and partner matching: the vertex snap radius at the current zoom. */
+export function getSymmetryTolerance(
+  ui: Pick<UiStoreState, "vertexSnapRadiusPx">,
+  camera: CameraState,
+): number {
+  return ui.vertexSnapRadiusPx / camera.zoom;
+}
+
+/** Keyboard modifiers held during a pointer event. */
+export interface PointerModifiers {
+  readonly shiftKey?: boolean;
+}
 
 interface PendingStrandClick {
   readonly startScreen: Vec2;
@@ -38,15 +67,47 @@ function findNearestVertexInScreenPx(
   return best;
 }
 
-function withUpdatedVertexPosition(project: ProjectData, vertexId: string, pos: Vec2): ProjectData {
-  const nextX = normalizeZero(pos.x);
-  const nextY = normalizeZero(pos.y);
-  return {
-    ...project,
-    vertices: project.vertices.map((v) =>
-      v.id === vertexId ? { id: v.id, x: nextX, y: nextY } : v,
-    ),
-  };
+/** Positions in `moves` applied to `project`; the same ref when nothing changes. */
+function withUpdatedVertexPositions(project: ProjectData, moves: ReadonlyMap<string, Vec2>): ProjectData {
+  let changed = false;
+  const vertices = project.vertices.map((v) => {
+    const pos = moves.get(v.id);
+    if (pos === undefined) {
+      return v;
+    }
+    const x = normalizeZero(pos.x);
+    const y = normalizeZero(pos.y);
+    if (x === v.x && y === v.y) {
+      return v;
+    }
+    changed = true;
+    return { id: v.id, x, y };
+  });
+  return changed ? { ...project, vertices } : project;
+}
+
+/**
+ * Move several vertices; each pass retries the moves that failed, since a partner may only
+ * become valid once another has moved. Throws the last error if no pass makes progress.
+ */
+function applyVertexMoves(mesh: HalfEdgeMesh, moves: ReadonlyMap<string, Vec2>): void {
+  let pending = [...moves];
+  while (pending.length > 0) {
+    const failed: typeof pending = [];
+    let lastError: unknown = null;
+    for (const [id, pos] of pending) {
+      try {
+        mesh.moveVertex(id, pos);
+      } catch (err) {
+        failed.push([id, pos]);
+        lastError = err;
+      }
+    }
+    if (failed.length === pending.length) {
+      throw lastError;
+    }
+    pending = failed;
+  }
 }
 
 function findInteriorEdgeAt(
@@ -62,7 +123,7 @@ function findInteriorEdgeAt(
 }
 
 function resolveBreaklineTargetState(mode: BreaklineMode, currentState: EdgeState): EdgeState {
-  if (mode === "toggle") {
+  if (mode === "toggle" || mode === "corner") {
     return currentState === "cross" ? "wall" : "cross";
   }
   return mode;
@@ -78,6 +139,14 @@ function withUpdatedEdgeState(
   return withProjectEdgeState(project, [v0.id, v1.id], nextState);
 }
 
+function findWallEdgeAt(mesh: HalfEdgeMesh, worldPt: Vec2, maxWorldDist: number): Edge | null {
+  const hit = mesh.findNearestEdge(worldPt, maxWorldDist);
+  if (hit === null || mesh.getEffectiveEdgeState(hit.edge.id) !== "wall") {
+    return null;
+  }
+  return hit.edge;
+}
+
 function findFaceAtPoint(mesh: HalfEdgeMesh, worldPt: Vec2): string | null {
   for (const face of mesh.getFaces()) {
     const pts = mesh.getFaceVertices(face.id);
@@ -88,9 +157,13 @@ function findFaceAtPoint(mesh: HalfEdgeMesh, worldPt: Vec2): string | null {
   return null;
 }
 
-function deleteFaceFromProject(project: ProjectData, faceId: string): ProjectData {
+function deleteFacesFromProject(project: ProjectData, faceIds: readonly string[]): ProjectData {
   const mesh = projectDataToMesh(project);
-  mesh.deleteFace(faceId);
+  for (const faceId of faceIds) {
+    if (mesh.getFace(faceId) !== undefined) {
+      mesh.deleteFace(faceId);
+    }
+  }
   return meshToProjectData(mesh, project.ribbon, project.generator, project);
 }
 
@@ -124,6 +197,21 @@ function commitDrawFace(ctx: EditorContext, candidatePoints: readonly DrawDraftP
 
   const project = doc.project;
   const mesh = projectDataToMesh(project);
+
+  if (ui.symmetry.mode !== "off") {
+    const tolerance = getSymmetryTolerance(ui, transient.camera);
+    const res = addSymmetricFaces(mesh, candidatePoints.map((pt) => pt.position), ui.symmetry, tolerance);
+    if (!res.ok) {
+      transient.setDrawDraft({ ...transient.drawDraft, previewValid: false, previewError: res.error });
+      ui.setWarningMessage(`Symmetric copy is invalid: ${res.error}`);
+      return false;
+    }
+    doc.setProject(meshToProjectData(mesh, project.ribbon, project.generator, project));
+    transient.resetDrawDraft();
+    ui.clearWarning();
+    return true;
+  }
+
   const usedVertexIds = new Set(project.vertices.map((v) => v.id));
   const usedFaceIds = new Set(project.faces.map((f) => f.id));
 
@@ -152,19 +240,26 @@ function commitDrawFace(ctx: EditorContext, candidatePoints: readonly DrawDraftP
 export class EditorToolController {
   private readonly ctx: EditorContext;
   private dragMesh: HalfEdgeMesh | null = null;
+  /** The mesh at drag start: symmetric partners are matched against these positions. */
+  private dragStartMesh: HalfEdgeMesh | null = null;
   private pendingStrandClick: PendingStrandClick | null = null;
 
   constructor(ctx: EditorContext) {
     this.ctx = ctx;
   }
 
-  onPointerDown(screenPt: Vec2): void {
+  onPointerDown(screenPt: Vec2, modifiers: PointerModifiers = {}): void {
     const transient = this.ctx.transient.getState();
     const ui = this.ctx.ui.getState();
     const worldPt = screenToWorld(screenPt, transient.camera);
     transient.setPointer(screenPt, worldPt);
 
     if (ui.activeTool === "pan" || transient.spacePanning) {
+      return;
+    }
+
+    if (transient.coonsDraft !== null) {
+      coonsPointerDown(this.ctx, screenPt);
       return;
     }
 
@@ -178,10 +273,12 @@ export class EditorToolController {
       this.handleDrawDown(screenPt, worldPt);
     } else if (ui.activeTool === "breakline" || ui.activeTool === "deleteFace") {
       this.beginBrushStroke(ui.activeTool, worldPt);
+    } else if (ui.activeTool === "extrude") {
+      this.handleExtrudeDown(worldPt, modifiers);
     }
   }
 
-  onPointerMove(screenPt: Vec2): void {
+  onPointerMove(screenPt: Vec2, modifiers: PointerModifiers = {}): void {
     const transient = this.ctx.transient.getState();
     const ui = this.ctx.ui.getState();
     const worldPt = screenToWorld(screenPt, transient.camera);
@@ -192,13 +289,23 @@ export class EditorToolController {
       return;
     }
 
+    if (transient.coonsDraft !== null) {
+      coonsPointerMove(this.ctx, worldPt);
+      return;
+    }
+
     if (ui.activeTool === "select") {
-      this.handleSelectMove(screenPt, worldPt);
+      this.handleSelectMove(screenPt, worldPt, modifiers);
       return;
     }
 
     if (ui.activeTool === "breakline" || ui.activeTool === "deleteFace") {
       this.moveBrushStroke(ui.activeTool, worldPt);
+      return;
+    }
+
+    if (ui.activeTool === "extrude") {
+      this.handleExtrudeMove(worldPt, modifiers);
       return;
     }
 
@@ -214,16 +321,23 @@ export class EditorToolController {
     }
   }
 
-  onPointerUp(screenPt: Vec2): void {
+  onPointerUp(screenPt: Vec2, _modifiers: PointerModifiers = {}): void {
     const transient = this.ctx.transient.getState();
     const ui = this.ctx.ui.getState();
     const worldPt = screenToWorld(screenPt, transient.camera);
     transient.setPointer(screenPt, worldPt);
 
+    if (transient.coonsDraft !== null) {
+      coonsPointerUp(this.ctx);
+      return;
+    }
+
     if (ui.activeTool === "select") {
       this.handleSelectUp(screenPt, worldPt);
     } else if (ui.activeTool === "breakline" || ui.activeTool === "deleteFace") {
       this.commitBrushStroke(ui.activeTool);
+    } else if (ui.activeTool === "extrude") {
+      this.handleExtrudeUp();
     }
   }
 
@@ -231,11 +345,23 @@ export class EditorToolController {
     const ui = this.ctx.ui.getState();
     const transient = this.ctx.transient.getState();
 
+    if (transient.coonsDraft !== null) {
+      if (key === "Escape") {
+        cancelCoonsStaging(this.ctx);
+      } else if (key === "Enter") {
+        applyCoonsStaging(this.ctx);
+      }
+      return;
+    }
+
     if (key === "Escape") {
       if (ui.activeTool === "select") {
-        if (transient.vertexDrag !== null) {
+        if (transient.symmetryGizmoDrag !== null) {
+          this.restoreSymmetryGizmo();
+        } else if (transient.vertexDrag !== null) {
           this.ctx.doc.getState().cancelTransaction();
           this.dragMesh = null;
+          this.dragStartMesh = null;
           transient.setVertexDrag(null);
           ui.clearWarning();
         } else if (ui.pinnedStrandId !== null) {
@@ -277,13 +403,26 @@ export class EditorToolController {
   }
 
   cancelActiveTool(): void {
+    this.restoreSymmetryGizmo();
     if (this.ctx.doc.getState().inTransaction) {
       this.ctx.doc.getState().cancelTransaction();
     }
     this.dragMesh = null;
+    this.dragStartMesh = null;
     this.pendingStrandClick = null;
     this.ctx.transient.getState().resetTransientInteractions();
     this.ctx.ui.getState().clearWarning();
+  }
+
+  /** End a gizmo drag, putting origin and angle back where it started. */
+  private restoreSymmetryGizmo(): void {
+    const transient = this.ctx.transient.getState();
+    const drag = transient.symmetryGizmoDrag;
+    if (drag === null) {
+      return;
+    }
+    this.ctx.ui.getState().setSymmetry({ origin: drag.startOrigin, angleDeg: drag.startAngleDeg });
+    transient.setSymmetryGizmoDrag(null);
   }
 
   private isClosingPolygonAtStart(screenPt: Vec2, points: readonly DrawDraftPoint[]): boolean {
@@ -370,6 +509,19 @@ export class EditorToolController {
     const transient = this.ctx.transient.getState();
     const derived = doc.getDerived();
 
+    const symmetry = this.getSymmetry();
+    const gizmoKind = hitTestSymmetryGizmo(symmetry, transient.camera, screenPt);
+    if (gizmoKind !== null) {
+      this.pendingStrandClick = null;
+      transient.setSymmetryGizmoDrag({
+        kind: gizmoKind,
+        startPointer: worldPt,
+        startOrigin: symmetry.origin,
+        startAngleDeg: symmetry.angleDeg,
+      });
+      return;
+    }
+
     const hitVertex = findNearestVertexInScreenPx(
       derived.mesh,
       screenPt,
@@ -381,6 +533,7 @@ export class EditorToolController {
       this.pendingStrandClick = null;
       doc.beginTransaction();
       this.dragMesh = projectDataToMesh(doc.project);
+      this.dragStartMesh = projectDataToMesh(doc.project);
       transient.setVertexDrag({
         vertexId: hitVertex.id,
         originalPos: { x: hitVertex.x, y: hitVertex.y },
@@ -403,11 +556,21 @@ export class EditorToolController {
     };
   }
 
-  private handleSelectMove(screenPt: Vec2, worldPt: Vec2): void {
+  private handleSelectMove(screenPt: Vec2, worldPt: Vec2, modifiers: PointerModifiers): void {
     const doc = this.ctx.doc.getState();
     const ui = this.ctx.ui.getState();
     const transient = this.ctx.transient.getState();
     const drag = transient.vertexDrag;
+
+    const gizmoDrag = transient.symmetryGizmoDrag;
+    if (gizmoDrag !== null) {
+      if (gizmoDrag.kind === "origin") {
+        ui.setSymmetry({ origin: dragSymmetryOrigin(gizmoDrag, worldPt, ui) });
+      } else {
+        ui.setSymmetry({ angleDeg: dragSymmetryAngle(ui.symmetry.origin, worldPt, modifiers.shiftKey === true) });
+      }
+      return;
+    }
 
     if (drag !== null) {
       const candidateMesh = this.dragMesh ?? projectDataToMesh(doc.project);
@@ -417,18 +580,28 @@ export class EditorToolController {
         excludeVertexId: drag.vertexId,
         allowVertexSnap: false,
       });
-      const candidatePos = snap.position;
+      const startMesh = this.dragStartMesh ?? projectDataToMesh(doc.project);
+      this.dragStartMesh = startMesh;
+      const moves = computeSymmetricVertexMoves(
+        startMesh,
+        drag.vertexId,
+        snap.position,
+        this.getSymmetry(),
+        this.getSymmetryTolerance(),
+      );
+      const candidatePos = moves.get(drag.vertexId)!;
 
       try {
-        candidateMesh.moveVertex(drag.vertexId, candidatePos);
+        applyVertexMoves(candidateMesh, moves);
         transient.setVertexDrag({
           ...drag,
           lastValidPos: candidatePos,
           invalidGhostPos: null,
         });
         ui.clearWarning();
-        doc.updateProjectLive(withUpdatedVertexPosition(doc.project, drag.vertexId, candidatePos));
+        doc.updateProjectLive(withUpdatedVertexPositions(doc.project, moves));
       } catch (err) {
+        this.dragMesh = projectDataToMesh(doc.project);
         transient.setVertexDrag({
           ...drag,
           invalidGhostPos: candidatePos,
@@ -480,9 +653,15 @@ export class EditorToolController {
     const transient = this.ctx.transient.getState();
     const drag = transient.vertexDrag;
 
+    if (transient.symmetryGizmoDrag !== null) {
+      transient.setSymmetryGizmoDrag(null);
+      return;
+    }
+
     if (drag !== null) {
       doc.commitTransaction();
       this.dragMesh = null;
+      this.dragStartMesh = null;
       transient.setVertexDrag(null);
       if (drag.invalidGhostPos === null) {
         ui.clearWarning();
@@ -504,6 +683,90 @@ export class EditorToolController {
     }
   }
 
+  private updateExtrudeDraft(edgeId: string, anchor: Vec2, worldPt: Vec2, modifiers: PointerModifiers): void {
+    const ui = this.ctx.ui.getState();
+    const transient = this.ctx.transient.getState();
+    const draft = computeExtrudeDraft({
+      mesh: this.ctx.doc.getState().getDerived().mesh,
+      edgeId,
+      anchor,
+      pointer: worldPt,
+      normalLocked: modifiers.shiftKey === true,
+      ui,
+      camera: transient.camera,
+      symmetry: this.getSymmetry(),
+      tolerance: this.getSymmetryTolerance(),
+    });
+    transient.setExtrudeDraft(draft);
+    if (draft.error !== null) {
+      ui.setWarningMessage(draft.error);
+    } else {
+      ui.clearWarning();
+    }
+  }
+
+  private handleExtrudeDown(worldPt: Vec2, modifiers: PointerModifiers): void {
+    const transient = this.ctx.transient.getState();
+    const mesh = this.ctx.doc.getState().getDerived().mesh;
+    const edge = findBoundaryEdgeAt(mesh, worldPt, EDGE_PICK_RADIUS_PX / transient.camera.zoom);
+    transient.setHover({ hoveredEdgeId: edge?.id ?? null, hoveredVertexId: null, hoveredFaceId: null });
+    if (edge !== null) {
+      this.updateExtrudeDraft(edge.id, worldPt, worldPt, modifiers);
+    }
+  }
+
+  private handleExtrudeMove(worldPt: Vec2, modifiers: PointerModifiers): void {
+    const transient = this.ctx.transient.getState();
+    const draft = transient.extrudeDraft;
+    if (draft !== null) {
+      this.updateExtrudeDraft(draft.edgeId, draft.anchor, worldPt, modifiers);
+      return;
+    }
+    const mesh = this.ctx.doc.getState().getDerived().mesh;
+    const edge = findBoundaryEdgeAt(mesh, worldPt, EDGE_PICK_RADIUS_PX / transient.camera.zoom);
+    transient.setHover({
+      hoveredVertexId: null,
+      hoveredEdgeId: edge?.id ?? null,
+      hoveredFaceId: null,
+      hoveredStrandId: null,
+    });
+  }
+
+  private handleExtrudeUp(): void {
+    const transient = this.ctx.transient.getState();
+    const draft = transient.extrudeDraft;
+    if (draft === null) {
+      return;
+    }
+    transient.setExtrudeDraft(null);
+    if (!draft.valid) {
+      return;
+    }
+    const doc = this.ctx.doc.getState();
+    const project = doc.project;
+    const mesh = projectDataToMesh(project);
+    const res = applyExtrudeDraft(mesh, draft, this.getSymmetry(), this.getSymmetryTolerance());
+    if (!res.ok) {
+      this.ctx.ui.getState().setWarningMessage(res.error);
+      return;
+    }
+    doc.setProject(meshToProjectData(mesh, project.ribbon, project.generator, project));
+    this.ctx.ui.getState().clearWarning();
+  }
+
+  /** Active symmetry, suspended (`off`) while a Coons Patch is being staged. */
+  private getSymmetry(): SymmetryConfig {
+    const symmetry = this.ctx.ui.getState().symmetry;
+    if (this.ctx.transient.getState().coonsDraft !== null && symmetry.mode !== "off") {
+      return { ...symmetry, mode: "off" };
+    }
+    return symmetry;
+  }
+
+  private getSymmetryTolerance(): number {
+    return getSymmetryTolerance(this.ctx.ui.getState(), this.ctx.transient.getState().camera);
+  }
+
   private getBrushBehavior(kind: "breakline" | "deleteFace"): {
     findTargetId: (mesh: HalfEdgeMesh, worldPt: Vec2, camera: CameraState) => string | null;
     toHoverPatch: (targetId: string | null) => HoverState;
@@ -513,29 +776,61 @@ export class EditorToolController {
       mesh: HalfEdgeMesh,
       project: ProjectData,
       ui: UiStoreState,
-    ) => { readonly nextProject: ProjectData; readonly latchedEdgeState: EdgeState | null };
+    ) => {
+      readonly nextProject: ProjectData;
+      readonly latchedEdgeState: EdgeState | null;
+      readonly touchedIds: readonly string[];
+    };
   } {
+    const symmetry = this.getSymmetry();
+    const tolerance = this.getSymmetryTolerance();
+    const edgeHover = (edgeId: string | null): HoverState => ({
+      hoveredVertexId: null,
+      hoveredEdgeId: edgeId,
+      hoveredFaceId: null,
+      hoveredStrandId: null,
+    });
+
+    if (kind === "breakline" && this.ctx.ui.getState().breaklineMode === "corner") {
+      return {
+        findTargetId: (mesh, worldPt, camera) =>
+          findWallEdgeAt(mesh, worldPt, EDGE_PICK_RADIUS_PX / camera.zoom)?.id ?? null,
+        toHoverPatch: edgeHover,
+        applyTarget: (edgeId, _latched, mesh, project, ui) => {
+          const style = ui.cornerBrushStyle === "default" ? null : ui.cornerBrushStyle;
+          const edgeIds = findSymmetricEdges(mesh, edgeId, symmetry, tolerance).filter(
+            (id) => mesh.getEffectiveEdgeState(id) === "wall",
+          );
+          let nextProject = project;
+          for (const id of edgeIds) {
+            const [v0, v1] = mesh.getEdgeEndpoints(id);
+            nextProject = withProjectCornerOverride(nextProject, [v0.id, v1.id], style);
+          }
+          return { nextProject, latchedEdgeState: null, touchedIds: edgeIds };
+        },
+      };
+    }
+
     if (kind === "breakline") {
       return {
         findTargetId: (mesh, worldPt, camera) =>
           findInteriorEdgeAt(mesh, worldPt, EDGE_PICK_RADIUS_PX / camera.zoom)?.id ?? null,
-        toHoverPatch: (edgeId) => ({
-          hoveredVertexId: null,
-          hoveredEdgeId: edgeId,
-          hoveredFaceId: null,
-          hoveredStrandId: null,
-        }),
+        toHoverPatch: edgeHover,
         applyTarget: (edgeId, latchedEdgeState, mesh, project, ui) => {
           const edge = mesh.getEdge(edgeId);
           if (edge === undefined) {
-            return { nextProject: project, latchedEdgeState };
+            return { nextProject: project, latchedEdgeState, touchedIds: [] };
           }
           const targetState =
             latchedEdgeState ?? resolveBreaklineTargetState(ui.breaklineMode, edge.state);
-          return {
-            nextProject: withUpdatedEdgeState(project, mesh, edgeId, targetState),
-            latchedEdgeState: targetState,
-          };
+          const edgeIds = findSymmetricEdges(mesh, edgeId, symmetry, tolerance).filter(
+            (id) => !mesh.isBoundaryEdge(id),
+          );
+          let nextProject = project;
+          for (const id of edgeIds) {
+            nextProject = withUpdatedEdgeState(nextProject, mesh, id, targetState);
+          }
+          return { nextProject, latchedEdgeState: targetState, touchedIds: edgeIds };
         },
       };
     }
@@ -548,10 +843,14 @@ export class EditorToolController {
         hoveredFaceId: faceId,
         hoveredStrandId: null,
       }),
-      applyTarget: (faceId, _latched, _mesh, project) => ({
-        nextProject: deleteFaceFromProject(project, faceId),
-        latchedEdgeState: null,
-      }),
+      applyTarget: (faceId, _latched, mesh, project) => {
+        const faceIds = findSymmetricFaces(mesh, faceId, symmetry, tolerance);
+        return {
+          nextProject: deleteFacesFromProject(project, faceIds),
+          latchedEdgeState: null,
+          touchedIds: faceIds,
+        };
+      },
     };
   }
 
@@ -570,6 +869,7 @@ export class EditorToolController {
     if (targetId !== null) {
       visitedIds.add(targetId);
       const applied = behavior.applyTarget(targetId, null, derived.mesh, doc.project, ui);
+      applied.touchedIds.forEach((id) => visitedIds.add(id));
       latchedEdgeState = applied.latchedEdgeState;
       doc.updateProjectLive(applied.nextProject);
     }
@@ -597,8 +897,6 @@ export class EditorToolController {
       return;
     }
 
-    const nextVisited = new Set(stroke.visitedIds);
-    nextVisited.add(targetId);
     const applied = behavior.applyTarget(
       targetId,
       stroke.latchedEdgeState,
@@ -606,6 +904,9 @@ export class EditorToolController {
       doc.project,
       ui,
     );
+    const nextVisited = new Set(stroke.visitedIds);
+    nextVisited.add(targetId);
+    applied.touchedIds.forEach((id) => nextVisited.add(id));
     transient.setBrushStroke({
       kind,
       visitedIds: nextVisited,

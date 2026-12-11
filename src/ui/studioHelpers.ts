@@ -66,11 +66,16 @@ export function getToolHint(ctx: ToolHintContext): string {
         ? "Click 4 corners to add quad · Esc cancels"
         : "Click 3+ corners · Enter or click start to close · Backspace undoes";
     case "breakline":
+      if (ctx.breaklineMode === "corner") {
+        return "Click or brush wall edges to paint corner styles";
+      }
       return ctx.breaklineMode === "toggle"
         ? "Click or brush interior edges to toggle wall/cross"
         : `Click or brush interior edges to paint ${ctx.breaklineMode}`;
     case "deleteFace":
       return "Click or brush faces to delete";
+    case "extrude":
+      return "Drag a boundary edge to extrude · Shift locks to normal · Esc cancels";
     case "pan":
       return "Drag to pan · Scroll to zoom";
   }

@@ -144,10 +144,11 @@ export function handleEditorKeyDown(
 
   if (event.key === "Escape" || event.key === "Backspace" || event.key === "Enter") {
     const ui = ctx.ui.getState();
-    if (event.key === "Backspace" || (event.key === "Enter" && ui.activeTool === "draw")) {
+    const enterHandled = ui.activeTool === "draw" || ctx.transient.getState().coonsDraft !== null;
+    if (event.key === "Backspace" || (event.key === "Enter" && enterHandled)) {
       event.preventDefault();
     }
-    if (event.key === "Enter" && ui.activeTool !== "draw") {
+    if (event.key === "Enter" && !enterHandled) {
       return false;
     }
     actions.toolController?.onKeyDown(event.key);
