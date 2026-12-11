@@ -12,6 +12,7 @@ import {
   generatePolarRingMesh,
   meshToProjectData,
   projectDataToMesh,
+  resolveProjectStyle,
   serializeProject,
   solveKnot,
 } from "./index.ts";
@@ -97,7 +98,7 @@ function assertRoundTripMatches(
   const svg = exportToSvg(geometry, {
     padding: 8,
     backgroundColor: "#ffffff",
-    strandColors: ["#1d4ed8", "#dc2626", "#059669"],
+    style: resolveProjectStyle({ colorMode: "palette", strandColors: { "0": "#1d4ed8", "1": "#dc2626", "2": "#059669" } }),
   });
   expect(svg).toContain('xmlns="http://www.w3.org/2000/svg"');
   expect(svg).toContain('<g class="strands">');
@@ -124,7 +125,7 @@ function assertRoundTripMatches(
   const restoredSvg = exportToSvg(restoredGeometry, {
     padding: 8,
     backgroundColor: "#ffffff",
-    strandColors: ["#1d4ed8", "#dc2626", "#059669"],
+    style: resolveProjectStyle({ colorMode: "palette", strandColors: { "0": "#1d4ed8", "1": "#dc2626", "2": "#059669" } }),
   });
   expect(restoredSvg).toBe(svg);
 }

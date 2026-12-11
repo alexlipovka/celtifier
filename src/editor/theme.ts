@@ -83,16 +83,3 @@ export function resolveStrandColors(
     resolveStrandColor(style, i, colors.resolvedTheme, colors.inkColor),
   );
 }
-
-/** Return the deterministic studio strand color palette for a resolved theme. */
-export function getStrandPalette(resolvedTheme: ResolvedTheme): readonly string[] {
-  return STRAND_PALETTES.studio[resolvedTheme];
-}
-
-/** Return a deterministic high-contrast strand color for `index`. */
-export function getStrandColor(index: number, resolvedTheme: ResolvedTheme): string {
-  const palette = getStrandPalette(resolvedTheme);
-  const safeIndex = Number.isFinite(index) ? Math.trunc(index) : 0;
-  const wrapped = ((safeIndex % palette.length) + palette.length) % palette.length;
-  return palette[wrapped]!;
-}

@@ -3,6 +3,7 @@ import { buildKnotGeometry } from "../ribbon/index.ts";
 import { generateMatrixMesh } from "../generators/index.ts";
 import { solveKnot } from "../knot/index.ts";
 import { cubicBezierBounds } from "../math/index.ts";
+import { resolveProjectStyle } from "../style/index.ts";
 import { exportToSvg } from "./index.ts";
 
 describe("exportToSvg", () => {
@@ -65,7 +66,7 @@ describe("exportToSvg", () => {
 
     const svg = exportToSvg(geometry, {
       backgroundColor: "#0f172a",
-      strandColors: ["#38bdf8", "#f472b6"],
+      style: resolveProjectStyle({ colorMode: "palette", strandColors: { "0": "#38bdf8", "1": "#f472b6" } }),
     });
 
     expect(svg).toContain('<rect ');

@@ -10,8 +10,6 @@ export interface SvgExportOptions {
   readonly strokeColor?: string;
   readonly backgroundColor?: string;
   readonly padding?: number;
-  /** Explicit cycled strand colors; ignored when `style` is given. */
-  readonly strandColors?: readonly string[];
   readonly ribbonStroke?: Partial<RibbonStrokeStyle>;
   /** Resolves strand colors from color mode, palette and per-strand overrides. */
   readonly style?: ProjectStyle;
@@ -128,7 +126,6 @@ export function exportToSvg(geometry: KnotGeometry, options?: SvgExportOptions):
   const theme = options?.theme ?? "light";
   const style = options?.style;
   const defaultStroke = options?.strokeColor ?? style?.inkColor ?? THEME_INK[theme];
-  const strandColors = options?.strandColors;
   const backgroundColor = options?.backgroundColor;
   const haloColor =
     backgroundColor && backgroundColor !== "none" && backgroundColor !== "transparent"
@@ -158,12 +155,7 @@ export function exportToSvg(geometry: KnotGeometry, options?: SvgExportOptions):
   lines.push('  <g class="strands">');
   for (let i = 0; i < geometry.strands.length; i++) {
     const strand = geometry.strands[i]!;
-    let color = defaultStroke;
-    if (style !== undefined) {
-      color = resolveStrandColor(style, i, theme, defaultStroke);
-    } else if (strandColors && strandColors.length > 0) {
-      color = strandColors[i % strandColors.length] ?? defaultStroke;
-    }
+    const color = style !== undefined ? resolveStrandColor(style, i, theme, defaultStroke) : defaultStroke;
     strandColorById.set(strand.strandId, color);
     lines.push(`    <g id="${escapeXmlAttr(strand.strandId)}">`);
     if (strand.segments.length > 0) {
