@@ -142,22 +142,31 @@ export interface ModifierFingerState {
 
 const NO_MODIFIER_FINGER: ModifierFingerState = { touchDragActive: false };
 
+/** Whether a touch or pen drag currently owns the active tool. */
+export function isTouchToolDrag(toolDrag: TransientStoreState["toolDrag"]): boolean {
+  return toolDrag !== null && (toolDrag.pointerType === "touch" || toolDrag.pointerType === "pen");
+}
+
 /** What a second finger (Shift) does in the current drag, or null when the drag ignores Shift. */
 export function getModifierFingerHint(
+  ui: Pick<UiStoreState, "snapAngle" | "lockToNormal">,
   transient: Pick<TransientStoreState, "extrudeDraft" | "symmetryGizmoDrag">,
 ): string | null {
   if (transient.symmetryGizmoDrag?.kind === "angle") {
-    return "+ finger: snap angle";
+    return ui.snapAngle ? "+ finger: free angle" : "+ finger: snap angle";
   }
   if (transient.extrudeDraft !== null) {
-    return "+ finger: lock to normal";
+    return ui.lockToNormal ? "+ finger: free offset" : "+ finger: lock to normal";
   }
   return null;
 }
 
 /** Resolve the live status-pill zoom, strand readout, and contextual/error hint text. */
 export function resolveStatusReadout(
-  ui: Pick<UiStoreState, "activeTool" | "drawMode" | "breaklineMode" | "pinnedStrandId"> & {
+  ui: Pick<
+    UiStoreState,
+    "activeTool" | "drawMode" | "breaklineMode" | "pinnedStrandId" | "snapAngle" | "lockToNormal"
+  > & {
     readonly viewMode?: UiStoreState["viewMode"];
   },
   transient: Pick<
@@ -211,7 +220,7 @@ export function resolveStatusReadout(
         pinnedStrandId: ui.pinnedStrandId,
         input,
       });
-  const fingerHint = modifierFinger.touchDragActive ? getModifierFingerHint(transient) : null;
+  const fingerHint = modifierFinger.touchDragActive ? getModifierFingerHint(ui, transient) : null;
   const hintText = fingerHint !== null && !isHintError ? `${toolHint} · ${fingerHint}` : toolHint;
 
   return { zoomText, strandText, hintText, isHintError };

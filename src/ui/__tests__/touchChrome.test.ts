@@ -1,7 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { createEditorContext, startCoonsStaging } from "../../editor/index.ts";
 import { createInitialProject } from "../../editor/pipeline.ts";
-import { defaultInspectorOpen, getModifierFingerHint, getToolHint, resolveStatusReadout } from "../studioHelpers.ts";
+import {
+  defaultInspectorOpen,
+  getModifierFingerHint,
+  getToolHint,
+  isTouchToolDrag,
+  resolveStatusReadout,
+} from "../studioHelpers.ts";
 
 describe("input-aware status hints", () => {
   test("3D hint switches to finger gestures after a touch press", () => {
@@ -72,14 +78,14 @@ describe("input-aware status hints", () => {
   test("modifier-finger hint names the Shift behaviour of the active drag", () => {
     const ctx = createEditorContext(createInitialProject());
     const transient = ctx.transient.getState();
-    expect(getModifierFingerHint(transient)).toBeNull();
+    expect(getModifierFingerHint(ctx.ui.getState(), transient)).toBeNull();
     transient.setSymmetryGizmoDrag({
       kind: "origin",
       startPointer: { x: 0, y: 0 },
       startOrigin: { x: 0, y: 0 },
       startAngleDeg: 0,
     });
-    expect(getModifierFingerHint(ctx.transient.getState())).toBeNull();
+    expect(getModifierFingerHint(ctx.ui.getState(), ctx.transient.getState())).toBeNull();
     transient.setSymmetryGizmoDrag(null);
     transient.setExtrudeDraft({
       edgeId: "e0",
@@ -95,7 +101,47 @@ describe("input-aware status hints", () => {
       valid: true,
       error: null,
     });
-    expect(getModifierFingerHint(ctx.transient.getState())).toBe("+ finger: lock to normal");
+    expect(getModifierFingerHint(ctx.ui.getState(), ctx.transient.getState())).toBe("+ finger: lock to normal");
+  });
+});
+
+describe("modifier-finger hint with toggles on", () => {
+  test("names the inverse of an enabled toggle", () => {
+    const ctx = createEditorContext(createInitialProject());
+    ctx.ui.getState().setSnapAngle(true);
+    ctx.ui.getState().setLockToNormal(true);
+    ctx.transient.getState().setSymmetryGizmoDrag({
+      kind: "angle",
+      startPointer: { x: 0, y: 0 },
+      startOrigin: { x: 0, y: 0 },
+      startAngleDeg: 0,
+    });
+    expect(getModifierFingerHint(ctx.ui.getState(), ctx.transient.getState())).toBe("+ finger: free angle");
+    ctx.transient.getState().setSymmetryGizmoDrag(null);
+    ctx.transient.getState().setExtrudeDraft({
+      edgeId: "e0",
+      v0Id: "v0",
+      v1Id: "v1",
+      anchor: { x: 0, y: 0 },
+      offset: { x: 0, y: 0 },
+      normalLocked: true,
+      p0: { x: 0, y: 0 },
+      p1: { x: 0, y: 0 },
+      weldV0Id: null,
+      weldV1Id: null,
+      valid: true,
+      error: null,
+    });
+    expect(getModifierFingerHint(ctx.ui.getState(), ctx.transient.getState())).toBe("+ finger: free offset");
+  });
+});
+
+describe("touch tool drag", () => {
+  test("counts touch and pen drags, not mouse drags or no drag", () => {
+    expect(isTouchToolDrag({ pointerType: "touch", modifierDown: false })).toBe(true);
+    expect(isTouchToolDrag({ pointerType: "pen", modifierDown: true })).toBe(true);
+    expect(isTouchToolDrag({ pointerType: "mouse", modifierDown: false })).toBe(false);
+    expect(isTouchToolDrag(null)).toBe(false);
   });
 });
 
