@@ -198,3 +198,31 @@ describe("buildCrossingBridges & buildKnotGeometry", () => {
     expect(underIdx).toBe(topo.crossings[0]!.underStepIndex);
   });
 });
+
+describe("crossing bridges with inserted vertex-corner segments", () => {
+  for (const vertexCornerStyle of ["sharp", "pike", "pinched"] as const) {
+    test(`${vertexCornerStyle} corners keep every bridge centred on its crossing (Sailor's Knot)`, () => {
+      const mesh = generateMatrixMesh({ rows: 2, cols: 5, width: 500, height: 200 });
+      const topology = solveKnot(mesh);
+      const params = { ...DEFAULT_RIBBON_PARAMS, vertexCornerStyle };
+      const geometry = buildKnotGeometry(mesh, topology, params);
+      const stepCount = topology.strands.reduce((acc, s) => acc + s.steps.length, 0);
+      const segmentCount = geometry.strands.reduce((acc, s) => acc + s.segments.length, 0);
+      expect(segmentCount).toBe(stepCount + 4);
+
+      const strandById = new Map(geometry.strands.map((s) => [s.strandId, s]));
+      geometry.bridges.forEach((bridge, i) => {
+        const crossing = topology.crossings[i]!;
+        expect(dist(bridge.inSegment.p3, crossing.midpoint)).toBeLessThan(1e-9);
+        expect(dist(bridge.outSegment.p0, crossing.midpoint)).toBeLessThan(1e-9);
+      });
+
+      for (const entry of resolveBridgeStepIndices(geometry, topology)) {
+        const over = strandById.get(entry.bridge.overStrandId)!;
+        const under = strandById.get(entry.bridge.underStrandId)!;
+        expect(dist(over.segments[entry.overStepIndex]!.p3, entry.bridge.crossingPoint)).toBeLessThan(1e-9);
+        expect(dist(under.segments[entry.underStepIndex]!.p3, entry.bridge.crossingPoint)).toBeLessThan(1e-9);
+      }
+    });
+  }
+});

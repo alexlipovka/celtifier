@@ -126,6 +126,13 @@ describe("buildStrandCurves — empty & validation", () => {
   });
 });
 
+/** Step indices of wall hits whose neighbouring steps are not walls. */
+function collectSingleWallBounces(strand: Strand): number[] {
+  const n = strand.steps.length;
+  const isWall = (i: number): boolean => strand.steps[(i + n) % n]!.transition === "wall";
+  return strand.steps.flatMap((_, i) => (isWall(i) && !isWall(i - 1) && !isWall(i + 1) ? [i] : []));
+}
+
 describe("buildStrandCurves — wall reflections and closed loops", () => {
   test("1x1 square produces 1 closed G1-continuous loop shifted inward from boundary walls", () => {
     const mesh = generateMatrixMesh({ rows: 1, cols: 1, width: 100, height: 100 });
@@ -298,22 +305,27 @@ describe("buildStrandCurves — straight and interior wall transitions", () => {
 
 describe("buildStrandCurves — corner styles", () => {
   test("supports distinct round, sharp, and pike corner styles while keeping crossings G1", () => {
-    const sqMesh = generateMatrixMesh({ rows: 1, cols: 1, width: 100, height: 100 });
-    const sqTopo = solveKnot(sqMesh);
+    // Love Knot: a 2x3 grid whose top and bottom middle boundary edges are single-wall bounces.
+    const loveMesh = generateMatrixMesh({ rows: 2, cols: 3, width: 300, height: 200 });
+    const loveTopo = solveKnot(loveMesh);
 
-    const roundCurves = buildStrandCurves(sqMesh, sqTopo, { cornerStyle: "round" });
-    const sharpCurves = buildStrandCurves(sqMesh, sqTopo, { cornerStyle: "sharp" });
-    const pikeCurves = buildStrandCurves(sqMesh, sqTopo, { cornerStyle: "pike" });
+    const roundCurves = buildStrandCurves(loveMesh, loveTopo, { cornerStyle: "round" });
+    const sharpCurves = buildStrandCurves(loveMesh, loveTopo, { cornerStyle: "sharp" });
+    const pikeCurves = buildStrandCurves(loveMesh, loveTopo, { cornerStyle: "pike" });
 
     expect(roundCurves[0]!.segments).not.toEqual(sharpCurves[0]!.segments);
     expect(sharpCurves[0]!.segments).not.toEqual(pikeCurves[0]!.segments);
     expect(roundCurves[0]!.segments).not.toEqual(pikeCurves[0]!.segments);
 
-    // Check sharp corner tangents follow chords
-    const sharpSegs = sharpCurves[0]!.segments;
-    for (let i = 0; i < sharpSegs.length; i++) {
-      const seg = sharpSegs[i]!;
-      const next = sharpSegs[(i + 1) % sharpSegs.length]!;
+    const bounces = collectSingleWallBounces(loveTopo.strands[0]!);
+    expect(bounces).toHaveLength(2);
+
+    // Sharp bounce tangents follow the chords on both sides
+    const sharp = sharpCurves[0]!;
+    for (const i of bounces) {
+      const end = sharp.stepEndSegmentIndices![i]!;
+      const seg = sharp.segments[end]!;
+      const next = sharp.segments[(end + 1) % sharp.segments.length]!;
       assertFiniteBezier(seg);
       const tIn = cubicBezierTangent(seg, 1);
       const tOut = cubicBezierTangent(next, 0);
@@ -322,22 +334,19 @@ describe("buildStrandCurves — corner styles", () => {
       expect(dot(tOut, normalize(sub(next.p3, next.p0)))).toBeCloseTo(1, 6);
     }
 
-    // Check pike corner cusps point outward on arrival and inward on departure
-    const pikeSegs = pikeCurves[0]!.segments;
-    const steps = sqTopo.strands[0]!.steps;
-    for (let i = 0; i < pikeSegs.length; i++) {
-      const seg = pikeSegs[i]!;
-      const next = pikeSegs[(i + 1) % pikeSegs.length]!;
-      const step = steps[i]!;
-      assertFiniteBezier(seg);
-      const he = sqMesh.getHalfEdge(step.targetHalfEdgeId)!;
-      const a = sqMesh.getVertex(he.origin)!;
-      const b = sqMesh.getHalfEdgeDest(he.id);
+    // Pike bounces point outward on arrival and inward on departure
+    const pike = pikeCurves[0]!;
+    const steps = loveTopo.strands[0]!.steps;
+    for (const i of bounces) {
+      const end = pike.stepEndSegmentIndices![i]!;
+      const seg = pike.segments[end]!;
+      const next = pike.segments[(end + 1) % pike.segments.length]!;
+      const he = loveMesh.getHalfEdge(steps[i]!.targetHalfEdgeId)!;
+      const a = loveMesh.getVertex(he.origin)!;
+      const b = loveMesh.getHalfEdgeDest(he.id);
       const inNormal = perp(normalize(sub(b, a)));
-      const tIn = cubicBezierTangent(seg, 1);
-      const tOut = cubicBezierTangent(next, 0);
-      expect(dot(tIn, inNormal)).toBeLessThan(-0.5);
-      expect(dot(tOut, inNormal)).toBeGreaterThan(0.5);
+      expect(dot(cubicBezierTangent(seg, 1), inNormal)).toBeLessThan(-0.5);
+      expect(dot(cubicBezierTangent(next, 0), inNormal)).toBeGreaterThan(0.5);
     }
 
     // Crossings remain G1 continuous even with sharp or pike wall corners
@@ -499,10 +508,8 @@ describe("buildStrandCurves — wall and straight separation", () => {
       for (let s = 0; s < topology.strands.length; s++) {
         const strand = topology.strands[s]!;
         for (let i = 0; i < strand.steps.length; i++) {
-          const roundSeg = roundCurves[s]!.segments[i]!;
-          const styledSeg = styledCurves[s]!.segments[i]!;
-          expect(styledSeg.p0.x).toBeCloseTo(roundSeg.p0.x, 10);
-          expect(styledSeg.p0.y).toBeCloseTo(roundSeg.p0.y, 10);
+          const roundSeg = roundCurves[s]!.segments[roundCurves[s]!.stepEndSegmentIndices![i]!]!;
+          const styledSeg = styledCurves[s]!.segments[styledCurves[s]!.stepEndSegmentIndices![i]!]!;
           expect(styledSeg.p3.x).toBeCloseTo(roundSeg.p3.x, 10);
           expect(styledSeg.p3.y).toBeCloseTo(roundSeg.p3.y, 10);
         }
