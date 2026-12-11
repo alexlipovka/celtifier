@@ -11,9 +11,22 @@ import type {
 } from "../../core/index.ts";
 import { getSymmetryAxes, getSymmetryTransforms } from "../../editor/tools/symmetry.ts";
 import type { SymmetryConfig } from "../../editor/tools/symmetry.ts";
-import type { CameraState, CoonsDraftState, ExtrudeDraftState } from "../../editor/transientStore.ts";
+import type { CameraState, CoonsDraftState, ExtrudeDraftState, PointerKind } from "../../editor/transientStore.ts";
 import type { UiStoreState } from "../../editor/uiStore.ts";
 import { getExtrudeQuad } from "../../editor/tools/extrude.ts";
+
+export interface SnapMarkerSize {
+  readonly ringRadiusPx: number;
+  readonly crossArmPx: number;
+  readonly lineWidthPx: number;
+}
+
+/** Draw-snap ring and grid crosshair, sized to stay visible around a fingertip; a pen tip hides no more than a cursor. */
+export function getSnapMarkerSize(pointerType: PointerKind): SnapMarkerSize {
+  return pointerType === "touch"
+    ? { ringRadiusPx: 24, crossArmPx: 22, lineWidthPx: 3 }
+    : { ringRadiusPx: 9, crossArmPx: 8, lineWidthPx: 2 };
+}
 
 export interface CornerOverrideMarker {
   readonly edgeId: string;
