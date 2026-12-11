@@ -346,7 +346,7 @@ export class EditorToolController {
     }
   }
 
-  onPointerUp(screenPt: Vec2, _modifiers: PointerModifiers = {}): void {
+  onPointerUp(screenPt: Vec2): void {
     const transient = this.ctx.transient.getState();
     const ui = this.ctx.ui.getState();
     const worldPt = screenToWorld(screenPt, transient.camera);
@@ -747,23 +747,9 @@ export class EditorToolController {
     }
   }
 
-  private handleExtrudeDown(worldPt: Vec2, modifiers: PointerModifiers): void {
+  /** Hover the boundary edge under `worldPt` (or nothing) and return it. */
+  private hoverExtrudeEdge(worldPt: Vec2): Edge | null {
     const transient = this.ctx.transient.getState();
-    const mesh = this.ctx.doc.getState().getDerived().mesh;
-    const edge = findBoundaryEdgeAt(mesh, worldPt, EDGE_PICK_RADIUS_PX / transient.camera.zoom);
-    transient.setHover({ hoveredEdgeId: edge?.id ?? null, hoveredVertexId: null, hoveredFaceId: null });
-    if (edge !== null) {
-      this.updateExtrudeDraft(edge.id, worldPt, worldPt, modifiers);
-    }
-  }
-
-  private handleExtrudeMove(worldPt: Vec2, modifiers: PointerModifiers): void {
-    const transient = this.ctx.transient.getState();
-    const draft = transient.extrudeDraft;
-    if (draft !== null) {
-      this.updateExtrudeDraft(draft.edgeId, draft.anchor, worldPt, modifiers);
-      return;
-    }
     const mesh = this.ctx.doc.getState().getDerived().mesh;
     const edge = findBoundaryEdgeAt(mesh, worldPt, EDGE_PICK_RADIUS_PX / transient.camera.zoom);
     transient.setHover({
@@ -772,6 +758,23 @@ export class EditorToolController {
       hoveredFaceId: null,
       hoveredStrandId: null,
     });
+    return edge;
+  }
+
+  private handleExtrudeDown(worldPt: Vec2, modifiers: PointerModifiers): void {
+    const edge = this.hoverExtrudeEdge(worldPt);
+    if (edge !== null) {
+      this.updateExtrudeDraft(edge.id, worldPt, worldPt, modifiers);
+    }
+  }
+
+  private handleExtrudeMove(worldPt: Vec2, modifiers: PointerModifiers): void {
+    const draft = this.ctx.transient.getState().extrudeDraft;
+    if (draft !== null) {
+      this.updateExtrudeDraft(draft.edgeId, draft.anchor, worldPt, modifiers);
+      return;
+    }
+    this.hoverExtrudeEdge(worldPt);
   }
 
   private handleExtrudeUp(): void {

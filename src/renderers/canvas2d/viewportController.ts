@@ -253,7 +253,7 @@ export class ViewportController {
 
     if (this.activeToolPointerId === e.pointerId) {
       this.activeToolPointerId = null;
-      this.tools.onPointerUp(pt, { shiftKey: e.shiftKey });
+      this.tools.onPointerUp(pt);
     }
   };
 }

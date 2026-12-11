@@ -47,7 +47,7 @@ describe("Extrude tool", () => {
     controller.onPointerMove({ x: 90, y: -40 }, { shiftKey: true });
     expect(ctx.transient.getState().extrudeDraft!.offset).toEqual({ x: 0, y: -50 });
     expect(ctx.transient.getState().extrudeDraft!.normalLocked).toBe(true);
-    controller.onPointerUp({ x: 90, y: -40 }, { shiftKey: true });
+    controller.onPointerUp({ x: 90, y: -40 });
     expect(hasVertex(ctx, { x: 100, y: -50 })).toBe(true);
     expect(hasVertex(ctx, { x: 0, y: -50 })).toBe(true);
   });
