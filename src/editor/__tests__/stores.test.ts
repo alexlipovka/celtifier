@@ -514,6 +514,7 @@ describe("transientStore", () => {
       originalPos: { x: 0, y: 0 },
       lastValidPos: { x: 10, y: 15 },
       invalidGhostPos: { x: 50, y: 50 },
+      mergeTargetId: null,
     });
     transient.getState().setDrawDraft({
       points: [{ position: { x: 0, y: 0 }, snappedVertexId: "v1" }],

@@ -1,0 +1,164 @@
+import { dist, projectDataToMesh, vertexPairKey } from "../../core/index.ts";
+import type { HalfEdgeMesh, ProjectData, Vec2, VertexPair } from "../../core/index.ts";
+import { withMesh } from "../projectEdits.ts";
+
+/** How close a dragged vertex must land on a snapped vertex (in world units) to merge with it. */
+const MERGE_EPSILON = 1e-6;
+
+export function faceNeighborIds(mesh: HalfEdgeMesh, vertexId: string): Set<string> {
+  const ids = new Set<string>();
+  for (const he of mesh.getVertexHalfEdges(vertexId)) {
+    if (he.face === null) {
+      continue;
+    }
+    for (const v of mesh.getFaceVertices(he.face)) {
+      if (v.id !== vertexId) {
+        ids.add(v.id);
+      }
+    }
+  }
+  return ids;
+}
+
+function findMergeTarget(
+  mesh: HalfEdgeMesh,
+  moverId: string,
+  pos: Vec2,
+  tolerance: number,
+  movers: ReadonlySet<string>,
+): string | null {
+  const neighbors = faceNeighborIds(mesh, moverId);
+  let best: string | null = null;
+  let bestDist = tolerance;
+  for (const v of mesh.getVertices()) {
+    if (movers.has(v.id) || neighbors.has(v.id)) {
+      continue;
+    }
+    const d = dist(v, pos);
+    if (d <= bestDist) {
+      bestDist = d;
+      best = v.id;
+    }
+  }
+  return best;
+}
+
+/**
+ * The dragged vertex merges into `snappedVertexId`, each partner into the vertex near its own target.
+ * `null` when the axis constraint pulled the dragged vertex's target off the snapped vertex.
+ */
+export function findVertexMerges(
+  startMesh: HalfEdgeMesh,
+  draggedId: string,
+  snappedVertexId: string,
+  moves: ReadonlyMap<string, Vec2>,
+  tolerance: number,
+): Map<string, string> | null {
+  const target = startMesh.requireVertex(snappedVertexId);
+  if (dist(moves.get(draggedId)!, target) > MERGE_EPSILON) {
+    return null;
+  }
+  const movers = new Set(moves.keys());
+  const merges = new Map<string, string>([[draggedId, snappedVertexId]]);
+  for (const [id, pos] of moves) {
+    if (id === draggedId) {
+      continue;
+    }
+    const partnerTarget = findMergeTarget(startMesh, id, pos, tolerance, movers);
+    if (partnerTarget !== null) {
+      merges.set(id, partnerTarget);
+    }
+  }
+  return merges;
+}
+
+/** Merges for movers whose targets coincide, as mirrored partners do on their axis; the dragged vertex is kept. */
+export function findCoincidentMerges(moves: ReadonlyMap<string, Vec2>, draggedId: string): Map<string, string> {
+  const ordered = [...moves].sort(([a], [b]) => (a === draggedId ? -1 : b === draggedId ? 1 : 0));
+  const merges = new Map<string, string>();
+  for (let i = 0; i < ordered.length; i++) {
+    const [keepId, keepPos] = ordered[i]!;
+    if (merges.has(keepId)) {
+      continue;
+    }
+    for (let j = i + 1; j < ordered.length; j++) {
+      const [id, pos] = ordered[j]!;
+      if (!merges.has(id) && dist(pos, keepPos) <= MERGE_EPSILON) {
+        merges.set(id, keepId);
+      }
+    }
+  }
+  return merges;
+}
+
+function remapPair(pair: VertexPair, merges: ReadonlyMap<string, string>): VertexPair {
+  return [merges.get(pair[0]) ?? pair[0], merges.get(pair[1]) ?? pair[1]];
+}
+
+/** Untouched entries first, so a kept vertex or edge wins over the one merged into it. */
+function keptFirst<T>(entries: readonly T[], isRemapped: (entry: T) => boolean): T[] {
+  return [...entries.filter((e) => !isRemapped(e)), ...entries.filter(isRemapped)];
+}
+
+/**
+ * `project` with each vertex in `merges` replaced by its target; overrides follow their vertices or are
+ * dropped when they no longer apply. Throws when a face collapses or the merged mesh is invalid.
+ */
+export function withMergedVertices(project: ProjectData, merges: ReadonlyMap<string, string>): ProjectData {
+  const faces = project.faces.map((face) => {
+    const vertexIds = face.vertexIds.map((id) => merges.get(id) ?? id);
+    if (new Set(vertexIds).size !== vertexIds.length) {
+      throw new Error(`Merging collapses face "${face.id}"`);
+    }
+    return { id: face.id, vertexIds };
+  });
+  const mesh = projectDataToMesh({
+    ...project,
+    vertices: project.vertices.filter((v) => !merges.has(v.id)),
+    faces,
+    edgeStates: [],
+    cornerOverrides: [],
+    vertexCornerOverrides: [],
+  });
+
+  const touchesMerged = (e: { readonly vertices: VertexPair }) => merges.has(e.vertices[0]) || merges.has(e.vertices[1]);
+  const seenEdges = new Set<string>();
+  for (const entry of keptFirst(project.edgeStates, touchesMerged)) {
+    const [a, b] = remapPair(entry.vertices, merges);
+    const edge = mesh.findEdgeBetween(a, b);
+    const key = vertexPairKey([a, b]);
+    if (edge === null || seenEdges.has(key) || mesh.isBoundaryEdge(edge.id)) {
+      continue;
+    }
+    seenEdges.add(key);
+    mesh.setEdgeState(edge.id, entry.state);
+  }
+
+  const seenCorners = new Set<string>();
+  for (const entry of keptFirst(project.cornerOverrides, touchesMerged)) {
+    const [a, b] = remapPair(entry.vertices, merges);
+    const edge = mesh.findEdgeBetween(a, b);
+    const key = vertexPairKey([a, b]);
+    if (edge === null || seenCorners.has(key) || mesh.getEffectiveEdgeState(edge.id) !== "wall") {
+      continue;
+    }
+    // An "arc" boundary edge zipped into an interior wall loses its override: arc is boundary-only.
+    if (entry.cornerStyle === "arc" && !mesh.isBoundaryEdge(edge.id)) {
+      continue;
+    }
+    seenCorners.add(key);
+    mesh.setEdgeCornerStyle(edge.id, entry.cornerStyle);
+  }
+
+  const seenVertices = new Set<string>();
+  for (const entry of keptFirst(project.vertexCornerOverrides ?? [], (o) => merges.has(o.vertexId))) {
+    const id = merges.get(entry.vertexId) ?? entry.vertexId;
+    if (seenVertices.has(id) || !mesh.hasWallCornerAtVertex(id)) {
+      continue;
+    }
+    seenVertices.add(id);
+    mesh.setVertexCornerStyle(id, entry.cornerStyle);
+  }
+
+  return withMesh(project, mesh);
+}

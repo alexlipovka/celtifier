@@ -35,9 +35,11 @@ import {
   findSymmetricEdges,
   findSymmetricFaces,
   findSymmetricVertices,
+  snapToSymmetryElements,
 } from "./symmetry.ts";
 import type { SymmetryConfig } from "./symmetry.ts";
 import { validateCandidateFace } from "./validateFace.ts";
+import { faceNeighborIds, findCoincidentMerges, findVertexMerges, withMergedVertices } from "./vertexMerge.ts";
 
 const VERTEX_PICK_RADIUS_PX = 12;
 const EDGE_PICK_RADIUS_PX = 12;
@@ -149,6 +151,19 @@ function applyVertexMoves(
     pending = failed;
   }
   return { failedIds: new Set(pending.map(([id]) => id)), lastError };
+}
+
+/** `base` with `moves` applied and `merges` merged, or `null` when the result is invalid. */
+function tryMerge(
+  base: ProjectData,
+  moves: ReadonlyMap<string, Vec2>,
+  merges: ReadonlyMap<string, string>,
+): ProjectData | null {
+  try {
+    return withMergedVertices(withUpdatedVertexPositions(base, moves), merges);
+  } catch {
+    return null;
+  }
 }
 
 function formatSkippedPartners(count: number): string {
@@ -296,6 +311,8 @@ export class EditorToolController {
   /** The mesh at drag start: symmetric partners are matched against these positions. */
   private dragStartMesh: HalfEdgeMesh | null = null;
   private dragSkippedPartners = 0;
+  /** The live project without a merge preview: unsnapping from a merge resumes from it. */
+  private dragBaseProject: ProjectData | null = null;
   private pendingStrandClick: PendingStrandClick | null = null;
 
   constructor(ctx: EditorContext) {
@@ -437,6 +454,7 @@ export class EditorToolController {
           this.ctx.doc.getState().cancelTransaction();
           this.dragMesh = null;
           this.dragStartMesh = null;
+          this.dragBaseProject = null;
           transient.setVertexDrag(null);
           ui.clearWarning();
         } else if (ui.pinnedStrandId !== null) {
@@ -485,6 +503,7 @@ export class EditorToolController {
     }
     this.dragMesh = null;
     this.dragStartMesh = null;
+    this.dragBaseProject = null;
     this.pendingStrandClick = null;
     const transient = this.ctx.transient.getState();
     const coonsDraft = transient.coonsDraft;
@@ -639,12 +658,14 @@ export class EditorToolController {
       doc.beginTransaction();
       this.dragMesh = projectDataToMesh(doc.project);
       this.dragStartMesh = projectDataToMesh(doc.project);
+      this.dragBaseProject = doc.project;
       this.dragSkippedPartners = 0;
       transient.setVertexDrag({
         vertexId: hitVertex.id,
         originalPos: { x: hitVertex.x, y: hitVertex.y },
         lastValidPos: { x: hitVertex.x, y: hitVertex.y },
         invalidGhostPos: null,
+        mergeTargetId: null,
       });
       transient.setHover({
         hoveredVertexId: hitVertex.id,
@@ -687,31 +708,70 @@ export class EditorToolController {
     }
 
     if (drag !== null) {
-      const candidateMesh = this.dragMesh ?? projectDataToMesh(doc.project);
+      const base = this.dragBaseProject ?? doc.project;
+      this.dragBaseProject = base;
+      const candidateMesh = this.dragMesh ?? projectDataToMesh(base);
       this.dragMesh = candidateMesh;
-
-      const snap = resolveSnap(worldPt, candidateMesh, transient.camera, ui, {
-        excludeVertexId: drag.vertexId,
-        allowVertexSnap: false,
-      });
-      const startMesh = this.dragStartMesh ?? projectDataToMesh(doc.project);
+      const startMesh = this.dragStartMesh ?? projectDataToMesh(base);
       this.dragStartMesh = startMesh;
-      const moves = computeSymmetricVertexMoves(
-        startMesh,
-        drag.vertexId,
-        snap.position,
-        this.getSymmetry(),
-        this.getSymmetryTolerance(),
-      );
+      const symmetry = this.getSymmetry();
+      const tolerance = this.getSymmetryTolerance();
+
+      // Partners and face neighbours cannot be merge targets: merging into either collapses an edge.
+      const excludeVertexIds = faceNeighborIds(startMesh, drag.vertexId);
+      for (const id of findSymmetricVertices(startMesh, drag.vertexId, symmetry, tolerance)) {
+        excludeVertexIds.add(id);
+      }
+      const snap = resolveSnap(worldPt, startMesh, transient.camera, ui, { excludeVertexIds });
+      const moves = computeSymmetricVertexMoves(startMesh, drag.vertexId, snap.position, symmetry, tolerance);
       const candidatePos = moves.get(drag.vertexId)!;
+
+      if (snap.snappedVertexId !== null) {
+        const merges = findVertexMerges(startMesh, drag.vertexId, snap.snappedVertexId, moves, tolerance);
+        const merged = merges === null ? null : tryMerge(base, moves, merges);
+        if (merged !== null) {
+          this.dragSkippedPartners = 0;
+          transient.setVertexDrag({
+            ...drag,
+            lastValidPos: candidatePos,
+            invalidGhostPos: null,
+            mergeTargetId: snap.snappedVertexId,
+          });
+          ui.clearWarning();
+          doc.updateProjectLive(merged);
+          return;
+        }
+      } else if (ui.vertexSnapEnabled && symmetry.mode !== "off") {
+        // Mirrored or rotated partners meet on an axis or the center: snap there and merge them.
+        const meetPos = snapToSymmetryElements(symmetry, snap.position, tolerance);
+        if (meetPos !== snap.position) {
+          const meetMoves = computeSymmetricVertexMoves(startMesh, drag.vertexId, meetPos, symmetry, tolerance);
+          const merges = findCoincidentMerges(meetMoves, drag.vertexId);
+          const merged = merges.size === 0 ? null : tryMerge(base, meetMoves, merges);
+          if (merged !== null) {
+            this.dragSkippedPartners = 0;
+            transient.setVertexDrag({
+              ...drag,
+              lastValidPos: meetMoves.get(drag.vertexId)!,
+              invalidGhostPos: null,
+              mergeTargetId: null,
+            });
+            ui.clearWarning();
+            doc.updateProjectLive(merged);
+            return;
+          }
+        }
+      }
 
       const { failedIds, lastError } = applyVertexMoves(candidateMesh, moves);
       if (failedIds.has(drag.vertexId)) {
-        this.dragMesh = projectDataToMesh(doc.project);
+        this.dragMesh = projectDataToMesh(base);
         transient.setVertexDrag({
           ...drag,
           invalidGhostPos: candidatePos,
+          mergeTargetId: null,
         });
+        doc.updateProjectLive(base);
         ui.setWarningMessage(lastError instanceof Error ? lastError.message : String(lastError));
         return;
       }
@@ -721,13 +781,15 @@ export class EditorToolController {
         ...drag,
         lastValidPos: candidatePos,
         invalidGhostPos: null,
+        mergeTargetId: null,
       });
       if (failedIds.size > 0) {
         ui.setWarningMessage(formatSkippedPartners(failedIds.size));
       } else {
         ui.clearWarning();
       }
-      doc.updateProjectLive(withUpdatedVertexPositions(doc.project, appliedMoves));
+      this.dragBaseProject = withUpdatedVertexPositions(base, appliedMoves);
+      doc.updateProjectLive(this.dragBaseProject);
       return;
     }
 
@@ -778,6 +840,7 @@ export class EditorToolController {
       doc.commitTransaction();
       this.dragMesh = null;
       this.dragStartMesh = null;
+      this.dragBaseProject = null;
       transient.setVertexDrag(null);
       if (this.dragSkippedPartners > 0) {
         ui.setWarningMessage(formatSkippedPartners(this.dragSkippedPartners));

@@ -18,6 +18,7 @@ export type SnapUiSettings = Pick<
 
 export interface ResolveSnapOptions {
   readonly excludeVertexId?: string;
+  readonly excludeVertexIds?: ReadonlySet<string>;
   readonly allowVertexSnap?: boolean;
 }
 
@@ -39,7 +40,7 @@ export function resolveSnap(
     let bestDistPx = ui.vertexSnapRadiusPx;
 
     for (const v of mesh.getVertices()) {
-      if (v.id === options?.excludeVertexId) {
+      if (v.id === options?.excludeVertexId || options?.excludeVertexIds?.has(v.id)) {
         continue;
       }
       const dPx = dist(worldToScreen(v, camera), cursorScreen);

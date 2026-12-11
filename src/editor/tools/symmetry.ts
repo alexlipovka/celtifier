@@ -153,7 +153,7 @@ function projectOntoAxis(origin: Vec2, axisDeg: number, p: Vec2): Vec2 {
 }
 
 /** Snap `p` onto the rotation center or the nearest mirror axis when within `tolerance`. */
-function snapToSymmetryElements(config: SymmetryConfig, p: Vec2, tolerance: number): Vec2 {
+export function snapToSymmetryElements(config: SymmetryConfig, p: Vec2, tolerance: number): Vec2 {
   const axes = getSymmetryAxes(config);
   if (axes.center !== null && dist(p, axes.center) <= tolerance) {
     return { x: axes.center.x, y: axes.center.y };

@@ -570,7 +570,8 @@ function drawMeshOverlay(
 
   ctx2d.setLineDash([]);
 
-  const activeVertexId = transient.vertexDrag?.vertexId ?? transient.hoveredVertexId;
+  const drag = transient.vertexDrag;
+  const activeVertexId = drag !== null ? (drag.mergeTargetId ?? drag.vertexId) : transient.hoveredVertexId;
   for (const v of mesh.getVertices()) {
     const highlighted = activeVertexId === v.id;
     const radius = (highlighted ? 6 : 4) / zoom;

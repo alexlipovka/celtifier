@@ -525,6 +525,7 @@ describe("Canvas2DRenderer", () => {
         originalPos: { x: firstVertex.x, y: firstVertex.y },
         lastValidPos: { x: firstVertex.x, y: firstVertex.y },
         invalidGhostPos: { x: 999, y: 999 },
+        mergeTargetId: null,
       });
       ctx.transient.getState().setDrawDraft({
         points: [

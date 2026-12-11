@@ -13,6 +13,8 @@ export interface VertexDragState {
   readonly originalPos: Vec2;
   readonly lastValidPos: Vec2;
   readonly invalidGhostPos: Vec2 | null;
+  /** The vertex the dragged one will merge into on release, while snapped onto it. */
+  readonly mergeTargetId: string | null;
 }
 
 export interface DrawDraftPoint {
