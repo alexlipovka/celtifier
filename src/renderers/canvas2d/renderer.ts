@@ -1,12 +1,14 @@
-import { resolveRibbonStrokeStyle } from "../../core/index.ts";
+import { DEFAULT_MITER_LIMIT, resolveRibbonStrokeStyle } from "../../core/index.ts";
 import type {
   BoundingBox,
+  CornerJoin,
   CornerStyle,
   HalfEdgeMesh,
   KnotFabricationResult,
   KnotGeometry,
   RibbonParams,
   Vec2,
+  VertexCornerStyle,
 } from "../../core/index.ts";
 import type { EditorContext } from "../../editor/index.ts";
 import type { DerivedKnotState } from "../../editor/pipeline.ts";
@@ -23,6 +25,7 @@ import {
   getCornerOverrideMarkers,
   getExtrudePreview,
   getSymmetryOverlayLines,
+  getVertexCornerOverrideMarkers,
   getViewWorldBounds,
   shouldShowCornerIndicators,
 } from "./overlays.ts";
@@ -143,9 +146,11 @@ function drawRibbonStrokes(
   ctx2d: CanvasRenderingContext2D,
   paths: Omit<CachedKnotPaths, "geometryVersion">,
   ops: readonly RibbonStrokeOp[],
+  cornerJoin: CornerJoin,
 ): void {
   ctx2d.setLineDash([]);
-  ctx2d.lineJoin = "round";
+  ctx2d.lineJoin = cornerJoin;
+  ctx2d.miterLimit = DEFAULT_MITER_LIMIT;
   for (const op of ops) {
     const onStrand = op.pass === "strand" || op.pass === "centerline";
     const path = onStrand ? paths.strands[op.index]?.path : paths.bridges[op.index]?.path;
@@ -169,19 +174,20 @@ function drawStyledKnot(
   colors: ResolvedCanvasColors,
   highlightedStrandId: string | null,
 ): void {
+  const stroke = resolveRibbonStrokeStyle(derived.project.ribbonStroke);
   const ops = planKnotRibbonStrokes({
     strands: paths.strands,
     bridges: paths.bridges,
     strandColors: resolveStrandColors(derived.project.style, paths.strands.length, colors),
     ribbonWidth: params.ribbonWidth,
     crossingGap: params.crossingGap,
-    stroke: resolveRibbonStrokeStyle(derived.project.ribbonStroke),
+    stroke,
     inkColor: colors.inkColor,
     haloColor: colors.backgroundColor,
     highlightedStrandId,
     theme: colors.resolvedTheme,
   });
-  drawRibbonStrokes(ctx2d, paths, ops);
+  drawRibbonStrokes(ctx2d, paths, ops, stroke.cornerJoin);
 }
 
 function drawKnotRibbons(
@@ -218,19 +224,38 @@ function fillStrokeCircle(ctx2d: CanvasRenderingContext2D, center: Vec2, radius:
   ctx2d.stroke();
 }
 
-/** Midpoint glyph per corner style: round = circle, sharp = square, pike = triangle, pinched = diamond. */
-function traceCornerGlyph(ctx2d: CanvasRenderingContext2D, style: CornerStyle, c: Vec2, r: number): void {
+/**
+ * Glyph per corner style: round = circle, sharp = square, pike = triangle, pinched = diamond,
+ * arc = half disc, bevel = octagon (chamfered square).
+ */
+function traceCornerGlyph(
+  ctx2d: CanvasRenderingContext2D,
+  style: CornerStyle | VertexCornerStyle,
+  c: Vec2,
+  r: number,
+): void {
   ctx2d.beginPath();
   if (style === "round") {
     ctx2d.arc(c.x, c.y, r, 0, Math.PI * 2);
     return;
   }
+  if (style === "arc") {
+    ctx2d.arc(c.x, c.y, 1.2 * r, Math.PI, Math.PI * 2);
+    ctx2d.closePath();
+    return;
+  }
+  const k = 0.45 * r;
   const pts: Vec2[] =
     style === "sharp"
       ? [{ x: -r, y: -r }, { x: r, y: -r }, { x: r, y: r }, { x: -r, y: r }]
       : style === "pike"
         ? [{ x: 0, y: -1.2 * r }, { x: 1.1 * r, y: 0.8 * r }, { x: -1.1 * r, y: 0.8 * r }]
-        : [{ x: 0, y: -1.3 * r }, { x: r, y: 0 }, { x: 0, y: 1.3 * r }, { x: -r, y: 0 }];
+        : style === "bevel"
+          ? [
+              { x: -k, y: -r }, { x: k, y: -r }, { x: r, y: -k }, { x: r, y: k },
+              { x: k, y: r }, { x: -k, y: r }, { x: -r, y: k }, { x: -r, y: -k },
+            ]
+          : [{ x: 0, y: -1.3 * r }, { x: r, y: 0 }, { x: 0, y: 1.3 * r }, { x: -r, y: 0 }];
   ctx2d.moveTo(c.x + pts[0]!.x, c.y + pts[0]!.y);
   for (const p of pts.slice(1)) {
     ctx2d.lineTo(c.x + p.x, c.y + p.y);
@@ -257,14 +282,64 @@ function drawCornerIndicators(
     ctx2d.lineWidth = 4 / zoom;
     ctx2d.strokeStyle = palette.cornerOverride;
     strokeSegment(ctx2d, marker.a, marker.b);
-    ctx2d.globalAlpha = 1;
-    traceCornerGlyph(ctx2d, marker.cornerStyle, marker.mid, 5 / zoom);
-    ctx2d.fillStyle = palette.cornerOverride;
-    ctx2d.fill();
-    ctx2d.lineWidth = 1.5 / zoom;
-    ctx2d.strokeStyle = backgroundColor;
-    ctx2d.stroke();
+    fillCornerGlyph(ctx2d, marker.cornerStyle, marker.mid, zoom, palette, backgroundColor);
   }
+}
+
+function fillCornerGlyph(
+  ctx2d: CanvasRenderingContext2D,
+  style: CornerStyle | VertexCornerStyle,
+  c: Vec2,
+  zoom: number,
+  palette: MeshOverlayPalette,
+  backgroundColor: string,
+): void {
+  ctx2d.globalAlpha = 1;
+  traceCornerGlyph(ctx2d, style, c, 5 / zoom);
+  ctx2d.fillStyle = palette.cornerOverride;
+  ctx2d.fill();
+  ctx2d.lineWidth = 1.5 / zoom;
+  ctx2d.strokeStyle = backgroundColor;
+  ctx2d.stroke();
+}
+
+function drawVertexCornerIndicators(
+  ctx2d: CanvasRenderingContext2D,
+  mesh: HalfEdgeMesh,
+  zoom: number,
+  palette: MeshOverlayPalette,
+  backgroundColor: string,
+): void {
+  ctx2d.setLineDash([]);
+  ctx2d.lineJoin = "round";
+  for (const marker of getVertexCornerOverrideMarkers(mesh)) {
+    fillCornerGlyph(ctx2d, marker.cornerStyle, marker.position, zoom, palette, backgroundColor);
+  }
+}
+
+function drawVertexCornerHover(
+  ctx2d: CanvasRenderingContext2D,
+  mesh: HalfEdgeMesh,
+  zoom: number,
+  ui: UiStoreState,
+  transient: TransientStoreState,
+  palette: MeshOverlayPalette,
+): void {
+  const vertexId = transient.hoveredVertexId;
+  if (ui.activeTool !== "vertexCorner" || vertexId === null || !mesh.hasWallCornerAtVertex(vertexId)) {
+    return;
+  }
+  const v = mesh.getVertex(vertexId);
+  if (v === undefined) {
+    return;
+  }
+  ctx2d.setLineDash([]);
+  ctx2d.globalAlpha = 1;
+  ctx2d.lineWidth = 2.5 / zoom;
+  ctx2d.strokeStyle = palette.cornerOverride;
+  ctx2d.beginPath();
+  ctx2d.arc(v.x, v.y, 9 / zoom, 0, Math.PI * 2);
+  ctx2d.stroke();
 }
 
 function drawSymmetryAxes(
@@ -852,7 +927,9 @@ export class Canvas2DRenderer {
     }
     if (shouldShowCornerIndicators(ui)) {
       drawCornerIndicators(ctx2d, derived.mesh, camera.zoom, overlayPalette, colors.backgroundColor);
+      drawVertexCornerIndicators(ctx2d, derived.mesh, camera.zoom, overlayPalette, colors.backgroundColor);
     }
+    drawVertexCornerHover(ctx2d, derived.mesh, camera.zoom, ui, transient, overlayPalette);
 
     drawToolOverlays(ctx2d, derived.mesh, camera.zoom, ui, transient, overlayPalette);
 

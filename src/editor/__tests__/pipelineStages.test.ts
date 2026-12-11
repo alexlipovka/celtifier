@@ -197,7 +197,8 @@ describe("KnotPipeline vertex corner overrides", () => {
   it("syncs an added and removed vertex override onto the cached mesh without a rebuild", () => {
     const pipeline = new KnotPipeline();
     const project = createInitialProject();
-    const corner = boundaryPair(project)[0];
+    // The first vertex of the first face is a matrix corner, a wall->wall corner.
+    const corner = project.faces[0]!.vertexIds[0]!;
     const s1 = pipeline.evaluate(project);
 
     const s2 = pipeline.evaluate({ ...project, vertexCornerOverrides: [{ vertexId: corner, cornerStyle: "bevel" }] });
