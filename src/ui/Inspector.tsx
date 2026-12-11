@@ -112,8 +112,9 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
 
   const handleApplyGenerator = (): void => {
     if (generatorKind === "coonsPatch") {
-      // Staging keeps the current tool: a tool switch would discard the draft.
-      startCoonsStaging(ctx, coonsSetup);
+      if (startCoonsStaging(ctx, coonsSetup).ok) {
+        fitToView();
+      }
       return;
     }
     const res = applyGenerator(ctx, generatorKind, genOptions[generatorKind]);

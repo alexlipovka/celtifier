@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { HalfEdgeMesh } from "../../core/index.ts";
 import { screenToWorld, worldToScreen } from "../../editor/tools/coords.ts";
+import { createCoonsDraft } from "../../editor/transientStore.ts";
 import {
   DEFAULT_MAX_ZOOM,
   DEFAULT_MIN_ZOOM,
+  computeFitBounds,
   computeFitToViewCamera,
   computeMeshVertexBounds,
   panByScreenDelta,
@@ -132,5 +134,24 @@ describe("camera - computeMeshVertexBounds", () => {
       maxX: 80,
       maxY: 45,
     });
+  });
+});
+
+describe("camera - computeFitBounds", () => {
+  test("fits the knot bounds, or the staged Coons Patch while one is staged", () => {
+    const derived = { bounds: { minX: 500, minY: 500, maxX: 600, maxY: 600 }, mesh: new HalfEdgeMesh() };
+    expect(computeFitBounds(derived, null)).toEqual(derived.bounds);
+    expect(computeFitBounds(derived, createCoonsDraft("rectangle", 4, 4))).toEqual({
+      minX: -200,
+      minY: -150,
+      maxX: 200,
+      maxY: 150,
+    });
+  });
+
+  test("falls back to the mesh vertices when the knot has no bounds", () => {
+    const mesh = new HalfEdgeMesh();
+    mesh.addVertex({ x: 3, y: 4 });
+    expect(computeFitBounds({ bounds: null, mesh }, null)).toEqual({ minX: 3, minY: 4, maxX: 3, maxY: 4 });
   });
 });
