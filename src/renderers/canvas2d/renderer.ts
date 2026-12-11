@@ -1,13 +1,29 @@
-import type { HalfEdgeMesh, Vec2 } from "../../core/index.ts";
+import { resolveRibbonStrokeStyle } from "../../core/index.ts";
+import type { BoundingBox, CornerStyle, HalfEdgeMesh, KnotGeometry, RibbonParams, Vec2 } from "../../core/index.ts";
 import type { EditorContext } from "../../editor/index.ts";
 import type { DerivedKnotState } from "../../editor/pipeline.ts";
 import { resolveStrandColors, resolveUiCanvasColors } from "../../editor/theme.ts";
 import type { ResolvedCanvasColors, ResolvedTheme } from "../../editor/theme.ts";
-import type { CameraState, TransientStoreState } from "../../editor/transientStore.ts";
+import { getCoonsDraftPreview, getCoonsHandlePoints } from "../../editor/tools/coonsStaging.ts";
+import { getSymmetryGizmoHandles } from "../../editor/tools/symmetryGizmo.ts";
+import type { SymmetryConfig } from "../../editor/tools/symmetry.ts";
+import type { CameraState, CoonsDraftState, TransientStoreState } from "../../editor/transientStore.ts";
 import type { UiStoreState } from "../../editor/uiStore.ts";
-import { Canvas2DPathCache } from "./pathCache.ts";
+import {
+  buildCoonsPreviewGeometry,
+  getCoonsOverlayModel,
+  getCornerOverrideMarkers,
+  getExtrudePreview,
+  getSymmetryOverlayLines,
+  getViewWorldBounds,
+  shouldShowCornerIndicators,
+} from "./overlays.ts";
+import { Canvas2DPathCache, buildKnotPaths } from "./pathCache.ts";
+import type { CachedKnotPaths } from "./pathCache.ts";
+import { planKnotRibbonStrokes } from "./ribbonPlan.ts";
+import type { RibbonStrokeOp } from "./ribbonPlan.ts";
 
-const DIMMED_STRAND_ALPHA = 0.22;
+const COONS_DIM_ALPHA = 0.72;
 const INVALID_COLOR = "#ef4444";
 const INVALID_FILL = "rgba(239, 68, 68, 0.16)";
 const DELETE_FACE_FILL = "rgba(239, 68, 68, 0.28)";
@@ -23,6 +39,11 @@ interface MeshOverlayPalette {
   readonly vertexStroke: string;
   readonly vertexHighlightFill: string;
   readonly edgeHover: string;
+  readonly cornerOverride: string;
+  readonly symmetryAxis: string;
+  readonly gizmo: string;
+  readonly coonsGrid: string;
+  readonly coonsTether: string;
 }
 
 function getMeshOverlayPalette(theme: ResolvedTheme): MeshOverlayPalette {
@@ -36,6 +57,11 @@ function getMeshOverlayPalette(theme: ResolvedTheme): MeshOverlayPalette {
       vertexStroke: "#94a3b8",
       vertexHighlightFill: "#38bdf8",
       edgeHover: "#f43f5e",
+      cornerOverride: "#e879f9",
+      symmetryAxis: "rgba(167, 139, 250, 0.55)",
+      gizmo: "#a78bfa",
+      coonsGrid: "rgba(56, 189, 248, 0.7)",
+      coonsTether: "rgba(148, 163, 184, 0.8)",
     };
   }
   return {
@@ -47,6 +73,11 @@ function getMeshOverlayPalette(theme: ResolvedTheme): MeshOverlayPalette {
     vertexStroke: "#475569",
     vertexHighlightFill: "#0284c7",
     edgeHover: "#e11d48",
+    cornerOverride: "#c026d3",
+    symmetryAxis: "rgba(124, 58, 237, 0.45)",
+    gizmo: "#7c3aed",
+    coonsGrid: "rgba(2, 132, 199, 0.7)",
+    coonsTether: "rgba(71, 85, 105, 0.8)",
   };
 }
 
@@ -97,6 +128,51 @@ function drawGrid(
   ctx2d.stroke();
 }
 
+function drawRibbonStrokes(
+  ctx2d: CanvasRenderingContext2D,
+  paths: Omit<CachedKnotPaths, "geometryVersion">,
+  ops: readonly RibbonStrokeOp[],
+): void {
+  ctx2d.setLineDash([]);
+  ctx2d.lineJoin = "round";
+  for (const op of ops) {
+    const onStrand = op.pass === "strand" || op.pass === "centerline";
+    const path = onStrand ? paths.strands[op.index]?.path : paths.bridges[op.index]?.path;
+    if (path === undefined) {
+      continue;
+    }
+    ctx2d.lineCap = op.cap;
+    ctx2d.lineWidth = op.width;
+    ctx2d.strokeStyle = op.color;
+    ctx2d.globalAlpha = op.alpha;
+    ctx2d.stroke(path);
+  }
+  ctx2d.globalAlpha = 1;
+}
+
+function drawStyledKnot(
+  ctx2d: CanvasRenderingContext2D,
+  paths: Omit<CachedKnotPaths, "geometryVersion">,
+  params: Pick<RibbonParams, "ribbonWidth" | "crossingGap">,
+  derived: DerivedKnotState,
+  colors: ResolvedCanvasColors,
+  highlightedStrandId: string | null,
+): void {
+  const ops = planKnotRibbonStrokes({
+    strands: paths.strands,
+    bridges: paths.bridges,
+    strandColors: resolveStrandColors(derived.project.style, paths.strands.length, colors),
+    ribbonWidth: params.ribbonWidth,
+    crossingGap: params.crossingGap,
+    stroke: resolveRibbonStrokeStyle(derived.project.ribbonStroke),
+    inkColor: colors.inkColor,
+    haloColor: colors.backgroundColor,
+    highlightedStrandId,
+    theme: colors.resolvedTheme,
+  });
+  drawRibbonStrokes(ctx2d, paths, ops);
+}
+
 function drawKnotRibbons(
   ctx2d: CanvasRenderingContext2D,
   pathCache: Canvas2DPathCache,
@@ -105,91 +181,228 @@ function drawKnotRibbons(
   transient: TransientStoreState,
   colors: ResolvedCanvasColors,
 ): void {
-  const cached = pathCache.getPaths(derived);
-  const { ribbonWidth, crossingGap } = derived.geometry.params;
   const highlightedStrandId =
     ui.activeTool === "select" ? (ui.pinnedStrandId ?? transient.hoveredStrandId) : null;
+  drawStyledKnot(
+    ctx2d,
+    pathCache.getPaths(derived),
+    derived.geometry.params,
+    derived,
+    colors,
+    highlightedStrandId,
+  );
+}
 
-  const strandColorById = new Map<string, string>();
-  const strandColors = resolveStrandColors(derived.project.style, cached.strands.length, colors);
-  for (let i = 0; i < cached.strands.length; i++) {
-    strandColorById.set(cached.strands[i]!.strandId, strandColors[i]!);
+function strokeSegment(ctx2d: CanvasRenderingContext2D, a: Vec2, b: Vec2): void {
+  ctx2d.beginPath();
+  ctx2d.moveTo(a.x, a.y);
+  ctx2d.lineTo(b.x, b.y);
+  ctx2d.stroke();
+}
+
+function fillStrokeCircle(ctx2d: CanvasRenderingContext2D, center: Vec2, radius: number): void {
+  ctx2d.beginPath();
+  ctx2d.arc(center.x, center.y, radius, 0, Math.PI * 2);
+  ctx2d.fill();
+  ctx2d.stroke();
+}
+
+/** Midpoint glyph per corner style: round = circle, sharp = square, pike = triangle, pinched = diamond. */
+function traceCornerGlyph(ctx2d: CanvasRenderingContext2D, style: CornerStyle, c: Vec2, r: number): void {
+  ctx2d.beginPath();
+  if (style === "round") {
+    ctx2d.arc(c.x, c.y, r, 0, Math.PI * 2);
+    return;
   }
+  const pts: Vec2[] =
+    style === "sharp"
+      ? [{ x: -r, y: -r }, { x: r, y: -r }, { x: r, y: r }, { x: -r, y: r }]
+      : style === "pike"
+        ? [{ x: 0, y: -1.2 * r }, { x: 1.1 * r, y: 0.8 * r }, { x: -1.1 * r, y: 0.8 * r }]
+        : [{ x: 0, y: -1.3 * r }, { x: r, y: 0 }, { x: 0, y: 1.3 * r }, { x: -r, y: 0 }];
+  ctx2d.moveTo(c.x + pts[0]!.x, c.y + pts[0]!.y);
+  for (const p of pts.slice(1)) {
+    ctx2d.lineTo(c.x + p.x, c.y + p.y);
+  }
+  ctx2d.closePath();
+}
 
+function drawCornerIndicators(
+  ctx2d: CanvasRenderingContext2D,
+  mesh: HalfEdgeMesh,
+  zoom: number,
+  palette: MeshOverlayPalette,
+  backgroundColor: string,
+): void {
+  const markers = getCornerOverrideMarkers(mesh);
+  if (markers.length === 0) {
+    return;
+  }
   ctx2d.setLineDash([]);
-
-  // Pass 1: all closed strand paths
   ctx2d.lineCap = "round";
   ctx2d.lineJoin = "round";
-  ctx2d.lineWidth = ribbonWidth;
-  for (const strand of cached.strands) {
-    ctx2d.strokeStyle = strandColorById.get(strand.strandId) ?? colors.inkColor;
-    ctx2d.globalAlpha =
-      highlightedStrandId !== null && highlightedStrandId !== strand.strandId
-        ? DIMMED_STRAND_ALPHA
-        : 1;
-    ctx2d.stroke(strand.path);
-  }
-
-  const highlightedStrand =
-    highlightedStrandId !== null
-      ? cached.strands.find((s) => s.strandId === highlightedStrandId) ?? null
-      : null;
-  const centerlineWidth = Math.max(1.5, Math.min(3, ribbonWidth * 0.22));
-  let centerlineColor = "";
-  if (highlightedStrand !== null) {
-    const baseColor = (
-      strandColorById.get(highlightedStrand.strandId) ?? colors.inkColor
-    ).toLowerCase();
-    const preferredAccent = colors.resolvedTheme === "dark" ? "#0284c7" : "#38bdf8";
-    centerlineColor = baseColor === preferredAccent ? "#f59e0b" : preferredAccent;
-
-    ctx2d.lineCap = "round";
-    ctx2d.lineJoin = "round";
-    ctx2d.lineWidth = centerlineWidth;
-    ctx2d.strokeStyle = centerlineColor;
+  for (const marker of markers) {
+    ctx2d.globalAlpha = 0.55;
+    ctx2d.lineWidth = 4 / zoom;
+    ctx2d.strokeStyle = palette.cornerOverride;
+    strokeSegment(ctx2d, marker.a, marker.b);
     ctx2d.globalAlpha = 1;
-    ctx2d.stroke(highlightedStrand.path);
+    traceCornerGlyph(ctx2d, marker.cornerStyle, marker.mid, 5 / zoom);
+    ctx2d.fillStyle = palette.cornerOverride;
+    ctx2d.fill();
+    ctx2d.lineWidth = 1.5 / zoom;
+    ctx2d.strokeStyle = backgroundColor;
+    ctx2d.stroke();
   }
+}
 
-  // Pass 2a: crossing bridge halos
+function drawSymmetryAxes(
+  ctx2d: CanvasRenderingContext2D,
+  config: SymmetryConfig,
+  bounds: BoundingBox,
+  zoom: number,
+  palette: MeshOverlayPalette,
+): void {
+  const lines = getSymmetryOverlayLines(config, bounds);
   ctx2d.lineCap = "butt";
-  ctx2d.lineJoin = "round";
-  ctx2d.lineWidth = ribbonWidth + 2 * crossingGap;
-  ctx2d.strokeStyle = colors.backgroundColor;
+  ctx2d.lineWidth = 1.25 / zoom;
+  ctx2d.strokeStyle = palette.symmetryAxis;
+  for (const line of lines) {
+    ctx2d.setLineDash(line.kind === "mirror" ? [8 / zoom, 6 / zoom] : [2 / zoom, 5 / zoom]);
+    strokeSegment(ctx2d, line.from, line.to);
+  }
+  ctx2d.setLineDash([]);
+}
+
+function drawSymmetryGizmo(
+  ctx2d: CanvasRenderingContext2D,
+  config: SymmetryConfig,
+  camera: CameraState,
+  activeKind: "origin" | "angle" | null,
+  palette: MeshOverlayPalette,
+): void {
+  const handles = getSymmetryGizmoHandles(config, camera);
+  if (handles === null) {
+    return;
+  }
+  const zoom = camera.zoom;
+  ctx2d.setLineDash([]);
+  ctx2d.lineCap = "round";
+  ctx2d.lineWidth = 1.5 / zoom;
+  ctx2d.strokeStyle = palette.gizmo;
+  strokeSegment(ctx2d, handles.origin, handles.angleHandle);
+
+  ctx2d.fillStyle = activeKind === "origin" ? palette.gizmo : palette.vertexFill;
+  fillStrokeCircle(ctx2d, handles.origin, 7 / zoom);
+  ctx2d.fillStyle = activeKind === "angle" ? palette.gizmo : palette.vertexFill;
+  fillStrokeCircle(ctx2d, handles.angleHandle, 5.5 / zoom);
+}
+
+function drawPolyline(ctx2d: CanvasRenderingContext2D, pts: readonly Vec2[]): void {
+  const first = pts[0];
+  if (!first) {
+    return;
+  }
+  ctx2d.beginPath();
+  ctx2d.moveTo(first.x, first.y);
+  for (const p of pts.slice(1)) {
+    ctx2d.lineTo(p.x, p.y);
+  }
+  ctx2d.stroke();
+}
+
+function drawCoonsStaging(
+  ctx2d: CanvasRenderingContext2D,
+  draft: CoonsDraftState,
+  preview: { paths: Omit<CachedKnotPaths, "geometryVersion">; geometry: KnotGeometry } | null,
+  derived: DerivedKnotState,
+  bounds: BoundingBox,
+  zoom: number,
+  colors: ResolvedCanvasColors,
+  palette: MeshOverlayPalette,
+): void {
+  ctx2d.globalAlpha = COONS_DIM_ALPHA;
+  ctx2d.fillStyle = colors.backgroundColor;
+  ctx2d.fillRect(bounds.minX, bounds.minY, bounds.maxX - bounds.minX, bounds.maxY - bounds.minY);
   ctx2d.globalAlpha = 1;
-  for (const bridge of cached.bridges) {
-    ctx2d.stroke(bridge.path);
+
+  if (preview !== null) {
+    drawStyledKnot(ctx2d, preview.paths, preview.geometry.params, derived, colors, null);
   }
 
-  // Pass 2b: crossing bridge over-strokes
-  ctx2d.lineCap = "butt";
+  const model = getCoonsOverlayModel(getCoonsDraftPreview(draft), draft.controls);
+  ctx2d.setLineDash([]);
+  ctx2d.lineCap = "round";
   ctx2d.lineJoin = "round";
-  ctx2d.lineWidth = ribbonWidth;
-  for (const bridge of cached.bridges) {
-    ctx2d.strokeStyle = strandColorById.get(bridge.overStrandId) ?? colors.inkColor;
-    ctx2d.globalAlpha =
-      highlightedStrandId !== null && highlightedStrandId !== bridge.overStrandId
-        ? DIMMED_STRAND_ALPHA
-        : 1;
-    ctx2d.stroke(bridge.path);
+  ctx2d.lineWidth = 1 / zoom;
+  ctx2d.strokeStyle = palette.coonsGrid;
+  for (const line of model.gridLines) {
+    drawPolyline(ctx2d, line);
   }
 
-  // Pass 2c: restore contrasting centerline over highlighted strand's over-bridges
-  if (highlightedStrand !== null) {
-    ctx2d.lineCap = "butt";
-    ctx2d.lineJoin = "round";
-    ctx2d.lineWidth = centerlineWidth;
-    ctx2d.strokeStyle = centerlineColor;
-    ctx2d.globalAlpha = 1;
-    for (const bridge of cached.bridges) {
-      if (bridge.overStrandId === highlightedStrand.strandId) {
-        ctx2d.stroke(bridge.path);
-      }
-    }
+  for (const cell of model.invalidCells) {
+    drawPolygonPath(ctx2d, cell);
+    ctx2d.fillStyle = INVALID_FILL;
+    ctx2d.fill();
+    ctx2d.lineWidth = 2 / zoom;
+    ctx2d.strokeStyle = INVALID_COLOR;
+    ctx2d.stroke();
   }
 
-  ctx2d.globalAlpha = 1;
+  ctx2d.setLineDash([3 / zoom, 3 / zoom]);
+  ctx2d.lineWidth = 1 / zoom;
+  ctx2d.strokeStyle = palette.coonsTether;
+  for (const [corner, handle] of model.tethers) {
+    strokeSegment(ctx2d, corner, handle);
+  }
+  ctx2d.setLineDash([]);
+
+  const active = draft.activeHandle;
+  ctx2d.lineWidth = 1.5 / zoom;
+  ctx2d.strokeStyle = VALID_DRAW_COLOR;
+  for (const { ref, position } of getCoonsHandlePoints(draft.controls)) {
+    const isActive =
+      active !== null &&
+      active.kind === ref.kind &&
+      (ref.kind === "corner"
+        ? active.kind === "corner" && active.index === ref.index
+        : active.kind === "handle" && active.side === ref.side && active.index === ref.index);
+    const isCorner = ref.kind === "corner";
+    ctx2d.fillStyle = isActive || isCorner ? VALID_DRAW_COLOR : palette.vertexFill;
+    fillStrokeCircle(ctx2d, position, (isCorner ? 6 : 4.5) / zoom);
+  }
+}
+
+function drawExtrudePreview(
+  ctx2d: CanvasRenderingContext2D,
+  mesh: HalfEdgeMesh,
+  zoom: number,
+  transient: TransientStoreState,
+): void {
+  const draft = transient.extrudeDraft;
+  if (draft === null) {
+    return;
+  }
+  const preview = getExtrudePreview(mesh, draft);
+  if (preview === null) {
+    return;
+  }
+  drawPolygonPath(ctx2d, preview.quad);
+  ctx2d.fillStyle = preview.valid ? VALID_DRAW_FILL : INVALID_FILL;
+  ctx2d.fill();
+  ctx2d.setLineDash([]);
+  ctx2d.lineJoin = "round";
+  ctx2d.lineWidth = 2 / zoom;
+  ctx2d.strokeStyle = preview.valid ? VALID_DRAW_COLOR : INVALID_COLOR;
+  ctx2d.stroke();
+
+  for (const p of preview.weldPoints) {
+    ctx2d.beginPath();
+    ctx2d.arc(p.x, p.y, 9 / zoom, 0, Math.PI * 2);
+    ctx2d.lineWidth = 2 / zoom;
+    ctx2d.strokeStyle = VALID_DRAW_COLOR;
+    ctx2d.stroke();
+  }
 }
 
 function drawMeshOverlay(
@@ -366,7 +579,7 @@ function drawToolOverlays(
   transient: TransientStoreState,
   palette: MeshOverlayPalette,
 ): void {
-  // Breakline hover highlight
+  // Breakline / Extrude edge hover highlight
   if (transient.hoveredEdgeId !== null) {
     const edge = mesh.getEdge(transient.hoveredEdgeId);
     if (edge !== undefined) {
@@ -374,7 +587,7 @@ function drawToolOverlays(
       ctx2d.setLineDash([]);
       ctx2d.lineCap = "round";
       ctx2d.lineWidth = 5 / zoom;
-      ctx2d.strokeStyle = palette.edgeHover;
+      ctx2d.strokeStyle = ui.activeTool === "extrude" ? VALID_DRAW_COLOR : palette.edgeHover;
       ctx2d.beginPath();
       ctx2d.moveTo(v0.x, v0.y);
       ctx2d.lineTo(v1.x, v1.y);
@@ -425,6 +638,8 @@ function drawToolOverlays(
     ctx2d.stroke();
   }
 
+  drawExtrudePreview(ctx2d, mesh, zoom, transient);
+
   // Draw Face preview
   if (
     ui.activeTool === "draw" ||
@@ -451,6 +666,11 @@ export class Canvas2DRenderer {
   private dpr = 1;
   private rafId: number | null = null;
   private disposed = false;
+  private coonsPreview: {
+    readonly draft: CoonsDraftState;
+    readonly ribbon: RibbonParams;
+    readonly value: { paths: Omit<CachedKnotPaths, "geometryVersion">; geometry: KnotGeometry } | null;
+  } | null = null;
 
   constructor(canvas: HTMLCanvasElement, ctx: EditorContext) {
     this.canvas = canvas;
@@ -568,18 +788,66 @@ export class Canvas2DRenderer {
       drawGrid(ctx2d, camera, this.cssWidth, this.cssHeight, ui.gridSpacing, colors.resolvedTheme);
     }
 
-    // 4. Two-pass knot ribbons
+    // 4. Styled knot ribbons
     drawKnotRibbons(ctx2d, this.pathCache, derived, ui, transient, colors);
 
     const overlayPalette = getMeshOverlayPalette(colors.resolvedTheme);
+    const viewBounds = getViewWorldBounds(camera, this.cssWidth, this.cssHeight);
+    const coonsDraft = transient.coonsDraft;
+    // Symmetry is suspended while a Coons Patch is staged.
+    const symmetryActive = ui.symmetry.mode !== "off" && coonsDraft === null;
 
-    // 5. Optional mesh overlay
+    // 5. Symmetry axes
+    if (symmetryActive) {
+      drawSymmetryAxes(ctx2d, ui.symmetry, viewBounds, camera.zoom, overlayPalette);
+    }
+
+    // 6. Optional mesh overlay and corner override cues
     if (ui.showMeshOverlay) {
       drawMeshOverlay(ctx2d, derived.mesh, camera.zoom, transient, overlayPalette);
     }
+    if (shouldShowCornerIndicators(ui)) {
+      drawCornerIndicators(ctx2d, derived.mesh, camera.zoom, overlayPalette, colors.backgroundColor);
+    }
 
-    // 6. Tool overlays
+    // 7. Tool overlays
     drawToolOverlays(ctx2d, derived.mesh, camera.zoom, ui, transient, overlayPalette);
+
+    // 8. Symmetry gizmo (Select only)
+    if (symmetryActive && ui.activeTool === "select") {
+      drawSymmetryGizmo(
+        ctx2d,
+        ui.symmetry,
+        camera,
+        transient.symmetryGizmoDrag?.kind ?? null,
+        overlayPalette,
+      );
+    }
+
+    // 9. Coons Patch staging on top of a dimmed document
+    if (coonsDraft !== null) {
+      drawCoonsStaging(
+        ctx2d,
+        coonsDraft,
+        this.getCoonsPreview(coonsDraft, derived.project.ribbon),
+        derived,
+        viewBounds,
+        camera.zoom,
+        colors,
+        overlayPalette,
+      );
+    }
+  }
+
+  private getCoonsPreview(draft: CoonsDraftState, ribbon: RibbonParams) {
+    const cached = this.coonsPreview;
+    if (cached !== null && cached.draft === draft && cached.ribbon === ribbon) {
+      return cached.value;
+    }
+    const geometry = buildCoonsPreviewGeometry(draft, ribbon);
+    const value = geometry === null ? null : { paths: buildKnotPaths(geometry), geometry };
+    this.coonsPreview = { draft, ribbon, value };
+    return value;
   }
 
   /** Disconnect ResizeObserver, cancel pending animation frames, and unsubscribe stores. */
@@ -595,6 +863,7 @@ export class Canvas2DRenderer {
     }
     this.unsubscribers.length = 0;
     this.pathCache.clear();
+    this.coonsPreview = null;
   }
 
   private cancelScheduledFrame(): void {

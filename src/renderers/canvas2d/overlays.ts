@@ -1,0 +1,151 @@
+import { buildKnotGeometry, generateCoonsPatchMesh, solveKnot, validateCoonsPatch } from "../../core/index.ts";
+import type {
+  BoundingBox,
+  CoonsPatchControls,
+  CoonsPatchValidation,
+  CornerStyle,
+  HalfEdgeMesh,
+  KnotGeometry,
+  RibbonParams,
+  Vec2,
+} from "../../core/index.ts";
+import { getSymmetryAxes } from "../../editor/tools/symmetry.ts";
+import type { SymmetryConfig } from "../../editor/tools/symmetry.ts";
+import type { CameraState, CoonsDraftState, ExtrudeDraftState } from "../../editor/transientStore.ts";
+import type { UiStoreState } from "../../editor/uiStore.ts";
+import { getExtrudeQuad } from "../../editor/tools/extrude.ts";
+
+export interface CornerOverrideMarker {
+  readonly edgeId: string;
+  readonly cornerStyle: CornerStyle;
+  readonly a: Vec2;
+  readonly b: Vec2;
+  readonly mid: Vec2;
+}
+
+/** Corner cues show with the mesh overlay, and always while painting corners. */
+export function shouldShowCornerIndicators(
+  ui: Pick<UiStoreState, "showMeshOverlay" | "activeTool" | "breaklineMode">,
+): boolean {
+  return ui.showMeshOverlay || (ui.activeTool === "breakline" && ui.breaklineMode === "corner");
+}
+
+export function getCornerOverrideMarkers(mesh: HalfEdgeMesh): CornerOverrideMarker[] {
+  const markers: CornerOverrideMarker[] = [];
+  for (const edge of mesh.getEdges()) {
+    const cornerStyle = mesh.getEdgeCornerStyle(edge.id);
+    if (cornerStyle === undefined) {
+      continue;
+    }
+    const [a, b] = mesh.getEdgeEndpoints(edge.id);
+    markers.push({
+      edgeId: edge.id,
+      cornerStyle,
+      a: { x: a.x, y: a.y },
+      b: { x: b.x, y: b.y },
+      mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+    });
+  }
+  return markers;
+}
+
+/** The world rectangle visible in a `cssWidth x cssHeight` viewport. */
+export function getViewWorldBounds(camera: CameraState, cssWidth: number, cssHeight: number): BoundingBox {
+  return {
+    minX: -camera.x / camera.zoom,
+    minY: -camera.y / camera.zoom,
+    maxX: (cssWidth - camera.x) / camera.zoom,
+    maxY: (cssHeight - camera.y) / camera.zoom,
+  };
+}
+
+export interface SymmetryOverlayLine {
+  readonly kind: "mirror" | "ray";
+  readonly from: Vec2;
+  readonly to: Vec2;
+}
+
+/** Mirror axes (full lines) and rotation rays (from the center), long enough to cross `bounds`. */
+export function getSymmetryOverlayLines(config: SymmetryConfig, bounds: BoundingBox): SymmetryOverlayLine[] {
+  const axes = getSymmetryAxes(config);
+  const o = config.origin;
+  const reach =
+    Math.max(
+      Math.hypot(bounds.minX - o.x, bounds.minY - o.y),
+      Math.hypot(bounds.maxX - o.x, bounds.minY - o.y),
+      Math.hypot(bounds.minX - o.x, bounds.maxY - o.y),
+      Math.hypot(bounds.maxX - o.x, bounds.maxY - o.y),
+    ) + 1;
+  const along = (deg: number, len: number): Vec2 => {
+    const rad = (deg * Math.PI) / 180;
+    return { x: o.x + Math.cos(rad) * len, y: o.y + Math.sin(rad) * len };
+  };
+  return [
+    ...axes.mirrorAnglesDeg.map((deg) => ({ kind: "mirror" as const, from: along(deg, -reach), to: along(deg, reach) })),
+    ...axes.rayAnglesDeg.map((deg) => ({ kind: "ray" as const, from: { x: o.x, y: o.y }, to: along(deg, reach) })),
+  ];
+}
+
+export interface ExtrudePreview {
+  readonly quad: Vec2[];
+  readonly valid: boolean;
+  readonly weldPoints: Vec2[];
+}
+
+/** Quad and weld rings of an extrude draft; `null` for a zero offset (nothing to show yet). */
+export function getExtrudePreview(mesh: HalfEdgeMesh, draft: ExtrudeDraftState): ExtrudePreview | null {
+  if (!draft.valid && draft.error === null) {
+    return null;
+  }
+  const weldPoints: Vec2[] = [];
+  if (draft.weldV0Id !== null) weldPoints.push(draft.p0);
+  if (draft.weldV1Id !== null) weldPoints.push(draft.p1);
+  return { quad: getExtrudeQuad(mesh, draft), valid: draft.valid, weldPoints };
+}
+
+export interface CoonsOverlayModel {
+  /** Row polylines, then column polylines, through the preview grid points. */
+  readonly gridLines: Vec2[][];
+  readonly invalidCells: Vec2[][];
+  /** `[corner, handle]` segments. */
+  readonly tethers: [Vec2, Vec2][];
+}
+
+export function getCoonsOverlayModel(validation: CoonsPatchValidation, controls: CoonsPatchControls): CoonsOverlayModel {
+  const { points } = validation;
+  const rowLines = points.map((row) => [...row]);
+  const cols = points[0]?.length ?? 0;
+  const colLines = Array.from({ length: cols }, (_, c) => points.map((row) => row[c]!));
+  const invalidCells = validation.invalidCells.map(({ row, col }) => [
+    points[row]![col]!,
+    points[row]![col + 1]!,
+    points[row + 1]![col + 1]!,
+    points[row + 1]![col]!,
+  ]);
+  const [tl, tr, br, bl] = controls.corners;
+  const { top, right, bottom, left } = controls.handles;
+  const tethers: [Vec2, Vec2][] = [
+    [tl, top[0]],
+    [tr, top[1]],
+    [tr, right[0]],
+    [br, right[1]],
+    [bl, bottom[0]],
+    [br, bottom[1]],
+    [tl, left[0]],
+    [bl, left[1]],
+  ];
+  return { gridLines: [...rowLines, ...colLines], invalidCells, tethers };
+}
+
+/** Knot ribbons of the all-cross mesh a Coons draft would generate, or `null` while the patch is invalid. */
+export function buildCoonsPreviewGeometry(
+  draft: Pick<CoonsDraftState, "rows" | "cols" | "controls">,
+  ribbon: Partial<RibbonParams>,
+): KnotGeometry | null {
+  const opts = { rows: draft.rows, cols: draft.cols, controls: draft.controls };
+  if (!validateCoonsPatch(opts).valid) {
+    return null;
+  }
+  const mesh = generateCoonsPatchMesh(opts);
+  return buildKnotGeometry(mesh, solveKnot(mesh), ribbon);
+}

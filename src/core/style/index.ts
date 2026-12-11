@@ -1,3 +1,5 @@
+export { computeRibbonStrokeLayers } from "./layers.ts";
+export type { RibbonLayerRole, RibbonStrokeLayer } from "./layers.ts";
 export {
   STRAND_PALETTE_IDS,
   STRAND_PALETTES,

@@ -5,6 +5,7 @@ import { getStrandColor } from "../../editor/theme.ts";
 import { screenToWorld } from "../../editor/tools/coords.ts";
 import { EditorToolController } from "../../editor/tools/toolController.ts";
 import { createEditorContext } from "../../editor/index.ts";
+import { createCoonsDraft } from "../../editor/transientStore.ts";
 import { Canvas2DPathCache } from "./pathCache.ts";
 import { Canvas2DRenderer } from "./renderer.ts";
 import { ViewportController } from "./viewportController.ts";
@@ -565,6 +566,65 @@ describe("Canvas2DRenderer", () => {
       globalThis.requestAnimationFrame = origRaf;
       globalThis.cancelAnimationFrame = origCancelRaf;
       globalThis.ResizeObserver = origRO;
+    }
+  });
+
+  test("draws styled ribbon layers, corner cues, symmetry axes and gizmo, and Coons staging", () => {
+    const origRaf = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = (() => 1) as unknown as typeof requestAnimationFrame;
+    try {
+      const ctx = createEditorContext(createInitialProject());
+      const doc = ctx.doc.getState();
+      doc.setRibbonStroke({ ribbonStyle: "outlined", outlineWidth: 2 });
+      const derived = doc.getDerived();
+      const boundary = derived.mesh.getEdges().find((e) => derived.mesh.isBoundaryEdge(e.id))!;
+      const [b0, b1] = derived.mesh.getEdgeEndpoints(boundary.id);
+      doc.setProject({
+        ...ctx.doc.getState().project,
+        cornerOverrides: [{ vertices: [b0.id, b1.id], cornerStyle: "pinched" }],
+      });
+      ctx.ui.getState().setShowGrid(false);
+      ctx.ui.getState().setShowMeshOverlay(false);
+      ctx.ui.getState().setActiveTool("select");
+      ctx.ui.getState().setSymmetry({ mode: "d2" });
+
+      const { canvas, calls } = createMockCanvas(800, 600);
+      const renderer = new Canvas2DRenderer(canvas, ctx);
+      const pathStrokes = () => calls.filter((c) => c.op === "stroke" && c.args[0] instanceof FakePath2D);
+      const plainStrokes = () => calls.filter((c) => c.op === "stroke" && c.args.length === 0);
+
+      calls.length = 0;
+      renderer.renderNow();
+      const { strands, bridges, params } = ctx.doc.getState().getDerived().geometry;
+      // Outline + fill per strand and per bridge, plus one halo per bridge.
+      expect(pathStrokes().length).toBe(2 * strands.length + 3 * bridges.length);
+      expect(pathStrokes()[1]!.state.lineWidth).toBe(params.ribbonWidth - 4);
+      // Mesh overlay off: no corner cue; d2 axes (dashed) and the gizmo are drawn.
+      expect(plainStrokes().some((s) => s.state.strokeStyle === "#c026d3")).toBe(false);
+      expect(plainStrokes().filter((s) => s.state.strokeStyle === "rgba(124, 58, 237, 0.45)").length).toBe(2);
+      expect(plainStrokes().some((s) => s.state.strokeStyle === "#7c3aed")).toBe(true);
+
+      ctx.ui.getState().setActiveTool("breakline");
+      ctx.ui.getState().setBreaklineMode("corner");
+      calls.length = 0;
+      renderer.renderNow();
+      expect(plainStrokes().some((s) => s.state.strokeStyle === "#c026d3")).toBe(true);
+      expect(plainStrokes().some((s) => s.state.strokeStyle === "#7c3aed")).toBe(false);
+
+      ctx.transient.getState().setCoonsDraft(createCoonsDraft("rectangle", 2, 2));
+      calls.length = 0;
+      renderer.renderNow();
+      // Symmetry is suspended while staging; the document is dimmed and the preview knot drawn on top.
+      expect(plainStrokes().some((s) => s.state.strokeStyle === "rgba(124, 58, 237, 0.45)")).toBe(false);
+      const dim = calls.find((c) => c.op === "fillRect" && c.state.globalAlpha < 1);
+      expect(dim).toBeDefined();
+      const dimIndex = calls.indexOf(dim!);
+      expect(calls.slice(dimIndex).some((c) => c.op === "stroke" && c.args[0] instanceof FakePath2D)).toBe(true);
+      // 4 corners + 8 handles
+      expect(calls.slice(dimIndex).filter((c) => c.op === "arc").length).toBe(12);
+      renderer.dispose();
+    } finally {
+      globalThis.requestAnimationFrame = origRaf;
     }
   });
 });
