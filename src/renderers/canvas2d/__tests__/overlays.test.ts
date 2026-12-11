@@ -8,6 +8,7 @@ import {
   getCoonsOverlayModel,
   getCornerOverrideMarkers,
   getExtrudePreview,
+  getSnapMarkerSize,
   getSymmetryOverlayLines,
   getViewWorldBounds,
   shouldShowCornerIndicators,
@@ -43,6 +44,17 @@ describe("corner override indicators", () => {
     expect(getCornerOverrideMarkers(mesh)).toEqual([
       { edgeId: edge.id, cornerStyle: "pike", a: { x: 0, y: 0 }, b: { x: 10, y: 0 }, mid: { x: 5, y: 0 } },
     ]);
+  });
+});
+
+describe("snap markers", () => {
+  test("grow for a finger so they show around it, and stay small for mouse and pen", () => {
+    const mouse = getSnapMarkerSize("mouse");
+    expect(getSnapMarkerSize("pen")).toEqual(mouse);
+    const touch = getSnapMarkerSize("touch");
+    expect(touch.ringRadiusPx).toBeGreaterThanOrEqual(22);
+    expect(touch.crossArmPx).toBeGreaterThanOrEqual(20);
+    expect(touch.lineWidthPx).toBeGreaterThan(mouse.lineWidthPx);
   });
 });
 

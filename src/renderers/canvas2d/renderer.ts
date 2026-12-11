@@ -22,6 +22,7 @@ import {
   getCoonsOverlayModel,
   getCornerOverrideMarkers,
   getExtrudePreview,
+  getSnapMarkerSize,
   getSymmetryOverlayLines,
   getViewWorldBounds,
   shouldShowCornerIndicators,
@@ -587,6 +588,8 @@ function drawDrawPreview(
     }
   }
 
+  const marker = getSnapMarkerSize(transient.lastPointerType);
+
   // Vertex snap ring
   if (draft.snapTargetVertexId !== null) {
     const snapVertex = mesh.getVertex(draft.snapTargetVertexId);
@@ -596,8 +599,8 @@ function drawDrawPreview(
     if (snapPos !== null) {
       ctx2d.setLineDash([]);
       ctx2d.beginPath();
-      ctx2d.arc(snapPos.x, snapPos.y, 9 / zoom, 0, Math.PI * 2);
-      ctx2d.lineWidth = 2 / zoom;
+      ctx2d.arc(snapPos.x, snapPos.y, marker.ringRadiusPx / zoom, 0, Math.PI * 2);
+      ctx2d.lineWidth = marker.lineWidthPx / zoom;
       ctx2d.strokeStyle = VALID_DRAW_COLOR;
       ctx2d.stroke();
     }
@@ -605,9 +608,9 @@ function drawDrawPreview(
 
   // Grid snap crosshair
   if (draft.snappedToGrid && cursorPos !== null) {
-    const arm = 8 / zoom;
+    const arm = marker.crossArmPx / zoom;
     ctx2d.setLineDash([]);
-    ctx2d.lineWidth = 1.5 / zoom;
+    ctx2d.lineWidth = (marker.lineWidthPx - 0.5) / zoom;
     ctx2d.strokeStyle = VALID_DRAW_COLOR;
     ctx2d.beginPath();
     ctx2d.moveTo(cursorPos.x - arm, cursorPos.y);
