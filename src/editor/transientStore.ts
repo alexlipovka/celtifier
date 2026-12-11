@@ -80,8 +80,12 @@ export interface HoverState {
   readonly hoveredStrandId: string | null;
 }
 
+export type PointerKind = "mouse" | "touch" | "pen";
+
 export interface TransientStoreState extends HoverState {
   readonly camera: CameraState;
+  /** `pointerType` of the latest pointerdown anywhere on the page; drives input-aware hints. */
+  readonly lastPointerType: PointerKind;
   readonly pointerScreen: Vec2 | null;
   readonly pointerWorld: Vec2 | null;
   readonly vertexDrag: VertexDragState | null;
@@ -93,6 +97,7 @@ export interface TransientStoreState extends HoverState {
   readonly symmetryGizmoDrag: SymmetryGizmoDragState | null;
   setCamera: (camera: CameraState) => void;
   setPointer: (pointerScreen: Vec2 | null, pointerWorld: Vec2 | null) => void;
+  setLastPointerType: (lastPointerType: PointerKind) => void;
   setHover: (patch: Partial<HoverState>) => void;
   clearHover: () => void;
   setVertexDrag: (vertexDrag: VertexDragState | null) => void;
@@ -164,6 +169,7 @@ export function assertValidCamera(camera: CameraState): CameraState {
 export function createTransientStore() {
   return createStore<TransientStoreState>()((set) => ({
     camera: { x: 0, y: 0, zoom: 1 },
+    lastPointerType: "mouse",
     pointerScreen: null,
     pointerWorld: null,
     hoveredVertexId: null,
@@ -180,6 +186,7 @@ export function createTransientStore() {
 
     setCamera: (camera) => set({ camera: assertValidCamera(camera) }),
     setPointer: (pointerScreen, pointerWorld) => set({ pointerScreen, pointerWorld }),
+    setLastPointerType: (lastPointerType) => set({ lastPointerType }),
     setHover: (patch) => set(patch),
     clearHover: () =>
       set({
