@@ -6,3 +6,5 @@ export type {
   Strand,
   StrandStep,
 } from "./types.ts";
+export { solveSingleStrand } from "./solveSingleStrand.ts";
+export type { EdgeFlip, SingleStrandResult } from "./solveSingleStrand.ts";
