@@ -517,6 +517,11 @@
   max-width: 520px;
 }
 
+.studio-status-hint.is-error {
+  color: var(--studio-warning-text);
+  font-weight: 500;
+}
+
 .studio-warning-pill {
   display: inline-flex;
   align-items: center;

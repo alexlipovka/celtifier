@@ -48,14 +48,17 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
     };
     const handleKeyDown = (e: KeyboardEvent): void => {
       if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
         setSvgPopoverOpen(false);
       }
     };
     window.addEventListener("pointerdown", handlePointerDown);
-    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keydown", handleKeyDown, true);
     return () => {
       window.removeEventListener("pointerdown", handlePointerDown);
-      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keydown", handleKeyDown, true);
     };
   }, [svgPopoverOpen]);
 

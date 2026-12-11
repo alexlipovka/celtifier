@@ -23,13 +23,10 @@ import type {
   StrandCurve,
   Vec2,
 } from "../core/index.ts";
+import { normalizeZero } from "./transientStore.ts";
 
 const CURVE_SUBDIVISIONS = 12;
 const VALID_EDGE_STATES: ReadonlySet<EdgeState> = new Set(["cross", "wall", "straight"]);
-
-function normalizeZero(n: number): number {
-  return n === 0 ? 0 : n;
-}
 
 export interface StrandPolyline {
   readonly strandId: string;

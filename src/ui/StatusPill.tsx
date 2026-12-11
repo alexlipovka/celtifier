@@ -2,42 +2,40 @@ import { useEffect, useRef } from "react";
 import { useStore } from "zustand";
 import type { EditorContext } from "../editor/index.ts";
 import { CloseIcon } from "./Icons.tsx";
-import { formatZoomPercent, getToolHint } from "./studioHelpers.ts";
+import { resolveStatusReadout } from "./studioHelpers.ts";
 
 export interface StatusPillProps {
   readonly ctx: EditorContext;
 }
 
 export function StatusPill({ ctx }: StatusPillProps) {
-  const activeTool = useStore(ctx.ui, (s) => s.activeTool);
-  const drawMode = useStore(ctx.ui, (s) => s.drawMode);
-  const breaklineMode = useStore(ctx.ui, (s) => s.breaklineMode);
-  const pinnedStrandId = useStore(ctx.ui, (s) => s.pinnedStrandId);
   const warningMessage = useStore(ctx.ui, (s) => s.warningMessage);
 
   const zoomRef = useRef<HTMLSpanElement | null>(null);
   const strandRef = useRef<HTMLSpanElement | null>(null);
+  const hintRef = useRef<HTMLSpanElement | null>(null);
 
   useEffect(() => {
     const syncTransientReadout = (): void => {
-      const transient = ctx.transient.getState();
-      const ui = ctx.ui.getState();
+      const readout = resolveStatusReadout(ctx.ui.getState(), ctx.transient.getState());
 
       if (zoomRef.current) {
-        zoomRef.current.textContent = formatZoomPercent(transient.camera.zoom);
+        zoomRef.current.textContent = readout.zoomText;
       }
 
       if (strandRef.current) {
-        if (ui.pinnedStrandId !== null) {
-          strandRef.current.textContent = `Pinned: ${ui.pinnedStrandId}`;
-          strandRef.current.hidden = false;
-        } else if (ui.activeTool === "select" && transient.hoveredStrandId !== null) {
-          strandRef.current.textContent = `Strand: ${transient.hoveredStrandId}`;
+        if (readout.strandText !== null) {
+          strandRef.current.textContent = readout.strandText;
           strandRef.current.hidden = false;
         } else {
           strandRef.current.textContent = "";
           strandRef.current.hidden = true;
         }
+      }
+
+      if (hintRef.current) {
+        hintRef.current.textContent = readout.hintText;
+        hintRef.current.classList.toggle("is-error", readout.isHintError);
       }
     };
 
@@ -46,7 +44,9 @@ export function StatusPill({ ctx }: StatusPillProps) {
     const unsubUi = ctx.ui.subscribe((state, prevState) => {
       if (
         state.pinnedStrandId !== prevState.pinnedStrandId ||
-        state.activeTool !== prevState.activeTool
+        state.activeTool !== prevState.activeTool ||
+        state.drawMode !== prevState.drawMode ||
+        state.breaklineMode !== prevState.breaklineMode
       ) {
         syncTransientReadout();
       }
@@ -57,13 +57,6 @@ export function StatusPill({ ctx }: StatusPillProps) {
       unsubUi();
     };
   }, [ctx]);
-
-  const hint = getToolHint({
-    activeTool,
-    drawMode,
-    breaklineMode,
-    pinnedStrandId,
-  });
 
   return (
     <div className="studio-floating-bottom-center">
@@ -88,7 +81,7 @@ export function StatusPill({ ctx }: StatusPillProps) {
         </span>
         <span ref={strandRef} className="studio-status-strand" hidden />
         <span className="studio-divider" aria-hidden="true" />
-        <span className="studio-status-hint">{hint}</span>
+        <span ref={hintRef} className="studio-status-hint" />
       </div>
     </div>
   );

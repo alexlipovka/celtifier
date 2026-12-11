@@ -2,8 +2,9 @@ import { dist, meshToProjectData, pointInPolygon, projectDataToMesh } from "../.
 import type { Edge, EdgeState, HalfEdgeMesh, ProjectData, Vec2, Vertex } from "../../core/index.ts";
 import type { EditorContext } from "../index.ts";
 import { hitTestStrand } from "../pipeline.ts";
-import type { CameraState, DrawDraftPoint } from "../transientStore.ts";
-import type { BreaklineMode } from "../uiStore.ts";
+import { normalizeZero } from "../transientStore.ts";
+import type { CameraState, DrawDraftPoint, HoverState } from "../transientStore.ts";
+import type { BreaklineMode, UiStoreState } from "../uiStore.ts";
 import { screenToWorld, worldToScreen } from "./coords.ts";
 import { resolveSnap } from "./snap.ts";
 import { validateCandidateFace } from "./validateFace.ts";
@@ -37,8 +38,8 @@ function findNearestVertexInScreenPx(
 }
 
 function withUpdatedVertexPosition(project: ProjectData, vertexId: string, pos: Vec2): ProjectData {
-  const nextX = pos.x === 0 ? 0 : pos.x;
-  const nextY = pos.y === 0 ? 0 : pos.y;
+  const nextX = normalizeZero(pos.x);
+  const nextY = normalizeZero(pos.y);
   return {
     ...project,
     vertices: project.vertices.map((v) =>
@@ -196,10 +197,8 @@ export class EditorToolController {
       this.handleSelectDown(screenPt, worldPt);
     } else if (ui.activeTool === "draw") {
       this.handleDrawDown(screenPt, worldPt);
-    } else if (ui.activeTool === "breakline") {
-      this.handleBreaklineDown(worldPt);
-    } else if (ui.activeTool === "deleteFace") {
-      this.handleDeleteFaceDown(worldPt);
+    } else if (ui.activeTool === "breakline" || ui.activeTool === "deleteFace") {
+      this.beginBrushStroke(ui.activeTool, worldPt);
     }
   }
 
@@ -219,13 +218,8 @@ export class EditorToolController {
       return;
     }
 
-    if (ui.activeTool === "breakline") {
-      this.handleBreaklineMove(worldPt);
-      return;
-    }
-
-    if (ui.activeTool === "deleteFace") {
-      this.handleDeleteFaceMove(worldPt);
+    if (ui.activeTool === "breakline" || ui.activeTool === "deleteFace") {
+      this.moveBrushStroke(ui.activeTool, worldPt);
       return;
     }
 
@@ -249,10 +243,8 @@ export class EditorToolController {
 
     if (ui.activeTool === "select") {
       this.handleSelectUp(screenPt, worldPt);
-    } else if (ui.activeTool === "breakline") {
-      this.handleBreaklineUp();
-    } else if (ui.activeTool === "deleteFace") {
-      this.handleDeleteFaceUp();
+    } else if (ui.activeTool === "breakline" || ui.activeTool === "deleteFace") {
+      this.commitBrushStroke(ui.activeTool);
     }
   }
 
@@ -533,151 +525,120 @@ export class EditorToolController {
     }
   }
 
-  private handleBreaklineDown(worldPt: Vec2): void {
+  private getBrushBehavior(kind: "breakline" | "deleteFace"): {
+    findTargetId: (mesh: HalfEdgeMesh, worldPt: Vec2, camera: CameraState) => string | null;
+    toHoverPatch: (targetId: string | null) => HoverState;
+    applyTarget: (
+      targetId: string,
+      latchedEdgeState: EdgeState | null,
+      mesh: HalfEdgeMesh,
+      project: ProjectData,
+      ui: UiStoreState,
+    ) => { readonly nextProject: ProjectData; readonly latchedEdgeState: EdgeState | null };
+  } {
+    if (kind === "breakline") {
+      return {
+        findTargetId: (mesh, worldPt, camera) =>
+          findInteriorEdgeAt(mesh, worldPt, EDGE_PICK_RADIUS_PX / camera.zoom)?.id ?? null,
+        toHoverPatch: (edgeId) => ({
+          hoveredVertexId: null,
+          hoveredEdgeId: edgeId,
+          hoveredFaceId: null,
+          hoveredStrandId: null,
+        }),
+        applyTarget: (edgeId, latchedEdgeState, mesh, project, ui) => {
+          const edge = mesh.getEdge(edgeId);
+          if (edge === undefined) {
+            return { nextProject: project, latchedEdgeState };
+          }
+          const targetState =
+            latchedEdgeState ?? resolveBreaklineTargetState(ui.breaklineMode, edge.state);
+          return {
+            nextProject: withUpdatedEdgeState(project, mesh, edgeId, targetState),
+            latchedEdgeState: targetState,
+          };
+        },
+      };
+    }
+
+    return {
+      findTargetId: (mesh, worldPt) => findFaceAtPoint(mesh, worldPt),
+      toHoverPatch: (faceId) => ({
+        hoveredVertexId: null,
+        hoveredEdgeId: null,
+        hoveredFaceId: faceId,
+        hoveredStrandId: null,
+      }),
+      applyTarget: (faceId, _latched, _mesh, project) => ({
+        nextProject: deleteFaceFromProject(project, faceId),
+        latchedEdgeState: null,
+      }),
+    };
+  }
+
+  private beginBrushStroke(kind: "breakline" | "deleteFace", worldPt: Vec2): void {
     const doc = this.ctx.doc.getState();
     const ui = this.ctx.ui.getState();
     const transient = this.ctx.transient.getState();
     const derived = doc.getDerived();
+    const behavior = this.getBrushBehavior(kind);
 
     doc.beginTransaction();
     const visitedIds = new Set<string>();
     let latchedEdgeState: EdgeState | null = null;
+    const targetId = behavior.findTargetId(derived.mesh, worldPt, transient.camera);
 
-    const edge = findInteriorEdgeAt(
-      derived.mesh,
-      worldPt,
-      EDGE_PICK_RADIUS_PX / transient.camera.zoom,
-    );
-    if (edge !== null) {
-      latchedEdgeState = resolveBreaklineTargetState(ui.breaklineMode, edge.state);
-      visitedIds.add(edge.id);
-      doc.updateProjectLive(withUpdatedEdgeState(doc.project, derived.mesh, edge.id, latchedEdgeState));
+    if (targetId !== null) {
+      visitedIds.add(targetId);
+      const applied = behavior.applyTarget(targetId, null, derived.mesh, doc.project, ui);
+      latchedEdgeState = applied.latchedEdgeState;
+      doc.updateProjectLive(applied.nextProject);
     }
 
-    transient.setHover({
-      hoveredVertexId: null,
-      hoveredEdgeId: edge?.id ?? null,
-      hoveredFaceId: null,
-      hoveredStrandId: null,
-    });
-    transient.setBrushStroke({
-      kind: "breakline",
-      visitedIds,
-      latchedEdgeState,
-    });
+    transient.setHover(behavior.toHoverPatch(targetId));
+    transient.setBrushStroke({ kind, visitedIds, latchedEdgeState });
     ui.clearWarning();
   }
 
-  private handleBreaklineMove(worldPt: Vec2): void {
+  private moveBrushStroke(kind: "breakline" | "deleteFace", worldPt: Vec2): void {
     const doc = this.ctx.doc.getState();
     const ui = this.ctx.ui.getState();
     const transient = this.ctx.transient.getState();
     const derived = doc.getDerived();
+    const behavior = this.getBrushBehavior(kind);
 
-    const edge = findInteriorEdgeAt(
+    const targetId = behavior.findTargetId(derived.mesh, worldPt, transient.camera);
+    transient.setHover(behavior.toHoverPatch(targetId));
+
+    const stroke = transient.brushStroke;
+    if (stroke === null || stroke.kind !== kind || targetId === null) {
+      return;
+    }
+    if (stroke.visitedIds.has(targetId)) {
+      return;
+    }
+
+    const nextVisited = new Set(stroke.visitedIds);
+    nextVisited.add(targetId);
+    const applied = behavior.applyTarget(
+      targetId,
+      stroke.latchedEdgeState,
       derived.mesh,
-      worldPt,
-      EDGE_PICK_RADIUS_PX / transient.camera.zoom,
+      doc.project,
+      ui,
     );
-    transient.setHover({
-      hoveredVertexId: null,
-      hoveredEdgeId: edge?.id ?? null,
-      hoveredFaceId: null,
-      hoveredStrandId: null,
-    });
-
-    const stroke = transient.brushStroke;
-    if (stroke === null || stroke.kind !== "breakline" || edge === null) {
-      return;
-    }
-    if (stroke.visitedIds.has(edge.id)) {
-      return;
-    }
-
-    const targetState =
-      stroke.latchedEdgeState ?? resolveBreaklineTargetState(ui.breaklineMode, edge.state);
-    const nextVisited = new Set(stroke.visitedIds);
-    nextVisited.add(edge.id);
     transient.setBrushStroke({
-      kind: "breakline",
+      kind,
       visitedIds: nextVisited,
-      latchedEdgeState: targetState,
+      latchedEdgeState: applied.latchedEdgeState,
     });
-    doc.updateProjectLive(withUpdatedEdgeState(doc.project, derived.mesh, edge.id, targetState));
+    doc.updateProjectLive(applied.nextProject);
   }
 
-  private handleBreaklineUp(): void {
+  private commitBrushStroke(kind: "breakline" | "deleteFace"): void {
     const doc = this.ctx.doc.getState();
     const transient = this.ctx.transient.getState();
-    if (transient.brushStroke?.kind === "breakline") {
-      doc.commitTransaction();
-      transient.setBrushStroke(null);
-    }
-  }
-
-  private handleDeleteFaceDown(worldPt: Vec2): void {
-    const doc = this.ctx.doc.getState();
-    const ui = this.ctx.ui.getState();
-    const transient = this.ctx.transient.getState();
-    const derived = doc.getDerived();
-
-    doc.beginTransaction();
-    const visitedIds = new Set<string>();
-    const faceId = findFaceAtPoint(derived.mesh, worldPt);
-    if (faceId !== null) {
-      visitedIds.add(faceId);
-      doc.updateProjectLive(deleteFaceFromProject(doc.project, faceId));
-    }
-
-    transient.setHover({
-      hoveredVertexId: null,
-      hoveredEdgeId: null,
-      hoveredFaceId: faceId,
-      hoveredStrandId: null,
-    });
-    transient.setBrushStroke({
-      kind: "deleteFace",
-      visitedIds,
-      latchedEdgeState: null,
-    });
-    ui.clearWarning();
-  }
-
-  private handleDeleteFaceMove(worldPt: Vec2): void {
-    const doc = this.ctx.doc.getState();
-    const transient = this.ctx.transient.getState();
-    const derived = doc.getDerived();
-
-    const faceId = findFaceAtPoint(derived.mesh, worldPt);
-    transient.setHover({
-      hoveredVertexId: null,
-      hoveredEdgeId: null,
-      hoveredFaceId: faceId,
-      hoveredStrandId: null,
-    });
-
-    const stroke = transient.brushStroke;
-    if (stroke === null || stroke.kind !== "deleteFace" || faceId === null) {
-      return;
-    }
-    if (stroke.visitedIds.has(faceId)) {
-      return;
-    }
-
-    const nextVisited = new Set(stroke.visitedIds);
-    nextVisited.add(faceId);
-    transient.setBrushStroke({
-      kind: "deleteFace",
-      visitedIds: nextVisited,
-      latchedEdgeState: null,
-    });
-    doc.updateProjectLive(deleteFaceFromProject(doc.project, faceId));
-  }
-
-  private handleDeleteFaceUp(): void {
-    const doc = this.ctx.doc.getState();
-    const transient = this.ctx.transient.getState();
-    if (transient.brushStroke?.kind === "deleteFace") {
+    if (transient.brushStroke?.kind === kind) {
       doc.commitTransaction();
       transient.setBrushStroke(null);
     }

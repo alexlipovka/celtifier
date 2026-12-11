@@ -7,6 +7,7 @@ import {
   formatZoomPercent,
   getThemeLabel,
   getToolHint,
+  resolveStatusReadout,
 } from "./studioHelpers.ts";
 import {
   handleEditorKeyDown,
@@ -48,6 +49,77 @@ describe("keyboard shortcuts", () => {
         getAttribute: (name: string) => (name === "contenteditable" ? "true" : null),
       }),
     ).toBe(true);
+  });
+
+  test("isEditableTarget allows non-text input types while blocking text-entry input types", () => {
+    for (const nonTextType of [
+      "range",
+      "checkbox",
+      "radio",
+      "color",
+      "button",
+      "submit",
+      "reset",
+      "file",
+    ]) {
+      expect(isEditableTarget({ tagName: "INPUT", type: nonTextType })).toBe(false);
+      expect(
+        isEditableTarget({
+          tagName: "INPUT",
+          getAttribute: (name: string) => (name === "type" ? nonTextType : null),
+        }),
+      ).toBe(false);
+    }
+
+    for (const textType of [
+      "text",
+      "search",
+      "number",
+      "email",
+      "url",
+      "password",
+      "tel",
+      "date",
+    ]) {
+      expect(isEditableTarget({ tagName: "INPUT", type: textType })).toBe(true);
+    }
+
+    const ctx = createEditorContext(createInitialProject());
+    let fitCalls = 0;
+    const actions = {
+      fitToView: () => {
+        fitCalls += 1;
+      },
+      toolController: null,
+    };
+
+    const rangeTarget = { tagName: "INPUT", type: "range" };
+    const colorTarget = { tagName: "INPUT", type: "color" };
+    const checkboxTarget = { tagName: "INPUT", type: "checkbox" };
+
+    expect(handleEditorKeyDown(makeKeyEvent("d", { target: rangeTarget }), ctx, actions)).toBe(true);
+    expect(ctx.ui.getState().activeTool).toBe("draw");
+
+    expect(handleEditorKeyDown(makeKeyEvent("m", { target: colorTarget }), ctx, actions)).toBe(true);
+    expect(handleEditorKeyDown(makeKeyEvent("f", { target: checkboxTarget }), ctx, actions)).toBe(
+      true,
+    );
+    expect(fitCalls).toBe(1);
+
+    expect(
+      handleEditorKeyDown(makeKeyEvent(" ", { code: "Space", target: rangeTarget }), ctx, actions),
+    ).toBe(true);
+    expect(ctx.transient.getState().spacePanning).toBe(true);
+
+    ctx.doc.getState().setRibbonParams({ ribbonWidth: 18 });
+    expect(
+      handleEditorKeyDown(
+        makeKeyEvent("z", { ctrlKey: true, target: rangeTarget }),
+        ctx,
+        actions,
+      ),
+    ).toBe(true);
+    expect(ctx.doc.getState().project.ribbon.ribbonWidth).not.toBe(18);
   });
 
   test("selectEditorTool clears hoveredStrandId when switching away from select", () => {
@@ -146,8 +218,17 @@ describe("keyboard shortcuts", () => {
     expect(handleEditorKeyUp(makeKeyEvent(" ", { code: "Space" }), ctx)).toBe(true);
     expect(ctx.transient.getState().spacePanning).toBe(false);
 
-    // Escape clears pinned strand
+    // Escape clears pinned strand, unless already handled/defaultPrevented (e.g. popover close)
     ctx.ui.getState().setPinnedStrandId("s0");
+    expect(
+      handleEditorKeyDown(
+        makeKeyEvent("Escape", { code: "Escape", defaultPrevented: true }),
+        ctx,
+        actions,
+      ),
+    ).toBe(false);
+    expect(ctx.ui.getState().pinnedStrandId).toBe("s0");
+
     expect(handleEditorKeyDown(makeKeyEvent("Escape", { code: "Escape" }), ctx, actions)).toBe(true);
     expect(ctx.ui.getState().pinnedStrandId).toBeNull();
   });
@@ -228,5 +309,55 @@ describe("studioHelpers", () => {
         pinnedStrandId: null,
       }),
     ).toContain("pan");
+  });
+
+  test("resolveStatusReadout gates strand readout to select tool and surfaces live draw preview errors", () => {
+    const ctx = createEditorContext(createInitialProject());
+    ctx.ui.getState().setPinnedStrandId("s0");
+    ctx.transient.getState().setHover({ hoveredStrandId: "s1" });
+
+    // Select mode: pinned takes precedence over hovered
+    const selectPinned = resolveStatusReadout(ctx.ui.getState(), ctx.transient.getState());
+    expect(selectPinned.strandText).toBe("Pinned: s0");
+    expect(selectPinned.isHintError).toBe(false);
+
+    // Select mode without pin: shows hovered strand
+    ctx.ui.getState().setPinnedStrandId(null);
+    const selectHovered = resolveStatusReadout(ctx.ui.getState(), ctx.transient.getState());
+    expect(selectHovered.strandText).toBe("Strand: s1");
+
+    // Non-select modes hide both pinned and hovered strand readouts
+    ctx.ui.getState().setPinnedStrandId("s0");
+    for (const tool of ["draw", "breakline", "deleteFace", "pan"] as const) {
+      ctx.ui.getState().setActiveTool(tool);
+      const readout = resolveStatusReadout(ctx.ui.getState(), ctx.transient.getState());
+      expect(readout.strandText).toBeNull();
+    }
+
+    // Draw mode surfaces previewError when !previewValid, and clears back to normal hint when valid/cleared
+    ctx.ui.getState().setActiveTool("draw");
+    ctx.transient.getState().setDrawDraft({
+      points: [
+        { position: { x: 0, y: 0 }, snappedVertexId: null },
+        { position: { x: 100, y: 0 }, snappedVertexId: null },
+      ],
+      cursorPos: { x: 50, y: 20 },
+      snapTargetVertexId: null,
+      snappedToGrid: false,
+      previewValid: false,
+      previewError: "Polygon must be convex",
+    });
+    const drawInvalid = resolveStatusReadout(ctx.ui.getState(), ctx.transient.getState());
+    expect(drawInvalid.hintText).toBe("Polygon must be convex");
+    expect(drawInvalid.isHintError).toBe(true);
+
+    ctx.transient.getState().setDrawDraft({
+      ...ctx.transient.getState().drawDraft,
+      previewValid: true,
+      previewError: null,
+    });
+    const drawValid = resolveStatusReadout(ctx.ui.getState(), ctx.transient.getState());
+    expect(drawValid.isHintError).toBe(false);
+    expect(drawValid.hintText).toContain("quad");
   });
 });

@@ -3,10 +3,7 @@ import type { ProjectData } from "../core/index.ts";
 import type { EditorContext } from "./index.ts";
 import { createInitialProject } from "./pipeline.ts";
 import type { ThemePreference } from "./theme.ts";
-import {
-  MAX_VERTEX_SNAP_RADIUS_PX,
-  MIN_VERTEX_SNAP_RADIUS_PX,
-} from "./uiStore.ts";
+import { sanitizeGridSpacing, sanitizeSnapRadius } from "./uiStore.ts";
 import type { UiPreferences } from "./uiStore.ts";
 
 export interface StorageAdapter {
@@ -36,10 +33,6 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 
 function isNullableString(value: unknown): value is string | null {
   return value === null || typeof value === "string";
-}
-
-function isFiniteNumber(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value);
 }
 
 function parseUiPreferences(raw: string | null): Partial<UiPreferences> {
@@ -75,17 +68,16 @@ function parseUiPreferences(raw: string | null): Partial<UiPreferences> {
   if (typeof parsed.vertexSnapEnabled === "boolean") {
     prefs.vertexSnapEnabled = parsed.vertexSnapEnabled;
   }
-  if (isFiniteNumber(parsed.vertexSnapRadiusPx)) {
-    prefs.vertexSnapRadiusPx = Math.min(
-      MAX_VERTEX_SNAP_RADIUS_PX,
-      Math.max(MIN_VERTEX_SNAP_RADIUS_PX, parsed.vertexSnapRadiusPx),
-    );
+  const snapRadius = sanitizeSnapRadius(parsed.vertexSnapRadiusPx);
+  if (snapRadius !== null) {
+    prefs.vertexSnapRadiusPx = snapRadius;
   }
   if (typeof parsed.gridSnapEnabled === "boolean") {
     prefs.gridSnapEnabled = parsed.gridSnapEnabled;
   }
-  if (isFiniteNumber(parsed.gridSpacing) && parsed.gridSpacing > 0) {
-    prefs.gridSpacing = parsed.gridSpacing;
+  const gridSpacing = sanitizeGridSpacing(parsed.gridSpacing);
+  if (gridSpacing !== null) {
+    prefs.gridSpacing = gridSpacing;
   }
   if (typeof parsed.showMeshOverlay === "boolean") {
     prefs.showMeshOverlay = parsed.showMeshOverlay;

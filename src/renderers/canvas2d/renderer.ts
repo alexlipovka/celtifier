@@ -1,7 +1,7 @@
 import type { HalfEdgeMesh, Vec2 } from "../../core/index.ts";
 import type { EditorContext } from "../../editor/index.ts";
 import type { DerivedKnotState } from "../../editor/pipeline.ts";
-import { getStrandColor, resolveCanvasColors } from "../../editor/theme.ts";
+import { getStrandColor, resolveUiCanvasColors } from "../../editor/theme.ts";
 import type { ResolvedCanvasColors, ResolvedTheme } from "../../editor/theme.ts";
 import type { CameraState, TransientStoreState } from "../../editor/transientStore.ts";
 import type { UiStoreState } from "../../editor/uiStore.ts";
@@ -134,6 +134,27 @@ function drawKnotRibbons(
     ctx2d.stroke(strand.path);
   }
 
+  const highlightedStrand =
+    highlightedStrandId !== null
+      ? cached.strands.find((s) => s.strandId === highlightedStrandId) ?? null
+      : null;
+  const centerlineWidth = Math.max(1.5, Math.min(3, ribbonWidth * 0.22));
+  let centerlineColor = "";
+  if (highlightedStrand !== null) {
+    const baseColor = (
+      strandColorById.get(highlightedStrand.strandId) ?? colors.inkColor
+    ).toLowerCase();
+    const preferredAccent = colors.resolvedTheme === "dark" ? "#0284c7" : "#38bdf8";
+    centerlineColor = baseColor === preferredAccent ? "#f59e0b" : preferredAccent;
+
+    ctx2d.lineCap = "round";
+    ctx2d.lineJoin = "round";
+    ctx2d.lineWidth = centerlineWidth;
+    ctx2d.strokeStyle = centerlineColor;
+    ctx2d.globalAlpha = 1;
+    ctx2d.stroke(highlightedStrand.path);
+  }
+
   // Pass 2a: crossing bridge halos
   ctx2d.lineCap = "butt";
   ctx2d.lineJoin = "round";
@@ -155,6 +176,20 @@ function drawKnotRibbons(
         ? DIMMED_STRAND_ALPHA
         : 1;
     ctx2d.stroke(bridge.path);
+  }
+
+  // Pass 2c: restore contrasting centerline over highlighted strand's over-bridges
+  if (highlightedStrand !== null) {
+    ctx2d.lineCap = "butt";
+    ctx2d.lineJoin = "round";
+    ctx2d.lineWidth = centerlineWidth;
+    ctx2d.strokeStyle = centerlineColor;
+    ctx2d.globalAlpha = 1;
+    for (const bridge of cached.bridges) {
+      if (bridge.overStrandId === highlightedStrand.strandId) {
+        ctx2d.stroke(bridge.path);
+      }
+    }
   }
 
   ctx2d.globalAlpha = 1;
@@ -512,12 +547,7 @@ export class Canvas2DRenderer {
     const transient = this.ctx.transient.getState();
     const derived = doc.getDerived();
 
-    const colors = resolveCanvasColors({
-      themePreference: ui.themePreference,
-      systemDark: ui.systemDark,
-      customBackgroundColor: ui.customBackgroundColor,
-      customInkColor: ui.customInkColor,
-    });
+    const colors = resolveUiCanvasColors(ui);
 
     // 1. Background fill
     ctx2d.setTransform(1, 0, 0, 1, 0, 0);
