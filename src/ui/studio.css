@@ -250,6 +250,10 @@
   z-index: 40;
 }
 
+.studio-popover-export {
+  width: 280px;
+}
+
 .studio-popover-title {
   font-size: 12px;
   font-weight: 700;

@@ -1,3 +1,9 @@
+export { exportToFabricationSvg, formatFabricationResultToSvg } from "./fabricationSvg.ts";
+export type {
+  FabricationSvgAppearance,
+  FabricationSvgOptions,
+  FabricationSvgUnit,
+} from "./fabricationSvg.ts";
 export {
   PROJECT_SCHEMA_VERSION,
   deserializeProject,

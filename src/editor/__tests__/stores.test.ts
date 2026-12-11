@@ -339,6 +339,23 @@ describe("uiStore", () => {
     expect(ui.getState().symmetry.angleDeg).toBe(0);
     expect(ui.getState().symmetry.mode).toBe("cn");
   });
+
+  test("showFabricationOutlines defaults to false, toggles cleanly, and persists in UiPreferences", () => {
+    const ui = createUiStore();
+    expect(ui.getState().showFabricationOutlines).toBe(false);
+    expect(ui.getState().extractUiPreferences().showFabricationOutlines).toBe(false);
+
+    ui.getState().toggleShowFabricationOutlines();
+    expect(ui.getState().showFabricationOutlines).toBe(true);
+    expect(ui.getState().extractUiPreferences().showFabricationOutlines).toBe(true);
+
+    ui.getState().setShowFabricationOutlines(false);
+    expect(ui.getState().showFabricationOutlines).toBe(false);
+
+    const uiB = createUiStore();
+    uiB.getState().applyUiPreferences({ showFabricationOutlines: true });
+    expect(uiB.getState().showFabricationOutlines).toBe(true);
+  });
 });
 
 describe("transientStore", () => {

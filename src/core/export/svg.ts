@@ -17,8 +17,10 @@ export interface SvgExportOptions {
   readonly theme?: ResolvedTheme;
 }
 
-const DEFAULT_HALO_COLOR = "#ffffff";
+import { escapeXmlAttr, formatSvgNumber, validateSvgPadding } from "./svgShared.ts";
 
+
+const DEFAULT_HALO_COLOR = "#ffffff";
 
 function strokePath(
   cls: string | null,
@@ -27,26 +29,7 @@ function strokePath(
   linecap: "round" | "butt",
 ): string {
   const classAttr = cls !== null ? `class="${cls}" ` : "";
-  return `<path ${classAttr}d="${d}" fill="none" stroke="${escapeXmlAttr(layer.color)}" stroke-width="${formatNumber(layer.width)}" stroke-linecap="${linecap}" stroke-linejoin="round" />`;
-}
-
-function escapeXmlAttr(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&apos;");
-}
-
-function formatNumber(n: number): string {
-  if (!Number.isFinite(n)) {
-    throw new Error(`Non-finite numeric value in SVG export: ${String(n)}`);
-  }
-  if (Math.abs(n) < 1e-12) {
-    return "0";
-  }
-  return String(Number(n.toPrecision(10)));
+  return `<path ${classAttr}d="${d}" fill="none" stroke="${escapeXmlAttr(layer.color)}" stroke-width="${formatSvgNumber(layer.width)}" stroke-linecap="${linecap}" stroke-linejoin="round" />`;
 }
 
 function assertFiniteBezier(b: CubicBezier): void {
@@ -93,10 +76,10 @@ function closedBezierLoopPath(segments: readonly CubicBezier[]): string {
   if (!first) {
     return "";
   }
-  const parts: string[] = [`M ${formatNumber(first.p0.x)} ${formatNumber(first.p0.y)}`];
+  const parts: string[] = [`M ${formatSvgNumber(first.p0.x)} ${formatSvgNumber(first.p0.y)}`];
   for (const seg of segments) {
     parts.push(
-      `C ${formatNumber(seg.p1.x)} ${formatNumber(seg.p1.y)} ${formatNumber(seg.p2.x)} ${formatNumber(seg.p2.y)} ${formatNumber(seg.p3.x)} ${formatNumber(seg.p3.y)}`,
+      `C ${formatSvgNumber(seg.p1.x)} ${formatSvgNumber(seg.p1.y)} ${formatSvgNumber(seg.p2.x)} ${formatSvgNumber(seg.p2.y)} ${formatSvgNumber(seg.p3.x)} ${formatSvgNumber(seg.p3.y)}`,
     );
   }
   parts.push("Z");
@@ -105,9 +88,9 @@ function closedBezierLoopPath(segments: readonly CubicBezier[]): string {
 
 function openBridgePath(inSeg: CubicBezier, outSeg: CubicBezier): string {
   return [
-    `M ${formatNumber(inSeg.p0.x)} ${formatNumber(inSeg.p0.y)}`,
-    `C ${formatNumber(inSeg.p1.x)} ${formatNumber(inSeg.p1.y)} ${formatNumber(inSeg.p2.x)} ${formatNumber(inSeg.p2.y)} ${formatNumber(inSeg.p3.x)} ${formatNumber(inSeg.p3.y)}`,
-    `C ${formatNumber(outSeg.p1.x)} ${formatNumber(outSeg.p1.y)} ${formatNumber(outSeg.p2.x)} ${formatNumber(outSeg.p2.y)} ${formatNumber(outSeg.p3.x)} ${formatNumber(outSeg.p3.y)}`,
+    `M ${formatSvgNumber(inSeg.p0.x)} ${formatSvgNumber(inSeg.p0.y)}`,
+    `C ${formatSvgNumber(inSeg.p1.x)} ${formatSvgNumber(inSeg.p1.y)} ${formatSvgNumber(inSeg.p2.x)} ${formatSvgNumber(inSeg.p2.y)} ${formatSvgNumber(inSeg.p3.x)} ${formatSvgNumber(inSeg.p3.y)}`,
+    `C ${formatSvgNumber(outSeg.p1.x)} ${formatSvgNumber(outSeg.p1.y)} ${formatSvgNumber(outSeg.p2.x)} ${formatSvgNumber(outSeg.p2.y)} ${formatSvgNumber(outSeg.p3.x)} ${formatSvgNumber(outSeg.p3.y)}`,
   ].join(" ");
 }
 
@@ -117,10 +100,7 @@ function openBridgePath(inSeg: CubicBezier, outSeg: CubicBezier): string {
  */
 export function exportToSvg(geometry: KnotGeometry, options?: SvgExportOptions): string {
   const params = resolveRibbonParams(geometry.params);
-  const padding = options?.padding ?? 0;
-  if (typeof padding !== "number" || !Number.isFinite(padding) || padding < 0) {
-    throw new Error(`padding must be a finite number >= 0, received ${String(padding)}`);
-  }
+  const padding = validateSvgPadding(options?.padding);
 
   const stroke = resolveRibbonStrokeStyle(options?.ribbonStroke);
   const theme = options?.theme ?? "light";
@@ -139,15 +119,15 @@ export function exportToSvg(geometry: KnotGeometry, options?: SvgExportOptions):
   const vbWidth = bounds ? bounds.maxX - bounds.minX + 2 * margin : 2 * padding;
   const vbHeight = bounds ? bounds.maxY - bounds.minY + 2 * margin : 2 * padding;
 
-  const viewBox = `${formatNumber(vbMinX)} ${formatNumber(vbMinY)} ${formatNumber(vbWidth)} ${formatNumber(vbHeight)}`;
+  const viewBox = `${formatSvgNumber(vbMinX)} ${formatSvgNumber(vbMinY)} ${formatSvgNumber(vbWidth)} ${formatSvgNumber(vbHeight)}`;
   const lines: string[] = [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" width="${formatNumber(vbWidth)}" height="${formatNumber(vbHeight)}">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" width="${formatSvgNumber(vbWidth)}" height="${formatSvgNumber(vbHeight)}">`,
   ];
 
   if (backgroundColor !== undefined) {
     lines.push(
-      `  <rect x="${formatNumber(vbMinX)}" y="${formatNumber(vbMinY)}" width="${formatNumber(vbWidth)}" height="${formatNumber(vbHeight)}" fill="${escapeXmlAttr(backgroundColor)}" />`,
+      `  <rect x="${formatSvgNumber(vbMinX)}" y="${formatSvgNumber(vbMinY)}" width="${formatSvgNumber(vbWidth)}" height="${formatSvgNumber(vbHeight)}" fill="${escapeXmlAttr(backgroundColor)}" />`,
     );
   }
 

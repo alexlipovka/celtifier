@@ -28,6 +28,7 @@ export const defaultEditorContext: EditorContext = {
 };
 
 export * from "./pipeline.ts";
+export * from "./fabricationCache.ts";
 export * from "./theme.ts";
 export * from "./documentStore.ts";
 export * from "./uiStore.ts";
