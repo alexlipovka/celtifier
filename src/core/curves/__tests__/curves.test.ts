@@ -6,10 +6,13 @@ import {
   generatePolarRingMesh,
 } from "../../generators/index.ts";
 import { solveKnot } from "../../knot/index.ts";
+import type { Strand, StrandStep } from "../../knot/index.ts";
 import { add, cubicBezierTangent, dist, dot, len, normalize, perp, scale, sub } from "../../math/index.ts";
 import type { CubicBezier, Vec2 } from "../../math/index.ts";
 import { HalfEdgeMesh } from "../../mesh/index.ts";
+import type { EdgeState } from "../../mesh/index.ts";
 import { buildStrandCurves, DEFAULT_RIBBON_PARAMS } from "../index.ts";
+import type { StrandCurve } from "../index.ts";
 
 function assertFiniteVec2(v: Vec2): void {
   expect(Number.isFinite(v.x)).toBe(true);
@@ -21,6 +24,33 @@ function assertFiniteBezier(b: CubicBezier): void {
   assertFiniteVec2(b.p1);
   assertFiniteVec2(b.p2);
   assertFiniteVec2(b.p3);
+}
+
+function create1x2Grid(interiorState: EdgeState, height = 100) {
+  const mesh = generateMatrixMesh({ rows: 1, cols: 2, width: 200, height });
+  const interiorEdge = mesh.getEdges().find((e) => !mesh.isBoundaryEdge(e.id))!;
+  mesh.setEdgeState(interiorEdge.id, interiorState);
+  const topology = solveKnot(mesh);
+  return { mesh, interiorEdge, topology };
+}
+
+function collectStraightTransitions(
+  strand: Strand,
+  curve: StrandCurve,
+): Array<{ step: StrandStep; seg: CubicBezier; next: CubicBezier }> {
+  const result: Array<{ step: StrandStep; seg: CubicBezier; next: CubicBezier }> = [];
+  for (let i = 0; i < strand.steps.length; i++) {
+    const step = strand.steps[i]!;
+    if (step.transition !== "straight") {
+      continue;
+    }
+    result.push({
+      step,
+      seg: curve.segments[i]!,
+      next: curve.segments[(i + 1) % curve.segments.length]!,
+    });
+  }
+  return result;
 }
 
 describe("buildStrandCurves — empty & validation", () => {
@@ -162,11 +192,7 @@ describe("buildStrandCurves — crossing tangents and G1 continuity", () => {
 
 describe("buildStrandCurves — straight and interior wall transitions", () => {
   test("straight interior edge passes smoothly with G1 continuity perpendicular to shared edge on uniform grid", () => {
-    const mesh = generateMatrixMesh({ rows: 1, cols: 2, width: 200, height: 100 });
-    const interiorEdge = mesh.getEdges().find((e) => !mesh.isBoundaryEdge(e.id))!;
-    mesh.setEdgeState(interiorEdge.id, "straight");
-
-    const topology = solveKnot(mesh);
+    const { mesh, interiorEdge, topology } = create1x2Grid("straight");
     expect(topology.crossings).toHaveLength(0);
     expect(topology.strands).toHaveLength(1);
 
@@ -182,19 +208,18 @@ describe("buildStrandCurves — straight and interior wall transitions", () => {
       expect(curve.segments).toHaveLength(strand.steps.length);
 
       for (let i = 0; i < strand.steps.length; i++) {
-        const step = strand.steps[i]!;
         const seg = curve.segments[i]!;
         const next = curve.segments[(i + 1) % curve.segments.length]!;
         assertFiniteBezier(seg);
         expect(seg.p3).toEqual(next.p0);
+      }
 
-        if (step.transition === "straight") {
-          const tIn = cubicBezierTangent(seg, 1);
-          const tOut = cubicBezierTangent(next, 0);
-          expect(dot(tIn, tOut)).toBeCloseTo(1, 9);
-          // On a symmetric 1x2 grid, straight transition tangent is orthogonal to the vertical shared edge
-          expect(Math.abs(dot(tIn, sharedEdgeDir))).toBeCloseTo(0, 9);
-        }
+      for (const { seg, next } of collectStraightTransitions(strand, curve)) {
+        const tIn = cubicBezierTangent(seg, 1);
+        const tOut = cubicBezierTangent(next, 0);
+        expect(dot(tIn, tOut)).toBeCloseTo(1, 9);
+        // On a symmetric 1x2 grid, straight transition tangent is orthogonal to the vertical shared edge
+        expect(Math.abs(dot(tIn, sharedEdgeDir))).toBeCloseTo(0, 9);
       }
     }
   });
@@ -370,11 +395,7 @@ describe("buildStrandCurves — scale invariance and irregular meshes", () => {
 
 describe("buildStrandCurves — interior wall and straight separation", () => {
   test("interior wall shifts strands into each face by (ribbonWidth + crossingGap) / 2 while boundary edges stay on midpoints", () => {
-    const mesh = generateMatrixMesh({ rows: 1, cols: 2, width: 200, height: 100 });
-    const interiorEdge = mesh.getEdges().find((e) => !mesh.isBoundaryEdge(e.id))!;
-    mesh.setEdgeState(interiorEdge.id, "wall");
-
-    const topology = solveKnot(mesh);
+    const { mesh, interiorEdge, topology } = create1x2Grid("wall");
     expect(topology.strands).toHaveLength(2);
 
     for (const [ribbonWidth, crossingGap] of [
@@ -420,11 +441,7 @@ describe("buildStrandCurves — interior wall and straight separation", () => {
   });
 
   test("interior wall offset is uniform across round, sharp, pike, and pinched corner styles", () => {
-    const mesh = generateMatrixMesh({ rows: 1, cols: 2, width: 200, height: 100 });
-    const interiorEdge = mesh.getEdges().find((e) => !mesh.isBoundaryEdge(e.id))!;
-    mesh.setEdgeState(interiorEdge.id, "wall");
-
-    const topology = solveKnot(mesh);
+    const { mesh, topology } = create1x2Grid("wall");
     const roundCurves = buildStrandCurves(mesh, topology, { cornerStyle: "round" });
 
     for (const cornerStyle of ["sharp", "pike", "pinched"] as const) {
@@ -494,11 +511,7 @@ describe("buildStrandCurves — interior wall and straight separation", () => {
   });
 
   test("straight edges shift strands toward the vertex they curve around with G1 chord-bisector tangents", () => {
-    const mesh = generateMatrixMesh({ rows: 1, cols: 2, width: 200, height: 100 });
-    const interiorEdge = mesh.getEdges().find((e) => !mesh.isBoundaryEdge(e.id))!;
-    mesh.setEdgeState(interiorEdge.id, "straight");
-
-    const topology = solveKnot(mesh);
+    const { mesh, topology } = create1x2Grid("straight");
     expect(topology.strands).toHaveLength(1);
     const strand = topology.strands[0]!;
 
@@ -508,16 +521,9 @@ describe("buildStrandCurves — interior wall and straight separation", () => {
     ] as const) {
       const d = (ribbonWidth + crossingGap) / 2;
       const curves = buildStrandCurves(mesh, topology, { ribbonWidth, crossingGap });
-      const segs = curves[0]!.segments;
       const straightAnchors: Vec2[] = [];
 
-      for (let i = 0; i < strand.steps.length; i++) {
-        const step = strand.steps[i]!;
-        if (step.transition !== "straight") {
-          continue;
-        }
-        const seg = segs[i]!;
-        const next = segs[(i + 1) % segs.length]!;
+      for (const { step, seg, next } of collectStraightTransitions(strand, curves[0]!)) {
         const midpoint = mesh.getEdgeMidpoint(step.targetEdgeId);
         expect(midpoint.x).toBeCloseTo(100, 10);
         expect(midpoint.y).toBeCloseTo(50, 10);
@@ -551,15 +557,8 @@ describe("buildStrandCurves — interior wall and straight separation", () => {
     const asymTopo = solveKnot(asym);
     const asymCurves = buildStrandCurves(asym, asymTopo, { ribbonWidth: 10, crossingGap: 4 });
     const asymStrand = asymTopo.strands[0]!;
-    const asymSegs = asymCurves[0]!.segments;
 
-    for (let i = 0; i < asymStrand.steps.length; i++) {
-      const step = asymStrand.steps[i]!;
-      if (step.transition !== "straight") {
-        continue;
-      }
-      const seg = asymSegs[i]!;
-      const next = asymSegs[(i + 1) % asymSegs.length]!;
+    for (const { seg, next } of collectStraightTransitions(asymStrand, asymCurves[0]!)) {
       const tIn = cubicBezierTangent(seg, 1);
       const tOut = cubicBezierTangent(next, 0);
       expect(dot(tIn, tOut)).toBeCloseTo(1, 10);
@@ -572,24 +571,15 @@ describe("buildStrandCurves — interior wall and straight separation", () => {
   });
 
   test("straight edge shift clamps to min(d, 0.35 * edgeLen) on short edges", () => {
-    const mesh = generateMatrixMesh({ rows: 1, cols: 2, width: 200, height: 20 });
-    const interiorEdge = mesh.getEdges().find((e) => !mesh.isBoundaryEdge(e.id))!;
-    mesh.setEdgeState(interiorEdge.id, "straight");
-
-    const topology = solveKnot(mesh);
+    const { mesh, topology } = create1x2Grid("straight", 20);
     const strand = topology.strands[0]!;
 
     // edgeLen = 20, 0.35 * edgeLen = 7; d = 12 clamps to 7 -> anchors at y = 3 and y = 17
     const curves = buildStrandCurves(mesh, topology, { ribbonWidth: 20, crossingGap: 4 });
-    const segs = curves[0]!.segments;
     const ys: number[] = [];
 
-    for (let i = 0; i < strand.steps.length; i++) {
-      const step = strand.steps[i]!;
-      if (step.transition !== "straight") {
-        continue;
-      }
-      const anchor = segs[i]!.p3;
+    for (const { seg } of collectStraightTransitions(strand, curves[0]!)) {
+      const anchor = seg.p3;
       expect(anchor.x).toBeCloseTo(100, 10);
       ys.push(anchor.y);
     }

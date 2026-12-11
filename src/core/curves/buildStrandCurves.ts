@@ -13,17 +13,6 @@ const PINCHED_HANDLE_SCALE = 0.9;
 const WALL_CLAMP_FACTOR = 0.4;
 const STRAIGHT_CLAMP_FACTOR = 0.35;
 
-function getFaceCentroid(mesh: HalfEdgeMesh, faceId: string): Vec2 {
-  const verts = mesh.getFaceVertices(faceId);
-  let sx = 0;
-  let sy = 0;
-  for (const v of verts) {
-    sx += v.x;
-    sy += v.y;
-  }
-  return { x: sx / verts.length, y: sy / verts.length };
-}
-
 interface TransitionTangents {
   readonly tIn: Vec2;
   readonly tOut: Vec2;
@@ -167,9 +156,9 @@ function computeStepAnchor(
 
   if (prevStep.transition === "wall" && !mesh.isBoundaryEdge(startHe.edge)) {
     const { inNormal } = getEdgeFrame(mesh, startHe.id);
-    const faceCentroid = getFaceCentroid(mesh, step.faceId);
-    const h = dot(sub(faceCentroid, midpoint), inNormal);
-    const offset = Math.min(halfSep, Math.max(0, WALL_CLAMP_FACTOR * h));
+    const faceCentroid = mesh.getFaceCentroid(step.faceId);
+    const centroidInwardDist = dot(sub(faceCentroid, midpoint), inNormal);
+    const offset = Math.min(halfSep, Math.max(0, WALL_CLAMP_FACTOR * centroidInwardDist));
     return add(midpoint, scale(inNormal, offset));
   }
 
