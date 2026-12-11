@@ -1,24 +1,75 @@
-# bun-react-template
+# Celtifier
 
-To install dependencies:
+A browser studio for designing Celtic knotwork on arbitrary polygon meshes. Build or generate a mesh, mark its edges as crossings, walls or straight passes, and Celtifier solves the knot (strands and over/under weave) and renders it as smooth ribbons. Export it as styled SVG, a fabrication-ready cut SVG, or a 3D mesh (STL / GLB) for printing.
+
+Built with Bun, React 19, Zustand (with zundo undo/redo), Canvas 2D, three.js for the 3D view, and Clipper2 for polygon offsetting.
+
+## Getting started
 
 ```bash
 bun install
+bun dev      # dev server with hot reload
+bun test     # unit and end-to-end tests
+bun run build  # production bundle in dist/
+bun start    # serve in production mode
 ```
 
-To start a development server:
+## Features
 
-```bash
-bun dev
+**Mesh generators**: Matrix, Polar Ring, Perspective, Hexagonal, and Coons Patch (Rectangle, Arch, Wave, Lens and Banner presets). Any mesh can be Catmull-Clark subdivided, with the boundary pinned at its corners or smoothed.
+
+**Tools**
+
+| Tool | Key | What it does |
+| --- | --- | --- |
+| Select | `V` | Select and drag vertices; with symmetry on, move the symmetry gizmo |
+| Draw | `D` | Add faces, as quads or free polygons, snapped to existing vertices |
+| Breakline | `B` | Paint edge states: toggle, wall, cross, straight, or a per-edge corner style |
+| Delete Face | `X` | Remove faces |
+| Extrude | `E` | Pull new faces out of boundary edges, optionally locked to the edge normal |
+| Vertex Corner | `C` | Override the corner style at a single vertex |
+| Pan | `H` | Pan the canvas (or hold `Space`) |
+
+Other shortcuts: `F` fit to view, `M` toggle mesh overlay, `G` toggle grid, `Ctrl/Cmd+Z` undo, `Ctrl/Cmd+Shift+Z` or `Ctrl/Cmd+Y` redo, `Enter` / `Esc` / `Backspace` to finish, cancel or step back while drawing.
+
+**Symmetry**: D1, D2, Cn and Dn modes. Edits are mirrored across the mesh.
+
+**Knot styling**
+- Ribbon width, gap and tension; Solid, Outlined or Double ribbons.
+- Corner styles (Round, Sharp, Pike, Pinched, Arc, Bevel), set project-wide, per edge or per vertex, plus a stroke corner join.
+- Strand palettes, per-strand colors, ink and background colors, and light/dark/system theme.
+- **Make Single Strand** button: flips edges until the knot is one continuous strand.
+
+**3D view**: Extrudes the knot with Flat, Bevel, Dome or Tube profiles, a raised weave at crossings, and an optional baseplate (silhouette, rectangle or circle).
+
+**Export**
+- *Visual SVG*: the styled knot as you see it.
+- *Fabrication SVG*: closed cut contours as hairlines or filled shapes, in px, mm or in, scaled to a target width.
+- *3D Mesh*: STL or GLB.
+- *Project JSON*: save and load the whole project. The current project and UI preferences also autosave to `localStorage`.
+
+Works with touch: toolbars collapse and stack on narrow screens.
+
+## Layout
+
+```
+src/
+  core/        pure geometry, with no UI dependencies
+    mesh/        half-edge mesh, corner overrides, Catmull-Clark subdivision
+    generators/  matrix, polar ring, perspective, hexagonal, Coons patch
+    knot/        knot solving: strands and over/under from edge states
+    curves/      strand Bézier curves and corner styles
+    ribbon/      ribbon outlines and crossing bridges
+    style/       palettes, layers, style params
+    fabrication/ cut contours (Clipper2 offsetting)
+    mesh3d/      sweep profiles, weave, baseplate, triangulation
+    export/      SVG, fabrication SVG, STL, JSON (schema v2)
+  editor/      stores (document / UI / transient), derived pipeline, tools, persistence
+  renderers/   canvas2d (2D studio), three3d (3D viewport and GLB export)
+  ui/          React studio chrome: tool rail, inspector, action bar, export popover
 ```
 
-To run for production:
-
-```bash
-bun start
-```
-
-This project was created using `bun init` in bun v1.3.11. [Bun](https://bun.com) is a fast all-in-one JavaScript runtime.
+The editor derives everything from the project document in stages: mesh → topology → geometry, each with its own version number so that only stale stages recompute. `docs/ARCHITECTURE_REVIEW.md` records the original design research and roadmap.
 
 ## Deploy
 
