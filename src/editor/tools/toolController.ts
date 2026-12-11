@@ -52,6 +52,12 @@ export interface PointerModifiers {
   readonly shiftKey?: boolean;
 }
 
+interface ToolPointerHandler {
+  readonly down?: (screenPt: Vec2, worldPt: Vec2, modifiers: PointerModifiers) => void;
+  readonly move: (screenPt: Vec2, worldPt: Vec2, modifiers: PointerModifiers) => void;
+  readonly up?: (screenPt: Vec2, worldPt: Vec2) => void;
+}
+
 interface PendingStrandClick {
   readonly startScreen: Vec2;
   moved: boolean;
@@ -282,25 +288,10 @@ export class EditorToolController {
     if (ui.activeTool === "pan" || transient.spacePanning) {
       return;
     }
-
-    if (transient.coonsDraft !== null) {
-      coonsPointerDown(this.ctx, screenPt);
-      return;
-    }
-
-    if (ui.activeTool !== "select" && transient.hoveredStrandId !== null) {
+    if (transient.coonsDraft === null && ui.activeTool !== "select" && transient.hoveredStrandId !== null) {
       transient.setHover({ hoveredStrandId: null });
     }
-
-    if (ui.activeTool === "select") {
-      this.handleSelectDown(screenPt, worldPt);
-    } else if (ui.activeTool === "draw") {
-      this.handleDrawDown(screenPt, worldPt);
-    } else if (ui.activeTool === "breakline" || ui.activeTool === "deleteFace") {
-      this.beginBrushStroke(ui.activeTool, worldPt);
-    } else if (ui.activeTool === "extrude") {
-      this.handleExtrudeDown(worldPt, modifiers);
-    }
+    this.activeHandler().down?.(screenPt, worldPt, modifiers);
   }
 
   onPointerMove(screenPt: Vec2, modifiers: PointerModifiers = {}): void {
@@ -313,57 +304,66 @@ export class EditorToolController {
       transient.clearHover();
       return;
     }
+    this.activeHandler().move(screenPt, worldPt, modifiers);
+  }
 
-    if (transient.coonsDraft !== null) {
-      coonsPointerMove(this.ctx, worldPt);
-      return;
+  onPointerUp(screenPt: Vec2): void {
+    const transient = this.ctx.transient.getState();
+    const worldPt = screenToWorld(screenPt, transient.camera);
+    transient.setPointer(screenPt, worldPt);
+    this.activeHandler().up?.(screenPt, worldPt);
+  }
+
+  /** Pointer handlers of the active tool; a staged Coons Patch takes every pointer event. */
+  private activeHandler(): ToolPointerHandler {
+    if (this.ctx.transient.getState().coonsDraft !== null) {
+      return {
+        down: (screenPt) => coonsPointerDown(this.ctx, screenPt),
+        move: (_screenPt, worldPt) => coonsPointerMove(this.ctx, worldPt),
+        up: () => coonsPointerUp(this.ctx),
+      };
     }
-
-    if (ui.activeTool === "select") {
-      this.handleSelectMove(screenPt, worldPt, modifiers);
-      return;
+    const tool = this.ctx.ui.getState().activeTool;
+    switch (tool) {
+      case "select":
+        return {
+          down: (screenPt, worldPt) => this.handleSelectDown(screenPt, worldPt),
+          move: (screenPt, worldPt, modifiers) => this.handleSelectMove(screenPt, worldPt, modifiers),
+          up: (screenPt, worldPt) => this.handleSelectUp(screenPt, worldPt),
+        };
+      case "draw":
+        return {
+          down: (screenPt, worldPt) => this.handleDrawDown(screenPt, worldPt),
+          move: (screenPt, worldPt) => {
+            this.clearToolHover();
+            this.handleDrawMove(screenPt, worldPt);
+          },
+        };
+      case "breakline":
+      case "deleteFace":
+        return {
+          down: (_screenPt, worldPt) => this.beginBrushStroke(tool, worldPt),
+          move: (_screenPt, worldPt) => this.moveBrushStroke(tool, worldPt),
+          up: () => this.commitBrushStroke(tool),
+        };
+      case "extrude":
+        return {
+          down: (_screenPt, worldPt, modifiers) => this.handleExtrudeDown(worldPt, modifiers),
+          move: (_screenPt, worldPt, modifiers) => this.handleExtrudeMove(worldPt, modifiers),
+          up: () => this.handleExtrudeUp(),
+        };
+      case "pan":
+        return { move: () => this.clearToolHover() };
     }
+  }
 
-    if (ui.activeTool === "breakline" || ui.activeTool === "deleteFace") {
-      this.moveBrushStroke(ui.activeTool, worldPt);
-      return;
-    }
-
-    if (ui.activeTool === "extrude") {
-      this.handleExtrudeMove(worldPt, modifiers);
-      return;
-    }
-
-    transient.setHover({
+  private clearToolHover(): void {
+    this.ctx.transient.getState().setHover({
       hoveredVertexId: null,
       hoveredEdgeId: null,
       hoveredFaceId: null,
       hoveredStrandId: null,
     });
-
-    if (ui.activeTool === "draw") {
-      this.handleDrawMove(screenPt, worldPt);
-    }
-  }
-
-  onPointerUp(screenPt: Vec2): void {
-    const transient = this.ctx.transient.getState();
-    const ui = this.ctx.ui.getState();
-    const worldPt = screenToWorld(screenPt, transient.camera);
-    transient.setPointer(screenPt, worldPt);
-
-    if (transient.coonsDraft !== null) {
-      coonsPointerUp(this.ctx);
-      return;
-    }
-
-    if (ui.activeTool === "select") {
-      this.handleSelectUp(screenPt, worldPt);
-    } else if (ui.activeTool === "breakline" || ui.activeTool === "deleteFace") {
-      this.commitBrushStroke(ui.activeTool);
-    } else if (ui.activeTool === "extrude") {
-      this.handleExtrudeUp();
-    }
   }
 
   onKeyDown(key: string): void {
