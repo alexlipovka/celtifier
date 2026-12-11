@@ -9,7 +9,7 @@ import type {
   RibbonParams,
   Vec2,
 } from "../../core/index.ts";
-import { getSymmetryAxes } from "../../editor/tools/symmetry.ts";
+import { getSymmetryAxes, getSymmetryTransforms } from "../../editor/tools/symmetry.ts";
 import type { SymmetryConfig } from "../../editor/tools/symmetry.ts";
 import type { CameraState, CoonsDraftState, ExtrudeDraftState } from "../../editor/transientStore.ts";
 import type { UiStoreState } from "../../editor/uiStore.ts";
@@ -88,19 +88,29 @@ export function getSymmetryOverlayLines(config: SymmetryConfig, bounds: Bounding
 
 export interface ExtrudePreview {
   readonly quad: Vec2[];
+  /** Images of `quad` under the active symmetry, excluding `quad` itself. */
+  readonly copies: Vec2[][];
   readonly valid: boolean;
   readonly weldPoints: Vec2[];
 }
 
-/** Quad and weld rings of an extrude draft; `null` for a zero offset (nothing to show yet). */
-export function getExtrudePreview(mesh: HalfEdgeMesh, draft: ExtrudeDraftState): ExtrudePreview | null {
+/** Quad, symmetric copies and weld rings of an extrude draft; `null` for a zero offset (nothing to show yet). */
+export function getExtrudePreview(
+  mesh: HalfEdgeMesh,
+  draft: ExtrudeDraftState,
+  symmetry: SymmetryConfig,
+): ExtrudePreview | null {
   if (!draft.valid && draft.error === null) {
     return null;
   }
   const weldPoints: Vec2[] = [];
   if (draft.weldV0Id !== null) weldPoints.push(draft.p0);
   if (draft.weldV1Id !== null) weldPoints.push(draft.p1);
-  return { quad: getExtrudeQuad(mesh, draft), valid: draft.valid, weldPoints };
+  const quad = getExtrudeQuad(mesh, draft);
+  const copies = getSymmetryTransforms(symmetry)
+    .slice(1)
+    .map((t) => quad.map((p) => t.apply(p)));
+  return { quad, copies, valid: draft.valid, weldPoints };
 }
 
 export interface CoonsOverlayModel {

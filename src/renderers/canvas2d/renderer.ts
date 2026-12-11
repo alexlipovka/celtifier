@@ -378,23 +378,27 @@ function drawExtrudePreview(
   mesh: HalfEdgeMesh,
   zoom: number,
   transient: TransientStoreState,
+  symmetry: SymmetryConfig,
 ): void {
   const draft = transient.extrudeDraft;
   if (draft === null) {
     return;
   }
-  const preview = getExtrudePreview(mesh, draft);
+  const preview = getExtrudePreview(mesh, draft, symmetry);
   if (preview === null) {
     return;
   }
-  drawPolygonPath(ctx2d, preview.quad);
-  ctx2d.fillStyle = preview.valid ? VALID_DRAW_FILL : INVALID_FILL;
-  ctx2d.fill();
-  ctx2d.setLineDash([]);
   ctx2d.lineJoin = "round";
   ctx2d.lineWidth = 2 / zoom;
+  ctx2d.fillStyle = preview.valid ? VALID_DRAW_FILL : INVALID_FILL;
   ctx2d.strokeStyle = preview.valid ? VALID_DRAW_COLOR : INVALID_COLOR;
-  ctx2d.stroke();
+  for (const quad of [preview.quad, ...preview.copies]) {
+    drawPolygonPath(ctx2d, quad);
+    ctx2d.fill();
+    ctx2d.setLineDash(quad === preview.quad ? [] : [6 / zoom, 4 / zoom]);
+    ctx2d.stroke();
+  }
+  ctx2d.setLineDash([]);
 
   for (const p of preview.weldPoints) {
     ctx2d.beginPath();
@@ -637,7 +641,7 @@ function drawToolOverlays(
     ctx2d.stroke();
   }
 
-  drawExtrudePreview(ctx2d, mesh, zoom, transient);
+  drawExtrudePreview(ctx2d, mesh, zoom, transient, ui.symmetry);
 
   // Draw Face preview
   if (

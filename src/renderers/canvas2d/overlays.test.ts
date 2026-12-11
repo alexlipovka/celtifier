@@ -86,6 +86,7 @@ describe("symmetry overlay", () => {
 });
 
 describe("extrude preview", () => {
+  const OFF = resolveSymmetryConfig({ mode: "off" });
   function draft(patch: Partial<ExtrudeDraftState>, ids: { v0: string; v1: string; edge: string }): ExtrudeDraftState {
     return {
       edgeId: ids.edge,
@@ -107,18 +108,29 @@ describe("extrude preview", () => {
   test("a valid draft gives the quad [v0, v1, p1, p0] and rings on welded corners", () => {
     const { mesh, a, b } = unitSquareMesh();
     const ids = { v0: a.id, v1: b.id, edge: mesh.findEdgeBetween(a.id, b.id)!.id };
-    expect(getExtrudePreview(mesh, draft({ weldV1Id: "vX" }, ids))).toEqual({
+    expect(getExtrudePreview(mesh, draft({ weldV1Id: "vX" }, ids), OFF)).toEqual({
       quad: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: -10 }, { x: 0, y: -10 }],
+      copies: [],
       valid: true,
       weldPoints: [{ x: 10, y: -10 }],
     });
   });
 
+  test("previews the symmetric copies of the quad", () => {
+    const { mesh, a, b } = unitSquareMesh();
+    const ids = { v0: a.id, v1: b.id, edge: mesh.findEdgeBetween(a.id, b.id)!.id };
+    const mirrorX0 = resolveSymmetryConfig({ mode: "d1", angleDeg: 90 });
+    const preview = getExtrudePreview(mesh, draft({}, ids), mirrorX0)!;
+    expect(preview.copies.map((quad) => quad.map(round))).toEqual([
+      [{ x: 0, y: 0 }, { x: -10, y: 0 }, { x: -10, y: -10 }, { x: 0, y: -10 }],
+    ]);
+  });
+
   test("an invalid draft is flagged, and a zero-offset draft draws nothing", () => {
     const { mesh, a, b } = unitSquareMesh();
     const ids = { v0: a.id, v1: b.id, edge: mesh.findEdgeBetween(a.id, b.id)!.id };
-    expect(getExtrudePreview(mesh, draft({ valid: false, error: "overlap" }, ids))!.valid).toBe(false);
-    expect(getExtrudePreview(mesh, draft({ valid: false, error: null }, ids))).toBeNull();
+    expect(getExtrudePreview(mesh, draft({ valid: false, error: "overlap" }, ids), OFF)!.valid).toBe(false);
+    expect(getExtrudePreview(mesh, draft({ valid: false, error: null }, ids), OFF)).toBeNull();
   });
 });
 
