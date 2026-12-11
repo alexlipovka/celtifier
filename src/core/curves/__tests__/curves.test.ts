@@ -493,7 +493,7 @@ describe("buildStrandCurves — wall and straight separation", () => {
     }
   });
 
-  test("wall offset is uniform across round, sharp, pike, and pinched corner styles", () => {
+  test("interior wall offset is uniform across round, sharp, pike, and pinched corner styles", () => {
     const { mesh, topology } = create1x2Grid("wall");
     const roundCurves = buildStrandCurves(mesh, topology, { cornerStyle: "round" });
 
@@ -502,6 +502,9 @@ describe("buildStrandCurves — wall and straight separation", () => {
       for (let s = 0; s < topology.strands.length; s++) {
         const strand = topology.strands[s]!;
         for (let i = 0; i < strand.steps.length; i++) {
+          if (mesh.isBoundaryEdge(strand.steps[i]!.targetEdgeId)) {
+            continue;
+          }
           const roundSeg = roundCurves[s]!.segments[roundCurves[s]!.stepEndSegmentIndices![i]!]!;
           const styledSeg = styledCurves[s]!.segments[styledCurves[s]!.stepEndSegmentIndices![i]!]!;
           expect(styledSeg.p3.x).toBeCloseTo(roundSeg.p3.x, 10);

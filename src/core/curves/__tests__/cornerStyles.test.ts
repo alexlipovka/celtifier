@@ -152,7 +152,7 @@ describe("buildStrandCurves — vertex corners", () => {
     });
   });
 
-  test("sharp vertex corners on Solomon's Cross split each corner at the inset corner point", () => {
+  test("sharp vertex corners on Solomon's Cross split each outer corner exactly at the mesh vertex", () => {
     const mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 200, height: 200 });
     const topo = solveKnot(mesh);
     const corners = findWallCorners(mesh, topo);
@@ -163,16 +163,16 @@ describe("buildStrandCurves — vertex corners", () => {
     const steps = topo.strands.reduce((acc, s) => acc + s.steps.length, 0);
     expect(total).toBe(steps + 4);
 
-    // halfSep = (10 + 4) / 2 = 7; each 100x100 cell corner sits 7 inside both walls.
     for (const corner of corners) {
       const curve = curves[corner.strandIndex]!;
       const end = curve.stepEndSegmentIndices![corner.stepIndex]!;
       const first = curve.segments[end - 1]!;
       const second = curve.segments[end]!;
-      const sx = corner.vertex.x === 0 ? 7 : 193;
-      const sy = corner.vertex.y === 0 ? 7 : 193;
-      expect(first.p3.x).toBeCloseTo(sx, 9);
-      expect(first.p3.y).toBeCloseTo(sy, 9);
+      expect(first.p3.x).toBeCloseTo(corner.vertex.x, 9);
+      expect(first.p3.y).toBeCloseTo(corner.vertex.y, 9);
+      // Both legs run along the boundary walls themselves.
+      expect(first.p0.x === corner.vertex.x || first.p0.y === corner.vertex.y).toBe(true);
+      expect(second.p3.x === corner.vertex.x || second.p3.y === corner.vertex.y).toBe(true);
       expect(second.p0).toEqual(first.p3);
       // crisp C0 corner: perpendicular tangents at the corner point
       expect(dot(cubicBezierTangent(first, 1), cubicBezierTangent(second, 0))).toBeCloseTo(0, 9);
@@ -208,7 +208,33 @@ describe("buildStrandCurves — vertex corner styles on reference knots", () => 
     for (const i of singleWallBounces(steps)) {
       const [seg, next] = segmentsAroundStepEnd(curve, i);
       expect(dot(cubicBezierTangent(seg, 1), cubicBezierTangent(next, 0))).toBeLessThan(0.9);
+      // The sharp peak sits on the boundary edge itself, not inset from it.
+      const mid = mesh.getEdgeMidpoint(steps[i]!.targetEdgeId);
+      expect(dist(seg.p3, mid)).toBeCloseTo(0, 9);
     }
+  });
+
+  test("a sharp bounce on an interior wall stays inset so strands on both sides keep apart", () => {
+    const mesh = generateMatrixMesh({ rows: 3, cols: 3, width: 300, height: 300 });
+    const vid = (x: number, y: number): string => mesh.getVertices().find((v) => v.x === x && v.y === y)!.id;
+    const wall = mesh.findEdgeBetween(vid(100, 100), vid(200, 100))!.id;
+    mesh.setEdgeState(wall, "wall");
+    mesh.setEdgeCornerStyle(wall, "sharp");
+    const topo = solveKnot(mesh);
+    const curves = buildStrandCurves(mesh, topo, { cornerStyle: "round" });
+    const mid = mesh.getEdgeMidpoint(wall);
+    let hits = 0;
+    topo.strands.forEach((strand, s) => {
+      strand.steps.forEach((step, i) => {
+        if (step.targetEdgeId !== wall) {
+          return;
+        }
+        hits++;
+        const [seg] = segmentsAroundStepEnd(curves[s]!, i);
+        expect(dist(seg.p3, mid)).toBeCloseTo(HALF_SEP, 9);
+      });
+    });
+    expect(hits).toBe(2);
   });
 
   test("Sailor's Knot: round arches with sharp outer corners", () => {
@@ -220,9 +246,7 @@ describe("buildStrandCurves — vertex corner styles on reference knots", () => 
     expect(corners).toHaveLength(4);
     expect(curve.segments).toHaveLength(steps.length + 4);
     for (const corner of corners) {
-      const p = cornerPoint(curve, corner.stepIndex);
-      expect(Math.abs(p.x - corner.vertex.x)).toBeCloseTo(HALF_SEP, 9);
-      expect(Math.abs(p.y - corner.vertex.y)).toBeCloseTo(HALF_SEP, 9);
+      expect(dist(cornerPoint(curve, corner.stepIndex), corner.vertex)).toBeCloseTo(0, 9);
     }
     for (const i of singleWallBounces(steps)) {
       const [seg, next] = segmentsAroundStepEnd(curve, i);
@@ -269,8 +293,8 @@ describe("buildStrandCurves — vertex corner styles on reference knots", () => 
       const span = dist(a, b);
       const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
       const inNormal = wallInNormal(mesh, step.targetHalfEdgeId);
-      // Bowed outward past the mesh edge by the quarter-arc sagitta less the inset.
-      expect(dot(sub(bowed, mid), inNormal)).toBeCloseTo(HALF_SEP - ARC_SAGITTA_RATIO * span, 9);
+      // Flanked by sharp boundary corners, the arc bows out from the mesh edge itself.
+      expect(dot(sub(bowed, mid), inNormal)).toBeCloseTo(-ARC_SAGITTA_RATIO * span, 9);
       const edgeDir = normalize(sub(b, a));
       expect(Math.abs(dot(cubicBezierTangent(into, 1), edgeDir))).toBeCloseTo(1, 9);
       expect(dot(cubicBezierTangent(into, 1), cubicBezierTangent(outOf, 0))).toBeCloseTo(1, 9);
@@ -385,18 +409,17 @@ describe("buildStrandCurves — vertex corner robustness", () => {
     }
   });
 
-  test("pike and pinched tips reach further toward the vertex than the sharp corner point, inside the face", () => {
+  test("pike and pinched tips reach further toward the vertex than the inset corner point, inside the face", () => {
     const mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 200, height: 200 });
     const topo = solveKnot(mesh);
     const corners = findWallCorners(mesh, topo);
-    const sharp = buildStrandCurves(mesh, topo, { vertexCornerStyle: "sharp" });
     for (const vertexCornerStyle of ["pike", "pinched"] as const) {
       const tipped = buildStrandCurves(mesh, topo, { vertexCornerStyle });
       for (const corner of corners) {
         const step = topo.strands[corner.strandIndex]!.steps[corner.stepIndex]!;
         const tip = cornerPoint(tipped[corner.strandIndex]!, corner.stepIndex);
-        const sharpPoint = cornerPoint(sharp[corner.strandIndex]!, corner.stepIndex);
-        expect(dist(tip, corner.vertex)).toBeLessThan(dist(sharpPoint, corner.vertex) - 1);
+        // The inset corner point of a 90deg corner is halfSep inside both walls.
+        expect(dist(tip, corner.vertex)).toBeLessThan(HALF_SEP * Math.SQRT2 - 1);
         expect(pointInPolygon(tip, mesh.getFaceVertices(step.faceId))).toBe(true);
       }
     }
@@ -423,7 +446,11 @@ describe("buildStrandCurves — vertex corner robustness", () => {
         for (const corner of findWallCorners(m, topo)) {
           const curve = curves[corner.strandIndex]!;
           const p = cornerPoint(curve, corner.stepIndex);
-          expect(pointInPolygon(p, polygon)).toBe(true);
+          if (vertexCornerStyle === "sharp") {
+            expect(dist(p, corner.vertex)).toBeCloseTo(0, 9);
+          } else {
+            expect(pointInPolygon(p, polygon)).toBe(true);
+          }
           expect(dist(p, corner.vertex)).toBeLessThanOrEqual(2.5 * HALF_SEP + 1e-9);
           for (const seg of curve.segments) {
             expectFinite(seg);
@@ -444,7 +471,7 @@ describe("buildStrandCurves — vertex corner robustness", () => {
     mesh.addFace(ids);
     const topo = solveKnot(mesh);
     const polygon = mesh.getFaceVertices(mesh.getFaces()[0]!.id);
-    for (const vertexCornerStyle of ["sharp", "pike", "pinched"] as const) {
+    for (const vertexCornerStyle of ["pike", "pinched"] as const) {
       const curves = buildStrandCurves(mesh, topo, { vertexCornerStyle });
       for (const corner of findWallCorners(mesh, topo)) {
         const p = cornerPoint(curves[corner.strandIndex]!, corner.stepIndex);
@@ -455,14 +482,16 @@ describe("buildStrandCurves — vertex corner robustness", () => {
     }
   });
 
-  test("obtuse hexagon corners stay inside their faces", () => {
+  test("obtuse hexagon pinched tips stay inside their faces; sharp corners sit on the vertex", () => {
     const mesh = generateHexagonalMesh({ rows: 2, cols: 2, radius: 50 });
     const topo = solveKnot(mesh);
     const corners = findWallCorners(mesh, topo);
     expect(corners.length).toBeGreaterThan(0);
-    const curves = buildStrandCurves(mesh, topo, { vertexCornerStyle: "sharp" });
+    const curves = buildStrandCurves(mesh, topo, { vertexCornerStyle: "pinched" });
+    const sharp = buildStrandCurves(mesh, topo, { vertexCornerStyle: "sharp" });
     for (const corner of corners) {
       const step = topo.strands[corner.strandIndex]!.steps[corner.stepIndex]!;
+      expect(dist(cornerPoint(sharp[corner.strandIndex]!, corner.stepIndex), corner.vertex)).toBeCloseTo(0, 9);
       const p = cornerPoint(curves[corner.strandIndex]!, corner.stepIndex);
       expect(pointInPolygon(p, mesh.getFaceVertices(step.faceId))).toBe(true);
       // Obtuse corners never need clamping: the reach stays within halfSep / sin(60deg).
@@ -496,8 +525,8 @@ describe("buildStrandCurves — vertex corner robustness", () => {
     expect(total).toBe(steps + 1);
     const corner = findWallCorners(mesh, topo).find((c) => c.vertexId === target.id)!;
     const p = cornerPoint(curves[corner.strandIndex]!, corner.stepIndex);
-    expect(p.x).toBeCloseTo(HALF_SEP, 9);
-    expect(p.y).toBeCloseTo(HALF_SEP, 9);
+    expect(p.x).toBeCloseTo(0, 9);
+    expect(p.y).toBeCloseTo(0, 9);
   });
 });
 
