@@ -1,0 +1,40 @@
+export {
+  approxCubicBezierLength,
+  cubicBezierBounds,
+  cubicBezierTangent,
+  evalCubicBezier,
+  evalCubicBezierDerivative,
+  splitCubicBezier,
+} from "./bezier.ts";
+export type { BoundingBox, CubicBezier } from "./bezier.ts";
+export {
+  isConvexPolygon,
+  isSelfIntersectingPolygon,
+  normalizeWinding,
+  pointInPolygon,
+  signedArea,
+} from "./polygon.ts";
+export {
+  closestPointOnSegment,
+  lineLineIntersection,
+  pointToSegmentDistance,
+  segmentSegmentIntersection,
+} from "./segment.ts";
+export {
+  add,
+  cross,
+  dist,
+  distSq,
+  dot,
+  len,
+  lenSq,
+  lerp,
+  neg,
+  normalize,
+  perp,
+  rotate,
+  scale,
+  sub,
+  vec2,
+} from "./vec2.ts";
+export type { Vec2 } from "./vec2.ts";

@@ -1,0 +1,146 @@
+import { dist, len, lerp, normalize, sub } from "./vec2.ts";
+import type { Vec2 } from "./vec2.ts";
+
+export interface CubicBezier {
+  readonly p0: Vec2;
+  readonly p1: Vec2;
+  readonly p2: Vec2;
+  readonly p3: Vec2;
+}
+
+export interface BoundingBox {
+  readonly minX: number;
+  readonly minY: number;
+  readonly maxX: number;
+  readonly maxY: number;
+}
+
+function axisCriticalParams(p0: number, p1: number, p2: number, p3: number): number[] {
+  const a = -p0 + 3 * p1 - 3 * p2 + p3;
+  const b = 2 * (p0 - 2 * p1 + p2);
+  const c = p1 - p0;
+  const params: number[] = [];
+
+  if (Math.abs(a) <= 1e-12) {
+    if (Math.abs(b) > 1e-12) {
+      const t = -c / b;
+      if (t > 0 && t < 1) {
+        params.push(t);
+      }
+    }
+    return params;
+  }
+
+  const disc = b * b - 4 * a * c;
+  if (disc < 0) {
+    return params;
+  }
+  const sqrtDisc = Math.sqrt(disc);
+  for (const t of [(-b + sqrtDisc) / (2 * a), (-b - sqrtDisc) / (2 * a)]) {
+    if (t > 0 && t < 1) {
+      params.push(t);
+    }
+  }
+  return params;
+}
+
+/** Evaluate a cubic Bezier curve at parameter t in [0, 1]. */
+export function evalCubicBezier(b: CubicBezier, t: number): Vec2 {
+  const mt = 1 - t;
+  const mt2 = mt * mt;
+  const t2 = t * t;
+  const w0 = mt2 * mt;
+  const w1 = 3 * mt2 * t;
+  const w2 = 3 * mt * t2;
+  const w3 = t2 * t;
+  return {
+    x: w0 * b.p0.x + w1 * b.p1.x + w2 * b.p2.x + w3 * b.p3.x,
+    y: w0 * b.p0.y + w1 * b.p1.y + w2 * b.p2.y + w3 * b.p3.y,
+  };
+}
+
+/** Evaluate the first derivative B'(t) of a cubic Bezier curve. */
+export function evalCubicBezierDerivative(b: CubicBezier, t: number): Vec2 {
+  const mt = 1 - t;
+  const w0 = 3 * mt * mt;
+  const w1 = 6 * mt * t;
+  const w2 = 3 * t * t;
+  return {
+    x: w0 * (b.p1.x - b.p0.x) + w1 * (b.p2.x - b.p1.x) + w2 * (b.p3.x - b.p2.x),
+    y: w0 * (b.p1.y - b.p0.y) + w1 * (b.p2.y - b.p1.y) + w2 * (b.p3.y - b.p2.y),
+  };
+}
+
+/** Unit tangent vector of a cubic Bezier curve at t, handling collapsed endpoint handles cleanly. */
+export function cubicBezierTangent(b: CubicBezier, t: number): Vec2 {
+  const d = evalCubicBezierDerivative(b, t);
+  if (len(d) > 1e-12) {
+    return normalize(d);
+  }
+  if (t <= 1e-9) {
+    const d2 = sub(b.p2, b.p0);
+    if (len(d2) > 1e-12) {
+      return normalize(d2);
+    }
+    return normalize(sub(b.p3, b.p0));
+  }
+  if (t >= 1 - 1e-9) {
+    const d2 = sub(b.p3, b.p1);
+    if (len(d2) > 1e-12) {
+      return normalize(d2);
+    }
+    return normalize(sub(b.p3, b.p0));
+  }
+  return { x: 0, y: 0 };
+}
+
+/** Split a cubic Bezier curve at parameter t using de Casteljau's algorithm. */
+export function splitCubicBezier(
+  b: CubicBezier,
+  t: number,
+): { left: CubicBezier; right: CubicBezier } {
+  const q0 = lerp(b.p0, b.p1, t);
+  const q1 = lerp(b.p1, b.p2, t);
+  const q2 = lerp(b.p2, b.p3, t);
+  const r0 = lerp(q0, q1, t);
+  const r1 = lerp(q1, q2, t);
+  const s0 = lerp(r0, r1, t);
+  return {
+    left: { p0: b.p0, p1: q0, p2: r0, p3: s0 },
+    right: { p0: s0, p1: r1, p2: q2, p3: b.p3 },
+  };
+}
+
+/** Compute the tight axis-aligned bounding box of a cubic Bezier curve. */
+export function cubicBezierBounds(b: CubicBezier): BoundingBox {
+  let minX = Math.min(b.p0.x, b.p3.x);
+  let maxX = Math.max(b.p0.x, b.p3.x);
+  let minY = Math.min(b.p0.y, b.p3.y);
+  let maxY = Math.max(b.p0.y, b.p3.y);
+
+  for (const t of axisCriticalParams(b.p0.x, b.p1.x, b.p2.x, b.p3.x)) {
+    const x = evalCubicBezier(b, t).x;
+    minX = Math.min(minX, x);
+    maxX = Math.max(maxX, x);
+  }
+  for (const t of axisCriticalParams(b.p0.y, b.p1.y, b.p2.y, b.p3.y)) {
+    const y = evalCubicBezier(b, t).y;
+    minY = Math.min(minY, y);
+    maxY = Math.max(maxY, y);
+  }
+
+  return { minX, minY, maxX, maxY };
+}
+
+/** Approximate the arc length of a cubic Bezier curve by uniform polyline subdivision. */
+export function approxCubicBezierLength(b: CubicBezier, steps: number = 32): number {
+  const n = Math.max(1, Math.floor(steps));
+  let length = 0;
+  let prev = b.p0;
+  for (let i = 1; i <= n; i++) {
+    const curr = evalCubicBezier(b, i / n);
+    length += dist(prev, curr);
+    prev = curr;
+  }
+  return length;
+}
