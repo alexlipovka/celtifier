@@ -9,6 +9,7 @@ import type {
 } from "../editor/index.ts";
 import {
   BreaklineIcon,
+  ChevronUpIcon,
   DeleteFaceIcon,
   DrawIcon,
   ExtrudeIcon,
@@ -67,6 +68,26 @@ export function ToolRail({ ctx, getToolController }: ToolRailProps) {
   const symmetryOn = useStore(ctx.ui, (s) => s.symmetry.mode !== "off");
   const snapAngle = useStore(ctx.ui, (s) => s.snapAngle);
   const lockToNormal = useStore(ctx.ui, (s) => s.lockToNormal);
+  const open = useStore(ctx.ui, (s) => s.toolRailOpen);
+
+  if (!open) {
+    const current = TOOL_ITEMS.find((item) => item.id === activeTool) ?? TOOL_ITEMS[0]!;
+    return (
+      <div className="studio-floating-top-left">
+        <button
+          type="button"
+          className="studio-panel studio-btn"
+          aria-expanded={false}
+          aria-label={`Show tools (current: ${current.label})`}
+          title="Show tools"
+          onClick={() => ctx.ui.getState().setToolRailOpen(true)}
+        >
+          <current.Icon />
+          <span>{current.label}</span>
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="studio-floating-top-left">
@@ -88,6 +109,17 @@ export function ToolRail({ ctx, getToolController }: ToolRailProps) {
             </button>
           );
         })}
+        <span className="studio-divider" aria-hidden="true" />
+        <button
+          type="button"
+          className="studio-btn studio-icon-btn"
+          aria-expanded={true}
+          aria-label="Collapse tools"
+          title="Collapse tools"
+          onClick={() => ctx.ui.getState().setToolRailOpen(false)}
+        >
+          <ChevronUpIcon />
+        </button>
       </nav>
 
       {activeTool === "select" && symmetryOn && (

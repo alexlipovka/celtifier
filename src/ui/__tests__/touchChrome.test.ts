@@ -3,6 +3,7 @@ import { createEditorContext, startCoonsStaging } from "../../editor/index.ts";
 import { createInitialProject } from "../../editor/pipeline.ts";
 import {
   defaultInspectorOpen,
+  defaultToolbarsOpen,
   getModifierFingerHint,
   getToolHint,
   isDirectToolDrag,
@@ -152,5 +153,14 @@ describe("inspector default", () => {
     expect(defaultInspectorOpen({ coarsePointer: true, viewportWidth: 1100 })).toBe(true);
     expect(defaultInspectorOpen({ coarsePointer: true, viewportWidth: 1366 })).toBe(true);
     expect(defaultInspectorOpen({ coarsePointer: false, viewportWidth: 800 })).toBe(true);
+  });
+});
+
+describe("toolbars default", () => {
+  test("start collapsed only on a coarse pointer at phone width", () => {
+    expect(defaultToolbarsOpen({ coarsePointer: true, viewportWidth: 390 })).toBe(false);
+    expect(defaultToolbarsOpen({ coarsePointer: true, viewportWidth: 640 })).toBe(false);
+    expect(defaultToolbarsOpen({ coarsePointer: true, viewportWidth: 641 })).toBe(true);
+    expect(defaultToolbarsOpen({ coarsePointer: false, viewportWidth: 390 })).toBe(true);
   });
 });

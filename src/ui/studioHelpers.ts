@@ -224,6 +224,17 @@ export function defaultInspectorOpen(env: {
   return !(env.coarsePointer && env.viewportWidth < COARSE_INSPECTOR_COLLAPSE_WIDTH);
 }
 
+/** Matches the phone-width breakpoint in studio.css. */
+const PHONE_MAX_WIDTH = 640;
+
+/** Tool rail and action bar open state for a first visit with no saved preference. */
+export function defaultToolbarsOpen(env: {
+  readonly coarsePointer: boolean;
+  readonly viewportWidth: number;
+}): boolean {
+  return !(env.coarsePointer && env.viewportWidth <= PHONE_MAX_WIDTH);
+}
+
 function triggerBlobDownload(filename: string, blob: Blob): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");

@@ -9,9 +9,11 @@ import {
 import type { EditorContext, ViewMode } from "../editor/index.ts";
 import { ExportPopover } from "./ExportPopover.tsx";
 import {
+  ChevronUpIcon,
   ExportSvgIcon,
   FitIcon,
   LoadIcon,
+  MoreIcon,
   RedoIcon,
   ResetIcon,
   SaveIcon,
@@ -30,6 +32,7 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
   const canRedo = useStore(ctx.doc.temporal, (s) => s.futureStates.length > 0);
   const themePreference = useStore(ctx.ui, (s) => s.themePreference);
   const viewMode = useStore(ctx.ui, (s) => s.viewMode);
+  const open = useStore(ctx.ui, (s) => s.actionBarOpen);
 
   const [exportPopoverOpen, setExportPopoverOpen] = useState(false);
 
@@ -100,6 +103,23 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
     ctx.transient.getState().resetTransientInteractions();
     ctx.ui.getState().setViewMode(mode);
   };
+
+  if (!open) {
+    return (
+      <div className="studio-floating-top-right">
+        <button
+          type="button"
+          className="studio-panel studio-btn"
+          aria-expanded={false}
+          title="Show workspace actions"
+          onClick={() => ctx.ui.getState().setActionBarOpen(true)}
+        >
+          <MoreIcon />
+          <span>Actions</span>
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="studio-floating-top-right">
@@ -225,6 +245,21 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
         >
           <ResetIcon />
           <span className="studio-btn-label">Reset</span>
+        </button>
+
+        <span className="studio-divider" aria-hidden="true" />
+        <button
+          type="button"
+          className="studio-btn studio-icon-btn"
+          aria-expanded={true}
+          aria-label="Collapse workspace actions"
+          title="Collapse workspace actions"
+          onClick={() => {
+            setExportPopoverOpen(false);
+            ctx.ui.getState().setActionBarOpen(false);
+          }}
+        >
+          <ChevronUpIcon />
         </button>
       </div>
     </div>

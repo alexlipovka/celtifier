@@ -125,6 +125,12 @@ function parseUiPreferences(parsed: Record<string, unknown>): Partial<UiPreferen
   if (typeof parsed.inspectorOpen === "boolean") {
     prefs.inspectorOpen = parsed.inspectorOpen;
   }
+  if (typeof parsed.toolRailOpen === "boolean") {
+    prefs.toolRailOpen = parsed.toolRailOpen;
+  }
+  if (typeof parsed.actionBarOpen === "boolean") {
+    prefs.actionBarOpen = parsed.actionBarOpen;
+  }
   const extrusion3d = sanitizeExtrusion3dPreferences(parsed.extrusion3d);
   if (extrusion3d !== null) {
     prefs.extrusion3d = extrusion3d;

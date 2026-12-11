@@ -74,6 +74,8 @@ export interface UiPreferences {
   readonly showGrid: boolean;
   readonly showFabricationOutlines: boolean;
   readonly inspectorOpen: boolean;
+  readonly toolRailOpen: boolean;
+  readonly actionBarOpen: boolean;
   readonly symmetry: SymmetryConfig;
   readonly extrusion3d: Extrusion3dPreferences;
 }
@@ -117,6 +119,8 @@ export interface UiStoreState extends UiPreferences {
   toggleShowFabricationOutlines: () => void;
   setInspectorOpen: (open: boolean) => void;
   toggleInspectorOpen: () => void;
+  setToolRailOpen: (open: boolean) => void;
+  setActionBarOpen: (open: boolean) => void;
   setSymmetry: (patch: Partial<SymmetryConfig>) => void;
   /** Move the symmetry origin back to (0, 0) and the angle to 0, keeping mode and order. */
   resetSymmetry: () => void;
@@ -213,6 +217,8 @@ export function createUiStore() {
     showGrid: true,
     showFabricationOutlines: false,
     inspectorOpen: true,
+    toolRailOpen: true,
+    actionBarOpen: true,
     symmetry: DEFAULT_SYMMETRY_CONFIG,
     extrusion3d: DEFAULT_EXTRUSION_3D_PREFERENCES,
     exportOptions: DEFAULT_EXPORT_OPTIONS,
@@ -248,6 +254,8 @@ export function createUiStore() {
       set((state) => ({ showFabricationOutlines: !state.showFabricationOutlines })),
     setInspectorOpen: (inspectorOpen) => set({ inspectorOpen }),
     toggleInspectorOpen: () => set((state) => ({ inspectorOpen: !state.inspectorOpen })),
+    setToolRailOpen: (toolRailOpen) => set({ toolRailOpen }),
+    setActionBarOpen: (actionBarOpen) => set({ actionBarOpen }),
     setSymmetry: (patch) => set({ symmetry: resolveSymmetryConfig({ ...get().symmetry, ...patch }) }),
     resetSymmetry: () =>
       set({
@@ -289,6 +297,8 @@ export function createUiStore() {
         showGrid: s.showGrid,
         showFabricationOutlines: s.showFabricationOutlines,
         inspectorOpen: s.inspectorOpen,
+        toolRailOpen: s.toolRailOpen,
+        actionBarOpen: s.actionBarOpen,
         symmetry: s.symmetry,
         extrusion3d: s.extrusion3d,
       };
@@ -310,6 +320,8 @@ export function createUiStore() {
         next.showFabricationOutlines = prefs.showFabricationOutlines;
       }
       if (prefs.inspectorOpen !== undefined) next.inspectorOpen = prefs.inspectorOpen;
+      if (prefs.toolRailOpen !== undefined) next.toolRailOpen = prefs.toolRailOpen;
+      if (prefs.actionBarOpen !== undefined) next.actionBarOpen = prefs.actionBarOpen;
       if (prefs.symmetry !== undefined) next.symmetry = resolveSymmetryConfig(prefs.symmetry);
       if (prefs.extrusion3d !== undefined) {
         next.extrusion3d = resolveExtrusion3dPreferences(prefs.extrusion3d);
