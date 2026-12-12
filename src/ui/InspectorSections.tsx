@@ -5,6 +5,7 @@ import type {
   BaseplateMode,
   CoonsPatchPreset,
   ExtrusionProfile,
+  KnotInvariants,
   MeshQuality,
   RibbonParams,
   RibbonStyle,
@@ -314,12 +315,92 @@ const BOUNDARY_OPTIONS: readonly { readonly id: SubdivisionBoundaryMode; readonl
   { id: "smooth", label: "Smooth" },
 ];
 
+function formatClassificationLabel(invariants: KnotInvariants): string {
+  if (invariants.strandCount === 0) {
+    return "Empty";
+  }
+  const { classification } = invariants;
+  if (classification !== null) {
+    const base =
+      classification.name === classification.rolfsen
+        ? classification.rolfsen
+        : `${classification.name} (${classification.rolfsen})`;
+    return classification.isMirror && !classification.amphichiral ? `${base} (mirror)` : base;
+  }
+  return invariants.exactWithinBudget ? "Unidentified" : "Skipped (> 16 reduced)";
+}
+
 export function TopologySection({ ctx }: SectionProps) {
   const [boundaryMode, setBoundaryMode] = useState<SubdivisionBoundaryMode>("pinCorners");
+  const invariants = useStore(ctx.doc, (s) => s.getDerived().invariants);
+  const showTaitGraph = useStore(ctx.ui, (s) => s.showTaitGraph);
+  const showRedundantCrossings = useStore(ctx.ui, (s) => s.showRedundantCrossings);
+
+  const redundantCount = invariants.redundantCrossings.length;
+  const crossingsText =
+    invariants.reducedCrossingCount !== invariants.crossingCount
+      ? `${invariants.crossingCount} (${invariants.reducedCrossingCount} reduced)`
+      : String(invariants.crossingCount);
+  const strandsText =
+    invariants.strandCount === 0
+      ? "0"
+      : `${invariants.strandCount} · ${invariants.isAlternating ? "Alternating" : "Non-alternating"}`;
+
   return (
     <section className="studio-section">
       <div className="studio-section-heading">Topology</div>
       <div className="studio-section-content">
+        <div className="studio-topology-readout" data-testid="topology-readout">
+          <div className="studio-topology-row">
+            <span className="studio-field-label">Knot / Link</span>
+            <span>{formatClassificationLabel(invariants)}</span>
+          </div>
+          <div className="studio-topology-row">
+            <span className="studio-field-label">Strands</span>
+            <span>{strandsText}</span>
+          </div>
+          <div className="studio-topology-row">
+            <span className="studio-field-label">Crossings</span>
+            <span>{crossingsText}</span>
+          </div>
+          <div className="studio-topology-row">
+            <span className="studio-field-label">Writhe w</span>
+            <span className="studio-mono">{invariants.writhe}</span>
+          </div>
+          {invariants.strandCount > 0 && (
+            <div className="studio-topology-row">
+              <span className="studio-field-label">V(t)</span>
+              {invariants.exactWithinBudget && invariants.jonesFormatted !== null ? (
+                <span className="studio-mono studio-topology-poly">{invariants.jonesFormatted}</span>
+              ) : (
+                <span className="studio-field-label">Skipped (&gt; 16 reduced crossings)</span>
+              )}
+            </div>
+          )}
+        </div>
+
+        <label className="studio-switch-row">
+          <span>Tait Graph</span>
+          <input
+            type="checkbox"
+            checked={showTaitGraph}
+            onChange={(e) => ctx.ui.getState().setShowTaitGraph(e.target.checked)}
+          />
+        </label>
+
+        <label className="studio-switch-row">
+          <span>
+            {redundantCount > 0
+              ? `Highlight Redundant Crossings (${redundantCount})`
+              : "Highlight Redundant Crossings"}
+          </span>
+          <input
+            type="checkbox"
+            checked={showRedundantCrossings}
+            onChange={(e) => ctx.ui.getState().setShowRedundantCrossings(e.target.checked)}
+          />
+        </label>
+
         <Segmented label="Boundary" options={BOUNDARY_OPTIONS} value={boundaryMode} onChange={setBoundaryMode} />
         <button
           type="button"

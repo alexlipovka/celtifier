@@ -1,3 +1,4 @@
+import type { KnotInvariants } from "../core/index.ts";
 import {
   isDirectInput,
   type BreaklineMode,
@@ -76,6 +77,20 @@ export function formatStrandCount(loopCount: number): string {
   return loopCount === 1 ? "1 strand" : `${loopCount} strands`;
 }
 
+/** Format compact knot/link badge for the status pill, or `null` when empty. */
+export function formatKnotBadge(invariants: KnotInvariants): string | null {
+  if (invariants.strandCount === 0) {
+    return null;
+  }
+  const { classification } = invariants;
+  if (classification !== null) {
+    return classification.name === classification.rolfsen
+      ? classification.rolfsen
+      : `${classification.name} (${classification.rolfsen})`;
+  }
+  return `${invariants.strandCount === 1 ? "Knot" : `${invariants.strandCount}-link`} · ${invariants.reducedCrossingCount}x`;
+}
+
 /** Format camera zoom scalar as an integer percentage string (e.g. `100%`). */
 export function formatZoomPercent(zoom: number): string {
   if (!Number.isFinite(zoom) || zoom <= 0) {
@@ -129,6 +144,9 @@ function toolHintWording(ctx: ToolHintContext): Wording {
 function breaklineHintRest(mode: BreaklineMode): string {
   if (mode === "corner") {
     return "or brush wall edges to paint corner styles";
+  }
+  if (mode === "flip") {
+    return "or brush crossings to flip over/under";
   }
   return mode === "toggle"
     ? "or brush interior edges to toggle wall/cross"

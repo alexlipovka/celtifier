@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { generateMatrixMesh, meshToProjectData, DEFAULT_RIBBON_PARAMS } from "../../core/index.ts";
 import type { ProjectData } from "../../core/index.ts";
 import { KnotPipeline, createInitialProject } from "../pipeline.ts";
 import { withProjectEdgeChirality, withProjectEdgeState } from "../projectEdits.ts";
@@ -359,5 +360,98 @@ describe("KnotPipeline crossing chirality", () => {
     expect(sRight.mesh.getEdge(edge0Id)!.state).toBe("cross");
     expect(sRight.mesh.getEdgeChirality(edge0Id)).toBe("right");
     expect(pipeline.evaluate(right0)).toBe(sRight);
+  });
+});
+
+describe("KnotPipeline invariants caching", () => {
+  it("computes invariants on rebuild and preserves the exact invariants object across style, ribbon, and corner edits", () => {
+    const pipeline = new KnotPipeline();
+    const project = createInitialProject();
+    const s1 = pipeline.evaluate(project);
+    expect(s1.invariants.strandCount).toBe(1);
+    expect(s1.invariants.crossingCount).toBe(17);
+    expect(s1.invariants.exactWithinBudget).toBe(false);
+
+    // Style-only edit
+    const sStyle = pipeline.evaluate({
+      ...project,
+      style: { ...project.style, inkColor: "#112233" },
+    });
+    expect(sStyle.invariants).toBe(s1.invariants);
+
+    // Ribbon param edit
+    const sRibbon = pipeline.evaluate({
+      ...project,
+      ribbon: { ...project.ribbon, ribbonWidth: 22 },
+    });
+    expect(sRibbon.invariants).toBe(s1.invariants);
+
+    // Corner override edit
+    const pair = boundaryPair(project);
+    const sCorner = pipeline.evaluate({
+      ...project,
+      cornerOverrides: [{ vertices: pair, cornerStyle: "pinched" }],
+    });
+    expect(sCorner.invariants).toBe(s1.invariants);
+  });
+
+  function trefoilProject(): ProjectData {
+    // 2x2 matrix with 1 interior edge set to "straight" -> 3 crossings -> Trefoil (3_1)
+    const mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 200, height: 200 });
+    const interior = mesh.getEdges().filter((e) => !mesh.isBoundaryEdge(e.id));
+    mesh.setEdgeState(interior[0]!.id, "straight");
+    return meshToProjectData(mesh, DEFAULT_RIBBON_PARAMS, {
+      kind: "matrix",
+      options: { rows: 2, cols: 2, width: 200, height: 200 },
+    });
+  }
+
+  it("refreshes Tait graph vertex positions and edge midpoints on coord-only edits without recomputing bracket", () => {
+    const project = trefoilProject();
+    const pipeline = new KnotPipeline();
+    const s1 = pipeline.evaluate(project);
+    expect(s1.invariants.classification?.rolfsen).toBe("3_1");
+    expect(s1.invariants.kauffmanBracket).not.toBeNull();
+    expect(s1.invariants.jonesPolynomial).not.toBeNull();
+
+    const movedVertex = project.vertices[0]!;
+    const s2 = pipeline.evaluate({
+      ...project,
+      vertices: project.vertices.map((v) =>
+        v.id === movedVertex.id ? { ...v, x: v.x + 25, y: v.y - 15 } : v,
+      ),
+    });
+
+    expect(s2.topologyVersion).toBe(s1.topologyVersion);
+    expect(s2.geometryVersion).toBe(s1.geometryVersion + 1);
+    // Topological invariants & polynomials are reused by reference without recomputing
+    expect(s2.invariants.kauffmanBracket).toBe(s1.invariants.kauffmanBracket);
+    expect(s2.invariants.jonesPolynomial).toBe(s1.invariants.jonesPolynomial);
+    expect(s2.invariants.classification).toBe(s1.invariants.classification);
+    expect(s2.invariants.redundantCrossings).toBe(s1.invariants.redundantCrossings);
+    expect(s2.invariants.redundantEdgeIds).toBe(s1.invariants.redundantEdgeIds);
+
+    // Tait graph positions & midpoints match a fresh evaluation
+    const fresh = new KnotPipeline().evaluate(s2.project);
+    expect(s2.invariants.taitGraph).toEqual(fresh.invariants.taitGraph);
+    expect(s2.invariants.taitGraph).not.toEqual(s1.invariants.taitGraph);
+  });
+
+  it("recomputes invariants when edgeStates or chirality change", () => {
+    const project = trefoilProject();
+    const pipeline = new KnotPipeline();
+    const s1 = pipeline.evaluate(project);
+    expect(s1.invariants.classification?.rolfsen).toBe("3_1");
+
+    // Flipping one crossing on Trefoil introduces an R-II reduction and unknots to 0_1
+    const pair = project.edgeStates.find((e) => e.state === "cross")!.vertices;
+    const sFlipped = pipeline.evaluate(withProjectEdgeChirality(project, pair, "right"));
+    expect(sFlipped.invariants.classification?.rolfsen).toBe("0_1");
+    expect(sFlipped.invariants.redundantCrossings.length).toBeGreaterThan(0);
+
+    // Turning an interior crossing into a wall also recomputes invariants
+    const sWalled = pipeline.evaluate(withProjectEdgeState(project, pair, "wall"));
+    expect(sWalled.invariants.crossingCount).toBe(2);
+    expect(sWalled.invariants.classification?.rolfsen).toBe("0_1");
   });
 });
