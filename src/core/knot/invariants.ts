@@ -23,8 +23,8 @@ export interface TaitEdge {
 export interface SignedTaitGraph {
   readonly vertices: readonly TaitVertex[];
   readonly edges: readonly TaitEdge[];
-  /** Links between faces that were already one vertex; each closes a ring that splits the diagram in two. */
-  readonly linkRingCount: number;
+  /** Straight edges and links between faces that were already one vertex; each closes a ring that splits off a loop. */
+  readonly ringCount: number;
 }
 
 export type ReidemeisterMove = "R1" | "R2";
@@ -91,6 +91,17 @@ export function extractSignedTaitGraph(mesh: HalfEdgeMesh): SignedTaitGraph {
   }
 
   const uf = new UnionFind(faces.length);
+  let ringCount = 0;
+  const mergeFaces = (faceA: string, faceB: string): void => {
+    const a = faceIndex.get(faceA)!;
+    const b = faceIndex.get(faceB)!;
+    if (uf.find(a) === uf.find(b)) {
+      ringCount += 1;
+    } else {
+      uf.union(a, b);
+    }
+  };
+
   for (const edge of mesh.getEdges()) {
     if (mesh.getEffectiveEdgeState(edge.id) !== "straight") {
       continue;
@@ -98,19 +109,12 @@ export function extractSignedTaitGraph(mesh: HalfEdgeMesh): SignedTaitGraph {
     const he = mesh.requireHalfEdge(edge.halfEdge);
     const twin = mesh.requireHalfEdge(he.twin);
     if (he.face !== null && twin.face !== null) {
-      uf.union(faceIndex.get(he.face)!, faceIndex.get(twin.face)!);
+      mergeFaces(he.face, twin.face);
     }
   }
 
-  let linkRingCount = 0;
   for (const [a, b] of mesh.getLinks()) {
-    const faceA = faceIndex.get(mesh.getInnerHalfEdge(a).face!)!;
-    const faceB = faceIndex.get(mesh.getInnerHalfEdge(b).face!)!;
-    if (uf.find(faceA) === uf.find(faceB)) {
-      linkRingCount += 1;
-    } else {
-      uf.union(faceA, faceB);
-    }
+    mergeFaces(mesh.getInnerHalfEdge(a).face!, mesh.getInnerHalfEdge(b).face!);
   }
 
   const groupFaces = new Map<number, string[]>();
@@ -157,7 +161,7 @@ export function extractSignedTaitGraph(mesh: HalfEdgeMesh): SignedTaitGraph {
     });
   }
 
-  return { vertices, edges, linkRingCount };
+  return { vertices, edges, ringCount };
 }
 
 /**
@@ -178,7 +182,7 @@ export function refreshTaitGraphPositions(
       ...edge,
       midpoint: mesh.getEdgeMidpoint(edge.edgeId),
     })),
-    linkRingCount: graph.linkRingCount,
+    ringCount: graph.ringCount,
   };
 }
 
@@ -935,7 +939,7 @@ export function analyzeKnotInvariants(
   const memo = new Map<string, LaurentPoly>();
   const reducedBracket = polyMul(
     solveBracketMemo(reduced.vertexCount, reduced.edges, memo),
-    loopFactorPower(taitGraph.linkRingCount),
+    loopFactorPower(taitGraph.ringCount),
   );
   const kauffmanBracket = polyScaleShift(
     reducedBracket,
