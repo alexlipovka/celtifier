@@ -2,11 +2,16 @@ import { resolveRibbonParams } from "../curves/index.ts";
 import type { RibbonParams, StrandCurve } from "../curves/index.ts";
 import type { KnotTopology } from "../knot/index.ts";
 import {
+  add,
   approxCubicBezierLength,
-  cross,
   cubicBezierTangent,
+  dist,
   dot,
   evalCubicBezier,
+  perp,
+  pointToSegmentDistance,
+  scale,
+  segmentSegmentIntersection,
   splitCubicBezier,
   sub,
 } from "../math/index.ts";
@@ -17,7 +22,8 @@ import type { CrossingBridge } from "./types.ts";
 const MIN_BRIDGE_FRACTION = 1e-3;
 const MAX_BRIDGE_FRACTION = 0.45;
 const FALLBACK_BRIDGE_FRACTION = 0.35;
-const CLEARING_STEPS = 64;
+const CLEARING_STEPS = 16;
+const UNDER_SAMPLES = 32;
 
 function clampFraction(value: number): number {
   return Math.min(MAX_BRIDGE_FRACTION, Math.max(MIN_BRIDGE_FRACTION, value));
@@ -32,21 +38,46 @@ function computeBridgeHalfLength(params: RibbonParams): number {
   );
 }
 
-/** Share of `seg`, which starts at the crossing, after which a square-cut end clears the under-ribbon and its gap. */
-function clearingFraction(seg: CubicBezier, underTangent: Vec2, params: RibbonParams): number {
-  const overTangent = cubicBezierTangent(seg, 0);
-  const clearance =
-    params.ribbonWidth * 0.5 * (1 + Math.abs(dot(overTangent, underTangent))) +
-    params.crossingGap * Math.abs(cross(overTangent, underTangent));
-  let prevOffset = 0;
-  for (let k = 1; k <= CLEARING_STEPS; k++) {
-    const offset = Math.abs(cross(sub(evalCubicBezier(seg, k / CLEARING_STEPS), seg.p0), underTangent));
-    if (offset >= clearance) {
-      return (k - 1 + (clearance - prevOffset) / (offset - prevOffset)) / CLEARING_STEPS;
+function reverseCubic({ p0, p1, p2, p3 }: CubicBezier): CubicBezier {
+  return { p0: p3, p1: p2, p2: p1, p3: p0 };
+}
+
+function segmentsWithin(a0: Vec2, a1: Vec2, b0: Vec2, b1: Vec2, distance: number): boolean {
+  return (
+    pointToSegmentDistance(a0, b0, b1) < distance ||
+    pointToSegmentDistance(a1, b0, b1) < distance ||
+    pointToSegmentDistance(b0, a0, a1) < distance ||
+    pointToSegmentDistance(b1, a0, a1) < distance ||
+    segmentSegmentIntersection(a0, a1, b0, b1) !== null
+  );
+}
+
+/** Share of `over`, at least `minFraction`, whose square-cut halo end is off the under-ribbon; both curves start at the crossing. */
+function clearingFraction(
+  over: CubicBezier,
+  under: CubicBezier,
+  minFraction: number,
+  params: RibbonParams,
+): number {
+  const underHalfWidth = params.ribbonWidth / 2;
+  const haloHalfWidth = underHalfWidth + params.crossingGap;
+  const underPoints = Array.from({ length: UNDER_SAMPLES + 1 }, (_, k) => evalCubicBezier(under, k / UNDER_SAMPLES));
+  for (let k = 0; k < CLEARING_STEPS; k++) {
+    const fraction = minFraction + ((MAX_BRIDGE_FRACTION - minFraction) * k) / CLEARING_STEPS;
+    const end = evalCubicBezier(over, fraction);
+    const toCorner = scale(perp(cubicBezierTangent(over, fraction)), haloHalfWidth);
+    const cornerA = add(end, toCorner);
+    const cornerB = sub(end, toCorner);
+    const overlaps = underPoints.some((p, i) => {
+      const prev = underPoints[i - 1] ?? p;
+      const isNear = dist(end, p) < haloHalfWidth + underHalfWidth + dist(prev, p);
+      return isNear && segmentsWithin(cornerA, cornerB, prev, p, underHalfWidth);
+    });
+    if (!overlaps) {
+      return fraction;
     }
-    prevOffset = offset;
   }
-  return 1;
+  return MAX_BRIDGE_FRACTION;
 }
 
 /**
@@ -99,12 +130,15 @@ export function buildCrossingBridges(
     // Smoothing can make a crossing shallower than the weave angle these lengths assume.
     if (resolved.smoothing > 0) {
       const underCurve = curveById.get(crossing.underStrandId);
-      const underIn = underCurve?.segments[stepEndSegmentIndex(underCurve, crossing.underStepIndex)];
-      if (underIn) {
-        const underTangent = cubicBezierTangent(underIn, 1);
-        const reversedIn = { p0: segIn.p3, p1: segIn.p2, p2: segIn.p1, p3: segIn.p0 };
-        fracIn = Math.max(fracIn, clampFraction(clearingFraction(reversedIn, underTangent, resolved)));
-        fracOut = Math.max(fracOut, clampFraction(clearingFraction(segOut, underTangent, resolved)));
+      const underIdx = underCurve ? stepEndSegmentIndex(underCurve, crossing.underStepIndex) : -1;
+      const underSegIn = underCurve?.segments[underIdx];
+      if (underCurve && underSegIn) {
+        const underIn = reverseCubic(underSegIn);
+        const underOut = underCurve.segments[(underIdx + 1) % underCurve.segments.length]!;
+        const runsAlong = dot(cubicBezierTangent(segOut, 0), cubicBezierTangent(underOut, 0)) >= 0;
+        const [besideIn, besideOut] = runsAlong ? [underIn, underOut] : [underOut, underIn];
+        fracIn = clearingFraction(reverseCubic(segIn), besideIn, fracIn, resolved);
+        fracOut = clearingFraction(segOut, besideOut, fracOut, resolved);
       }
     }
 

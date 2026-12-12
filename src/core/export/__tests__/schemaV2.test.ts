@@ -117,7 +117,7 @@ describe("project schema v2", () => {
     expect(mesh.getEffectiveEdgeState(mesh.findEdgeBetween("v1", "v4")!.id)).toBe("wall");
     expect(deserializeProject(serializeProject(upgraded))).toEqual(upgraded);
 
-    // Older v2 document omitting ribbon.vertexCornerStyle, ribbon.smoothing, ribbonStroke.cornerJoin, and vertexCornerOverrides
+    // A v2 document saved without the optional fields.
     const base = meshToProjectData(generateMatrixMesh({ rows: 1, cols: 2, width: 200, height: 100 }));
     const { vertexCornerStyle: _vcs, smoothing: _smoothing, ...oldRibbon } = base.ribbon;
     const { cornerJoin: _cj, ...oldStroke } = base.ribbonStroke;

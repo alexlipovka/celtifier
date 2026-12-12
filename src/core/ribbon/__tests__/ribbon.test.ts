@@ -16,6 +16,7 @@ import {
   dist,
   dot,
   evalCubicBezier,
+  pointToSegmentDistance,
 } from "../../math/index.ts";
 import type { CubicBezier, Vec2 } from "../../math/index.ts";
 import { HalfEdgeMesh } from "../../mesh/index.ts";
@@ -39,32 +40,87 @@ function assertFiniteBezier(b: CubicBezier): void {
 }
 
 describe("bridges over smoothed crossings", () => {
-  for (const [name, mesh] of [
-    ["polar ring", generatePolarRingMesh({ rings: 4, sectors: 12, innerRadius: 400, outerRadius: 800 })],
-    ["stretched grid", generateMatrixMesh({ rows: 5, cols: 4, width: 1800, height: 900 })],
+  for (const [name, mesh, ribbonWidth, crossingGap] of [
+    ["perspective", generatePerspectiveMesh({ rows: 4, cols: 5, width: 400, height: 400 }), 8, 3],
+    ["polar ring", generatePolarRingMesh({ rings: 3, sectors: 12 }), 8, 3],
+    ["large polar ring", generatePolarRingMesh({ rings: 4, sectors: 12, innerRadius: 400, outerRadius: 800 }), 10, 2],
+    ["stretched grid", generateMatrixMesh({ rows: 5, cols: 4, width: 1800, height: 900 }), 10, 2],
   ] as const) {
-    test(`${name}: every bridge reaches past the under-strand's band, however shallow the crossing`, () => {
+    test(`${name}: no bridge ends on top of the under-strand, however shallow the crossing or its bend`, () => {
       const topo = solveKnot(mesh);
-      const params = { ribbonWidth: 10, crossingGap: 2, smoothing: 1 };
-      const { strands, bridges } = buildKnotGeometry(mesh, topo, params);
-      const strandById = new Map(strands.map((s) => [s.strandId, s]));
       let shallowest = 90;
-      bridges.forEach((bridge, i) => {
-        const { underStrandId, underStepIndex } = topo.crossings[i]!;
-        const under = cubicBezierTangent(strandById.get(underStrandId)!.segments[underStepIndex]!, 1);
-        const over = cubicBezierTangent(bridge.inSegment, 1);
-        const offUnder = (p: Vec2): number =>
-          Math.abs((p.x - bridge.crossingPoint.x) * under.y - (p.y - bridge.crossingPoint.y) * under.x);
-        const angle = Math.acos(Math.min(1, Math.abs(dot(over, under))));
-        shallowest = Math.min(shallowest, (angle * 180) / Math.PI);
-        // The near corner of the bridge's butt end must clear the under-ribbon's 5px half width.
-        for (const end of [bridge.inSegment.p0, bridge.outSegment.p3]) {
-          expect(offUnder(end) - 5 * Math.cos(angle)).toBeGreaterThan(5);
-        }
-      });
-      expect(shallowest).toBeLessThan(45);
+      for (const smoothing of [0.5, 1]) {
+        const { strands, bridges } = buildKnotGeometry(mesh, topo, { ribbonWidth, crossingGap, smoothing });
+        const segmentsById = new Map(strands.map((s) => [s.strandId, s.segments]));
+        const overlapping = bridges.flatMap((bridge, i) => {
+          const { underStrandId, underStepIndex } = topo.crossings[i]!;
+          const segments = segmentsById.get(underStrandId)!;
+          const under = [segments[underStepIndex]!, segments[(underStepIndex + 1) % segments.length]!] as const;
+          const alignment = Math.abs(dot(cubicBezierTangent(bridge.inSegment, 1), cubicBezierTangent(under[0], 1)));
+          shallowest = Math.min(shallowest, (Math.acos(Math.min(1, alignment)) * 180) / Math.PI);
+
+          const underPoints = under.flatMap((segment) =>
+            Array.from({ length: 201 }, (_, k) => evalCubicBezier(segment, k / 200)),
+          );
+          const ends = [
+            [bridge.inSegment.p0, cubicBezierTangent(bridge.inSegment, 0)],
+            [bridge.outSegment.p3, cubicBezierTangent(bridge.outSegment, 1)],
+          ] as const;
+          return ends.flatMap(([end, tangent]) => {
+            const reach = ribbonWidth / 2 + crossingGap;
+            const haloCornerA = { x: end.x - tangent.y * reach, y: end.y + tangent.x * reach };
+            const haloCornerB = { x: end.x + tangent.y * reach, y: end.y - tangent.x * reach };
+            const clearance = Math.min(...underPoints.map((p) => pointToSegmentDistance(p, haloCornerA, haloCornerB)));
+            return clearance < ribbonWidth / 2 - 0.01 ? [{ smoothing, crossing: i, clearance }] : [];
+          });
+        });
+        expect(overlapping).toEqual([]);
+      }
+      expect(shallowest).toBeLessThan(60);
     });
   }
+});
+
+describe("smoothing 0", () => {
+  test("irregular mesh: curves and bridges are exactly those of the fixed weave angle", () => {
+    const mesh = generatePerspectiveMesh({ rows: 2, cols: 2, width: 100, height: 200 });
+    const { strands, bridges } = buildKnotGeometry(mesh, solveKnot(mesh), {
+      ribbonWidth: 8,
+      crossingGap: 3,
+      smoothing: 0,
+    });
+    const format = (...points: Vec2[]): string =>
+      points.map((p) => `${p.x.toFixed(6)},${p.y.toFixed(6)}`).join(" ");
+
+    expect(strands.map((s) => s.segments.map(({ p1, p2, p3 }) => format(p1, p2, p3)))).toEqual([
+      [
+        "49.366143,5.500000 41.609370,24.942703 50.000000,33.333333",
+        "60.248645,43.581978 56.418022,56.418022 66.666667,66.666667",
+        "85.951554,85.951554 82.826345,106.953180 86.209138,134.015524",
+        "89.176480,157.754256 98.923472,194.500000 75.000000,194.500000",
+        "49.301515,194.500000 68.171573,151.504906 50.000000,133.333333",
+        "31.102433,114.435766 52.230901,85.564234 33.333333,66.666667",
+        "24.147784,57.481117 24.679610,46.905540 26.290862,34.015524",
+        "27.768856,22.191566 25.584025,5.500000 37.500000,5.500000",
+      ],
+      [
+        "39.751355,43.581978 43.581978,56.418022 33.333333,66.666667",
+        "14.048446,85.951554 17.173655,106.953180 13.790862,134.015524",
+        "10.823520,157.754256 1.076528,194.500000 25.000000,194.500000",
+        "50.698485,194.500000 31.828427,151.504906 50.000000,133.333333",
+        "68.897567,114.435766 47.769099,85.564234 66.666667,66.666667",
+        "75.852216,57.481117 75.320390,46.905540 73.709138,34.015524",
+        "72.231144,22.191566 74.415975,5.500000 62.500000,5.500000",
+        "50.633857,5.500000 58.390630,24.942703 50.000000,33.333333",
+      ],
+    ]);
+    expect(bridges.map(({ inSegment, outSegment }) => format(inSegment.p0, outSegment.p3))).toEqual([
+      "45.664695,22.370186 56.069023,42.822457",
+      "39.402357,57.177543 25.954662,75.650189",
+      "60.473212,76.080385 72.734123,57.518377",
+      "56.047316,143.217662 43.806545,123.919615",
+    ]);
+  });
 });
 
 describe("buildCrossingBridges & buildKnotGeometry", () => {
