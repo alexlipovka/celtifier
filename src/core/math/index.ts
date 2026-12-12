@@ -10,13 +10,14 @@ export {
 } from "./bezier.ts";
 export type { BoundingBox, CubicBezier } from "./bezier.ts";
 export {
+  convexPolygonsOverlap,
   isConvexPolygon,
   isSelfIntersectingPolygon,
   normalizeWinding,
   pointInPolygon,
   signedArea,
 } from "./polygon.ts";
-export { clamp } from "./scalar.ts";
+export { clamp, cosSinDeg } from "./scalar.ts";
 export {
   closestPointOnSegment,
   intersectionFraction,

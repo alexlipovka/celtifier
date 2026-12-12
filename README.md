@@ -65,6 +65,7 @@ src/
     style/       palettes, layers, style params
     fabrication/ cut contours (Clipper2 offsetting)
     mesh3d/      sweep profiles, weave, baseplate, triangulation
+    stamp/       placing, snapping and welding one project into another
     export/      SVG, fabrication SVG, STL, JSON (schema v2)
   editor/      stores (document / UI / transient), derived pipeline, tools, persistence
   renderers/   canvas2d (2D studio), three3d (3D viewport and GLB export)
