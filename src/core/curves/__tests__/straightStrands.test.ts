@@ -250,25 +250,75 @@ describe("straight strands", () => {
       });
     });
 
-    test("uneven cells: a strand crosses along the line through the crossings before and after", () => {
-      const mesh = generatePerspectiveMesh({ rows: 5, cols: 5, width: 600, height: 450 });
+    /** Each pass through a crossing: the transitions and edge middles on either side, and the strand's direction there. */
+    const passes = (mesh: HalfEdgeMesh, params: Partial<RibbonParams> = {}) => {
       const topology = solveKnot(mesh);
-      const curves = buildStrandCurves(mesh, topology, AUTO);
-      let checked = 0;
-      topology.strands.forEach(({ steps: strandSteps }, s) => {
+      const curves = buildStrandCurves(mesh, topology, { ...AUTO, ...params });
+      return topology.strands.flatMap((strand, s) => {
         const paths = stepPaths(curves[s]!);
-        const n = paths.length;
-        strandSteps.forEach((_, i) => {
-          if ([0, 1, 2].every((k) => strandSteps[(i + k) % n]!.transition === "cross")) {
-            const [before, after] = [paths[(i + 1) % n]!, paths[(i + 2) % n]!];
-            const line = sub(after.at(-1)!.p3, before[0]!.p0);
-            expect(angleDeg(cubicBezierTangent(after[0]!, 0), line)).toBeLessThan(1e-4);
-            checked++;
-          }
-        });
+        const n = strand.steps.length;
+        const at = (i: number) => strand.steps[(i + n) % n]!;
+        const middle = (i: number) => mesh.getEdgeMidpoint(at(i).targetEdgeId);
+        return strand.steps.flatMap((step, i) =>
+          step.transition === "cross"
+            ? [{
+                from: at(i - 1).transition,
+                to: at(i + 1).transition,
+                before: middle(i - 1),
+                here: middle(i),
+                after: middle(i + 1),
+                direction: cubicBezierTangent(paths[i]!.at(-1)!, 1),
+              }]
+            : [],
+        );
       });
-      expect(checked).toBeGreaterThan(10);
+    };
+
+    test("uneven cells: a strand crosses along the line through the crossings before and after", () => {
+      const between = passes(generatePerspectiveMesh({ rows: 5, cols: 5, width: 600, height: 450 })).filter(
+        (p) => p.from === "cross" && p.to === "cross",
+      );
+      expect(between.length).toBeGreaterThan(10);
+      for (const { before, after, direction } of between) {
+        expect(angleDeg(direction, sub(after, before))).toBeLessThan(1e-4);
+      }
     });
+
+    test("uneven cells: a strand beside a wall with its own corner shape crosses along the line from its one neighbouring crossing", () => {
+      const mesh = generatePolarRingMesh({ rings: 3, sectors: 12 });
+      for (const cornerStyle of ["arc", "pike"] as const) {
+        const beside = passes(mesh, { cornerStyle }).filter((p) => (p.from === "wall") !== (p.to === "wall"));
+        expect(beside.length).toBeGreaterThan(10);
+        for (const { from, before, here, after, direction } of beside) {
+          expect(angleDeg(direction, from === "wall" ? sub(after, here) : sub(here, before))).toBeLessThan(1e-4);
+        }
+      }
+    });
+
+    test("uneven cells: a strand between a crossing and an uncrossed edge crosses along the line from the crossing", () => {
+      const mesh = generatePerspectiveMesh({ rows: 5, cols: 5, width: 600, height: 450 });
+      const interior = mesh.getEdges().filter((e) => !mesh.isBoundaryEdge(e.id));
+      interior.filter((_, i) => i % 9 === 4).forEach((e) => mesh.setEdgeState(e.id, "straight"));
+      const beside = passes(mesh).filter((p) => [p.from, p.to].toSorted().join() === "cross,straight");
+      expect(beside.length).toBeGreaterThan(5);
+      for (const { from, before, here, after, direction } of beside) {
+        expect(angleDeg(direction, from === "straight" ? sub(after, here) : sub(here, before))).toBeLessThan(1e-4);
+      }
+    });
+
+    for (const [name, mesh] of [
+      ["12-sector polar ring", generatePolarRingMesh({ rings: 3, sectors: 12 })],
+      ["7-sector polar ring", generatePolarRingMesh({ rings: 3, sectors: 7 })],
+      ["perspective", generatePerspectiveMesh({ rows: 4, cols: 5, width: 600, height: 450 })],
+    ] as const) {
+      test(`${name}: every step to or from a wall is two straight runs, whichever way the cells lean`, () => {
+        for (const ribbonWidth of [6, 10, 20]) {
+          const beside = steps(mesh, { ...AUTO, ribbonWidth }).filter((s) => (s.from === "wall") !== (s.to === "wall"));
+          expect(beside.length).toBeGreaterThan(10);
+          expect(beside.filter((s) => s.path.length !== 2 || !s.path.every(isLine))).toEqual([]);
+        }
+      });
+    }
 
     test("a crossing between two walls keeps the weave angle", () => {
       // One crossing edge between two cells: both strands go wall, crossing, wall.
