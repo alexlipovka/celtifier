@@ -103,6 +103,45 @@ function mergeByKey<T>(first: readonly T[], second: readonly T[], keyOf: (entry:
   return [...first, ...second.filter((entry) => !seen.has(keyOf(entry)))];
 }
 
+/** Why the stamp's faces overlap once its matched vertices move onto `target`, or null when they do not. */
+function faceOverlapError(
+  target: ProjectData,
+  placed: ProjectData,
+  weldedStamp: ProjectData,
+  matches: ReadonlyMap<string, string>,
+  eps: number,
+): string | null {
+  const targetPolygons = facePolygons(target);
+  const placedPolygons = facePolygons(placed);
+  const weldedPolygons = facePolygons(weldedStamp);
+  if (weldedPolygons.some((s) => targetPolygons.some((t) => overlap(s, t, eps)))) {
+    return "The stamp overlaps existing faces";
+  }
+  const facesWithMergedVertex = placed.faces.flatMap((f, i) => (f.vertexIds.some((id) => matches.has(id)) ? [i] : []));
+  const foldsOver = (i: number, j: number): boolean =>
+    i !== j &&
+    overlap(weldedPolygons[i]!, weldedPolygons[j]!, eps) &&
+    !overlap(placedPolygons[i]!, placedPolygons[j]!, eps);
+  if (facesWithMergedVertex.some((i) => weldedPolygons.some((_, j) => foldsOver(i, j)))) {
+    return "Welding makes the stamp's own faces overlap";
+  }
+  return null;
+}
+
+/** Why the two boundaries do not meet end to end, or null when they do. */
+function cornerOnEdgeError(
+  target: BoundaryOutline,
+  stamp: BoundaryOutline,
+  weldedStampEdges: readonly OutlineEdge[],
+  matches: ReadonlyMap<string, string>,
+  eps: number,
+): string | null {
+  return restsOnEdge(stamp, new Set(matches.keys()), target.edges, eps) ||
+    restsOnEdge(target, new Set(matches.values()), weldedStampEdges, eps)
+    ? "A corner rests on the middle of an edge; edges must meet end to end"
+    : null;
+}
+
 function weld(target: ProjectData, stamp: ProjectData, placement: StampPlacement, tolerance?: number): StampWeld {
   if (tolerance !== undefined && (!Number.isFinite(tolerance) || tolerance < 0)) {
     throw new Error(`Weld tolerance must be a finite non-negative number, received ${String(tolerance)}`);
@@ -136,31 +175,16 @@ function weld(target: ProjectData, stamp: ProjectData, placement: StampPlacement
   }));
 
   const eps = CONTACT_FRACTION * Math.min(targetOutline.shortestEdge, stampOutline.shortestEdge);
-  const targetPolygons = facePolygons(target);
-  const placedPolygons = facePolygons(placed);
-  const weldedPolygons = facePolygons({ ...target, vertices, faces: stampFaces });
-  if (weldedPolygons.some((s) => targetPolygons.some((t) => overlap(s, t, eps)))) {
-    return { ok: false, error: "The stamp overlaps existing faces" };
-  }
-  const bent = stampFaces.flatMap((_, i) => (placed.faces[i]!.vertexIds.some((id) => matches.has(id)) ? [i] : []));
-  const foldsOver = (i: number, j: number): boolean =>
-    i !== j &&
-    overlap(weldedPolygons[i]!, weldedPolygons[j]!, eps) &&
-    !overlap(placedPolygons[i]!, placedPolygons[j]!, eps);
-  if (bent.some((i) => stampFaces.some((_, j) => foldsOver(i, j)))) {
-    return { ok: false, error: "Welding makes the stamp's own faces overlap" };
-  }
-
   const positions = new Map(vertices.map((v) => [v.id, v]));
   const weldedEdges = stampOutline.edges.map(({ a, b }) => ({
     a: { ...a, ...positions.get(vertexIds.get(a.id)!)! },
     b: { ...b, ...positions.get(vertexIds.get(b.id)!)! },
   }));
-  if (
-    restsOnEdge(stampOutline, new Set(matches.keys()), targetOutline.edges, eps) ||
-    restsOnEdge(targetOutline, new Set(matches.values()), weldedEdges, eps)
-  ) {
-    return { ok: false, error: "A corner rests on the middle of an edge; edges must meet end to end" };
+  const error =
+    faceOverlapError(target, placed, { ...target, vertices, faces: stampFaces }, matches, eps) ??
+    cornerOnEdgeError(targetOutline, stampOutline, weldedEdges, matches, eps);
+  if (error !== null) {
+    return { ok: false, error };
   }
 
   const targetEdges = new Set(targetOutline.edges.map((e) => vertexPairKey([e.a.id, e.b.id])));
@@ -201,10 +225,7 @@ function weld(target: ProjectData, stamp: ProjectData, placement: StampPlacement
   return { ok: true, project, seams };
 }
 
-/**
- * Merge the placed `stamp` into `target`, whose settings win; the edges they share become walls.
- * `tolerance` defaults to the one `findStampSnap` counts shared edges with.
- */
+/** Merge the placed `stamp` into `target`, whose settings win; the edges they share become walls. */
 export function weldStamp(
   target: ProjectData,
   stamp: ProjectData,

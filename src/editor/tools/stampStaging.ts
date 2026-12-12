@@ -11,6 +11,8 @@ import {
   weldStamp,
 } from "../../core/index.ts";
 import type { BoundaryOutline, OutlineEdge, ProjectData, StampPlacement, StampWeld, Vec2 } from "../../core/index.ts";
+import { fail } from "../actionResult.ts";
+import type { ActionResult } from "../actionResult.ts";
 import type { EditorContext } from "../index.ts";
 import { withProjectSeams } from "../projectEdits.ts";
 import { normalizeZero } from "../transientStore.ts";
@@ -28,8 +30,6 @@ const ROTATE_HANDLE_OFFSET_PX = 28;
 const ROTATION_STEP_DEG = 15;
 /** Faces in document and stamp together up to which a weld check is cheap enough for every pointer move. */
 const LIVE_CHECK_MAX_FACES = 300;
-
-export type StampStagingResult = { readonly ok: true } | { readonly ok: false; readonly error: string };
 
 type Geometry = Pick<ProjectData, "vertices" | "faces">;
 
@@ -151,14 +151,8 @@ export function getStampSeams(draft: StampDraftState, target: ProjectData): Outl
   return findSharedEdges(getOutline(target), getOutline(draft.source), draft.placement);
 }
 
-function fail(ctx: EditorContext, err: unknown): StampStagingResult {
-  const error = err instanceof Error ? err.message : String(err);
-  ctx.ui.getState().setWarningMessage(error);
-  return { ok: false, error };
-}
-
 /** Stage `source` as a movable ghost in the middle of the 2D viewport, ending any other interaction. */
-export function startStampStaging(ctx: EditorContext, source: ProjectData): StampStagingResult {
+export function startStampStaging(ctx: EditorContext, source: ProjectData): ActionResult {
   try {
     if (getOutline(source).edges.length === 0) {
       throw new Error("The stamp has no faces");
@@ -188,7 +182,7 @@ export function startStampStaging(ctx: EditorContext, source: ProjectData): Stam
 }
 
 /** Stage a raw project JSON string; a bad one only leaves a warning. */
-export function startStampStagingFromJson(ctx: EditorContext, raw: string): StampStagingResult {
+export function startStampStagingFromJson(ctx: EditorContext, raw: string): ActionResult {
   let source: ProjectData;
   try {
     source = deserializeProject(raw);
@@ -226,7 +220,7 @@ export function flipStamp(ctx: EditorContext): void {
   editPlacement(ctx, (p) => ({ ...p, rotationDeg: normalizeDeg(-p.rotationDeg), mirrored: !p.mirrored }));
 }
 
-export function setStampRotation(ctx: EditorContext, rotationDeg: number): StampStagingResult {
+export function setStampRotation(ctx: EditorContext, rotationDeg: number): ActionResult {
   if (!Number.isFinite(rotationDeg)) {
     return fail(ctx, new Error("Stamp rotation must be a number"));
   }
@@ -235,7 +229,7 @@ export function setStampRotation(ctx: EditorContext, rotationDeg: number): Stamp
 }
 
 /** Set the scale, clamped to the supported range. */
-export function setStampScale(ctx: EditorContext, scale: number): StampStagingResult {
+export function setStampScale(ctx: EditorContext, scale: number): ActionResult {
   if (!Number.isFinite(scale)) {
     return fail(ctx, new Error("Stamp scale must be a number"));
   }
@@ -244,7 +238,7 @@ export function setStampScale(ctx: EditorContext, scale: number): StampStagingRe
 }
 
 /** Weld the ghost into the document as one undo step; an invalid placement stays staged with a warning. */
-export function applyStampStaging(ctx: EditorContext): StampStagingResult {
+export function applyStampStaging(ctx: EditorContext): ActionResult {
   try {
     const draft = ctx.transient.getState().stampDraft;
     if (draft === null) {

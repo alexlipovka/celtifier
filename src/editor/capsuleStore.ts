@@ -1,6 +1,7 @@
 import { createStore } from "zustand/vanilla";
 import { deserializeProject } from "../core/index.ts";
 import type { ProjectData } from "../core/index.ts";
+import type { ActionResult } from "./actionResult.ts";
 import type { StorageAdapter } from "./persistence.ts";
 
 /** A motif saved in the browser to be stamped again. */
@@ -10,17 +11,15 @@ export interface Capsule {
   readonly project: ProjectData;
 }
 
-export type CapsuleResult = { readonly ok: true } | { readonly ok: false; readonly error: string };
-
 export const CAPSULES_STORAGE_KEY = "celtifier:v2:capsules";
 
 export interface CapsuleStoreState {
   readonly capsules: readonly Capsule[];
   /** Load the library kept in `storage` and keep later edits there; returns a warning when some of it is unreadable. */
   open: (storage: StorageAdapter | null) => string | null;
-  save: (name: string, project: ProjectData) => CapsuleResult;
-  rename: (id: string, name: string) => CapsuleResult;
-  remove: (id: string) => CapsuleResult;
+  save: (name: string, project: ProjectData) => ActionResult;
+  rename: (id: string, name: string) => ActionResult;
+  remove: (id: string) => ActionResult;
 }
 
 function errorMessage(err: unknown): string {
@@ -83,7 +82,7 @@ export function createCapsuleStore() {
     let storage: StorageAdapter | null = null;
 
     /** Edits what storage holds now, not the loaded list, so another tab's capsules and unreadable entries survive. */
-    const edit = (change: (entries: readonly unknown[]) => readonly unknown[]): CapsuleResult => {
+    const edit = (change: (entries: readonly unknown[]) => readonly unknown[]): ActionResult => {
       try {
         if (storage === null) {
           throw new Error("browser storage is unavailable");

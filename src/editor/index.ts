@@ -32,6 +32,7 @@ export const defaultEditorContext: EditorContext = {
   capsules: useCapsuleStore,
 };
 
+export type { ActionResult } from "./actionResult.ts";
 export * from "./pipeline.ts";
 export * from "./fabricationCache.ts";
 export * from "./theme.ts";

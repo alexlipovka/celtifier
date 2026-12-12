@@ -88,6 +88,11 @@ export function isStaging(transient: Pick<TransientStoreState, "coonsDraft" | "s
   return transient.coonsDraft !== null || transient.stampDraft !== null;
 }
 
+/** Whether undo and redo are off: they would change the document under a staged stamp. */
+export function isHistoryLocked(transient: Pick<TransientStoreState, "stampDraft">): boolean {
+  return transient.stampDraft !== null;
+}
+
 /** Face Extrude preview: quad `[v0, v1, p1, p0]` pulled off boundary edge `edgeId`. */
 export interface ExtrudeDraftState {
   readonly edgeId: string;

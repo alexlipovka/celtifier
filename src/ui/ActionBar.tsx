@@ -5,6 +5,7 @@ import {
   exportProjectJson,
   getBrowserStorage,
   importProjectJson,
+  isHistoryLocked,
   resetWorkspace,
 } from "../editor/index.ts";
 import type { EditorContext, ViewMode } from "../editor/index.ts";
@@ -22,7 +23,7 @@ import {
   ThemeIcon,
   UndoIcon,
 } from "./Icons.tsx";
-import { cycleThemePreference, downloadTextFile, getThemeLabel, stageStampFile } from "./studioHelpers.ts";
+import { cycleThemePreference, downloadTextFile, getThemeLabel, stageStampFile, withFileText } from "./studioHelpers.ts";
 
 export interface ActionBarProps {
   readonly ctx: EditorContext;
@@ -32,6 +33,7 @@ export interface ActionBarProps {
 export function ActionBar({ ctx, fitToView }: ActionBarProps) {
   const canUndo = useStore(ctx.doc.temporal, (s) => s.pastStates.length > 0);
   const canRedo = useStore(ctx.doc.temporal, (s) => s.futureStates.length > 0);
+  const historyLocked = useStore(ctx.transient, isHistoryLocked);
   const themePreference = useStore(ctx.ui, (s) => s.themePreference);
   const viewMode = useStore(ctx.ui, (s) => s.viewMode);
   const open = useStore(ctx.ui, (s) => s.actionBarOpen);
@@ -79,19 +81,12 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
   const handleLoadFileChange = async (e: ChangeEvent<HTMLInputElement>): Promise<void> => {
     const file = e.target.files?.[0];
     e.target.value = "";
-    if (!file) {
-      return;
-    }
-    try {
-      const raw = await file.text();
-      const result = importProjectJson(ctx, raw);
-      if (result.ok) {
-        fitToView();
-      }
-    } catch (err) {
-      ctx.ui
-        .getState()
-        .setWarningMessage(err instanceof Error ? err.message : "Could not read selected file");
+    if (file) {
+      await withFileText(ctx, file, (raw) => {
+        if (importProjectJson(ctx, raw).ok) {
+          fitToView();
+        }
+      });
     }
   };
 
@@ -171,7 +166,7 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
         <button
           type="button"
           className="studio-btn studio-icon-btn"
-          disabled={!canUndo}
+          disabled={!canUndo || historyLocked}
           title="Undo (Ctrl/Cmd+Z)"
           aria-label="Undo"
           onClick={() => ctx.doc.getState().undo()}
@@ -181,7 +176,7 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
         <button
           type="button"
           className="studio-btn studio-icon-btn"
-          disabled={!canRedo}
+          disabled={!canRedo || historyLocked}
           title="Redo (Ctrl/Cmd+Shift+Z)"
           aria-label="Redo"
           onClick={() => ctx.doc.getState().redo()}

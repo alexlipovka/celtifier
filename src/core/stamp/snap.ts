@@ -79,10 +79,7 @@ export function findSharedEdges(
   return sharedEdges(target, midpointGrid(target, target.shortestEdge), stamp, placement);
 }
 
-/**
- * The placement that lays a stamp boundary edge on a target one with its midpoint within `tolerance`:
- * the one sharing the most boundary edges, then the nearest.
- */
+/** The placement within `tolerance` that shares the most boundary edges with `target`, then the nearest. */
 export function findStampSnap(
   target: BoundaryOutline,
   stamp: BoundaryOutline,
