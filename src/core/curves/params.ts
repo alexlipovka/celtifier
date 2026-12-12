@@ -1,5 +1,6 @@
 import type {
   CornerStyle,
+  CrossingAngleMode,
   RibbonParams,
   StrandStyle,
   VertexCornerSetting,
@@ -15,6 +16,7 @@ export const DEFAULT_RIBBON_PARAMS: RibbonParams = {
   vertexCornerStyle: "inherit",
   smoothing: 0,
   strandStyle: "curved",
+  crossingAngleMode: "auto",
 };
 
 export const CORNER_STYLES: readonly CornerStyle[] = ["round", "sharp", "pike", "pinched", "arc"];
@@ -26,6 +28,7 @@ export const VERTEX_CORNER_STYLES: readonly VertexCornerStyle[] = [
   "bevel",
 ];
 export const STRAND_STYLES: readonly StrandStyle[] = ["curved", "straight"];
+export const CROSSING_ANGLE_MODES: readonly CrossingAngleMode[] = ["auto", "manual"];
 
 const VALID_CORNER_STYLES: ReadonlySet<CornerStyle> = new Set(CORNER_STYLES);
 const VALID_VERTEX_CORNER_STYLES: ReadonlySet<VertexCornerStyle> = new Set(VERTEX_CORNER_STYLES);
@@ -44,6 +47,15 @@ export function isVertexCornerSetting(value: unknown): value is VertexCornerSett
 
 export function isStrandStyle(value: unknown): value is StrandStyle {
   return STRAND_STYLES.includes(value as StrandStyle);
+}
+
+export function isCrossingAngleMode(value: unknown): value is CrossingAngleMode {
+  return CROSSING_ANGLE_MODES.includes(value as CrossingAngleMode);
+}
+
+/** Whether crossing directions come from the mesh; `crossingAngleMode` has no effect on curved strands. */
+export function hasAutoCrossingAngles(params: RibbonParams): boolean {
+  return params.strandStyle === "straight" && params.crossingAngleMode === "auto";
 }
 
 function formatChoices(choices: readonly string[]): string {
@@ -66,6 +78,10 @@ export function resolveRibbonParams(params?: Partial<RibbonParams>): RibbonParam
         : DEFAULT_RIBBON_PARAMS.vertexCornerStyle,
     smoothing: params?.smoothing !== undefined ? params.smoothing : DEFAULT_RIBBON_PARAMS.smoothing,
     strandStyle: params?.strandStyle !== undefined ? params.strandStyle : DEFAULT_RIBBON_PARAMS.strandStyle,
+    crossingAngleMode:
+      params?.crossingAngleMode !== undefined
+        ? params.crossingAngleMode
+        : DEFAULT_RIBBON_PARAMS.crossingAngleMode,
   };
 
   if (typeof resolved.ribbonWidth !== "number" || !Number.isFinite(resolved.ribbonWidth) || resolved.ribbonWidth <= 0) {
@@ -110,6 +126,9 @@ export function resolveRibbonParams(params?: Partial<RibbonParams>): RibbonParam
   }
   if (!isStrandStyle(resolved.strandStyle)) {
     throw new Error(`strandStyle must be "curved" or "straight", received ${String(resolved.strandStyle)}`);
+  }
+  if (!isCrossingAngleMode(resolved.crossingAngleMode)) {
+    throw new Error(`crossingAngleMode must be "auto" or "manual", received ${String(resolved.crossingAngleMode)}`);
   }
 
   return resolved;

@@ -18,7 +18,7 @@ import {
 import type { CubicBezier, Vec2 } from "../math/index.ts";
 import type { HalfEdgeMesh, Vertex } from "../mesh/index.ts";
 import { DEFAULT_MITER_LIMIT } from "../style/params.ts";
-import { resolveRibbonParams } from "./params.ts";
+import { hasAutoCrossingAngles, resolveRibbonParams } from "./params.ts";
 import type { CornerStyle, RibbonParams, StrandCurve, VertexCornerStyle } from "./types.ts";
 
 const HANDLE_SCALE = Math.SQRT1_2;
@@ -44,6 +44,8 @@ const MIN_CROSSING_ANGLE_RAD = Math.PI / 6;
 const MIN_BEND_SIN = 0.02;
 /** Shortest straight run, relative to the step's chord. */
 const MIN_RUN_RATIO = 0.05;
+/** Shortest run along a wall or uncrossed edge in automatic mode, relative to the ribbon's inset from it. */
+const MIN_TURN_RUN_RATIO = 0.2;
 
 interface TransitionTangents {
   readonly tIn: Vec2;
@@ -107,22 +109,36 @@ function computeCrossTangents(
   };
 }
 
-/** The lean of `step`'s crossing pass, turned from the weave angle toward the chord between its neighbouring anchors. */
+/** The lean of `step`'s crossing pass, turned by `turnRatio` from the weave angle toward `direction`, unless that is zero. */
 function blendedLeanAngle(
   mesh: HalfEdgeMesh,
   step: StrandStep,
-  { prev, curr, next }: AnchorTriple,
+  direction: Vec2,
   thetaRad: number,
-  smoothing: number,
+  turnRatio: number,
 ): number {
-  const chord = sub(next, prev);
-  if (len(chord) <= 1e-12) {
+  if (len(direction) <= 1e-12) {
     return thetaRad;
   }
   const { edgeDir, outNormal } = getEdgeFrame(mesh, step.targetHalfEdgeId);
-  const chordAngle = Math.atan2(dot(chord, outNormal), step.dir * dot(chord, edgeDir));
-  const cornerDamping = (dot(normalize(sub(next, curr)), normalize(sub(curr, prev))) + 1) / 2;
-  return thetaRad + smoothing * cornerDamping * (chordAngle - thetaRad);
+  const targetLean = Math.atan2(dot(direction, outNormal), step.dir * dot(direction, edgeDir));
+  return thetaRad + turnRatio * (targetLean - thetaRad);
+}
+
+/** 1 where the strand passes straight through `curr`, falling to 0 where it reverses there. */
+function cornerDamping({ prev, curr, next }: AnchorTriple): number {
+  return (dot(normalize(sub(next, curr)), normalize(sub(curr, prev))) + 1) / 2;
+}
+
+/**
+ * Direction through the middles of the neighbouring crossings, else of the neighbouring uncrossed edges; zero between
+ * two walls. Skipping the rest puts the bend at the edge where the strand really turns.
+ */
+function autoCrossingDirection(mesh: HalfEdgeMesh, before: StrandStep, step: StrandStep, after: StrandStep): Vec2 {
+  const target = before.transition === "cross" || after.transition === "cross" ? "cross" : "straight";
+  const middle = (neighbour: StrandStep): Vec2 =>
+    mesh.getEdgeMidpoint((neighbour.transition === target ? neighbour : step).targetEdgeId);
+  return sub(middle(after), middle(before));
 }
 
 /** Keep a crossing no shallower than the minimum or the weave angle allows: both leans drop equally, then each is clamped on its own. */
@@ -143,18 +159,25 @@ function smoothCrossings(
   params: RibbonParams,
 ): Map<StrandStep, CrossingPass> {
   const thetaRad = weaveAngleRad(params);
+  const isAuto = hasAutoCrossingAngles(params);
+  const smoothing = isAuto ? 1 : params.smoothing;
   const strandById = new Map(topology.strands.map((strand) => [strand.id, strand]));
   const blend = (strandId: string, stepIndex: number): { step: StrandStep; lean: number } => {
     const { steps } = strandById.get(strandId)!;
-    const { anchors } = anchorsByStrand.get(strandId)!;
     const n = steps.length;
     const step = steps[stepIndex]!;
+    if (isAuto) {
+      const direction = autoCrossingDirection(mesh, steps[(stepIndex - 1 + n) % n]!, step, steps[(stepIndex + 1) % n]!);
+      return { step, lean: blendedLeanAngle(mesh, step, direction, thetaRad, 1) };
+    }
+    const { anchors } = anchorsByStrand.get(strandId)!;
     const around: AnchorTriple = {
       prev: anchors[stepIndex]!,
       curr: anchors[(stepIndex + 1) % n]!,
       next: anchors[(stepIndex + 2) % n]!,
     };
-    return { step, lean: blendedLeanAngle(mesh, step, around, thetaRad, params.smoothing) };
+    const flow = sub(around.next, around.prev);
+    return { step, lean: blendedLeanAngle(mesh, step, flow, thetaRad, smoothing * cornerDamping(around)) };
   };
 
   const passes = new Map<StrandStep, CrossingPass>();
@@ -164,7 +187,7 @@ function smoothCrossings(
     const [overLean, underLean] = guardCrossing(over.lean, under.lean, thetaRad);
     const leanSum = overLean + underLean;
     const crossingAngle = Math.min(leanSum, Math.PI - leanSum);
-    const handleScale = 1 + params.smoothing * (crossingAngle / (Math.PI / 2) - 1);
+    const handleScale = 1 + smoothing * (crossingAngle / (Math.PI / 2) - 1);
     passes.set(over.step, { lean: overLean, handleScale });
     passes.set(under.step, { lean: underLean, handleScale });
   }
@@ -327,6 +350,8 @@ function makeStraightRuns(
   p3: Vec2,
   t3: Vec2,
   face: readonly Vec2[],
+  minRunIn: number,
+  minRunOut: number,
 ): readonly [CubicBezier, CubicBezier] | null {
   const sinTurn = cross(t0, t3);
   if (Math.abs(sinTurn) < MIN_BEND_SIN) {
@@ -336,8 +361,7 @@ function makeStraightRuns(
   const chordLen = len(chord);
   const runIn = cross(chord, t3) / sinTurn;
   const runOut = cross(t0, chord) / sinTurn;
-  const minRun = chordLen * MIN_RUN_RATIO;
-  if (Math.min(runIn, runOut) < minRun || Math.max(runIn, runOut) > chordLen) {
+  if (runIn < minRunIn || runOut < minRunOut || Math.max(runIn, runOut) > chordLen) {
     return null;
   }
   const bend = add(p0, scale(t0, runIn));
@@ -609,6 +633,9 @@ function buildCurveForStrand(
     startScales[nextIdx] = trans.outScale;
   }
 
+  const isAuto = hasAutoCrossingAngles(params);
+  const minRunAt = (boundary: number, chordLen: number): number =>
+    isAuto && steps[(boundary + n) % n]!.transition !== "cross" ? halfSep * MIN_TURN_RUN_RATIO : chordLen * MIN_RUN_RATIO;
   const segments: CubicBezier[] = [];
   const stepEndSegmentIndices: number[] = new Array<number>(n);
   for (let i = 0; i < n; i++) {
@@ -639,6 +666,7 @@ function buildCurveForStrand(
         ),
       );
     } else {
+      const chordLen = dist(anchors[i]!, anchors[nextIdx]!);
       const runs =
         params.strandStyle === "straight" && !shapedAnchors[i] && !shapedAnchors[nextIdx]
           ? makeStraightRuns(
@@ -647,6 +675,8 @@ function buildCurveForStrand(
               anchors[nextIdx]!,
               endTangents[i]!,
               mesh.getFaceVertices(steps[i]!.faceId),
+              minRunAt(i - 1, chordLen),
+              minRunAt(i, chordLen),
             )
           : null;
       segments.push(
@@ -684,7 +714,7 @@ export function buildStrandCurves(
     topology.strands.map((strand) => [strand.id, computeStrandAnchors(mesh, strand, resolved)]),
   );
   const smoothedPasses =
-    resolved.smoothing === 0
+    resolved.smoothing === 0 && !hasAutoCrossingAngles(resolved)
       ? new Map<StrandStep, CrossingPass>()
       : smoothCrossings(mesh, topology, anchorsByStrand, resolved);
   return topology.strands.map((strand) =>

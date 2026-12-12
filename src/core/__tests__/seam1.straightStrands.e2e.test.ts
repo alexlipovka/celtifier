@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   CORNER_STYLES,
+  CROSSING_ANGLE_MODES,
   bridgeSegments,
   buildKnotFabricationOutlines,
   buildKnotGeometry,
@@ -17,6 +18,8 @@ import {
   generatePerspectiveMesh,
   generatePolarRingMesh,
   lerp,
+  meshToProjectData,
+  projectDataToMesh,
   solveKnot,
   sub,
 } from "../index.ts";
@@ -28,13 +31,22 @@ import {
   polygonPairOverlapArea,
 } from "./e2eAssertions.ts";
 
-const STRAIGHT = { strandStyle: "straight", ribbonWidth: 8, crossingGap: 3 } as const;
+const STRAIGHT = { strandStyle: "straight", crossingAngleMode: "manual", ribbonWidth: 8, crossingGap: 3 } as const;
+
+/** A matrix mesh with every vertex pushed off its grid position by up to 18 units each way. */
+function irregularMesh(): HalfEdgeMesh {
+  const project = meshToProjectData(generateMatrixMesh({ rows: 4, cols: 5, width: 500, height: 400 }));
+  const vertices = project.vertices.map((v, i) => ({ ...v, x: v.x + 18 * Math.sin(i * 12.9), y: v.y + 18 * Math.sin(i * 78.2) }));
+  return projectDataToMesh({ ...project, vertices });
+}
 
 const MESHES: readonly (readonly [string, () => HalfEdgeMesh])[] = [
   ["hexagonal", () => generateHexagonalMesh({ rows: 3, cols: 3, radius: 60 })],
   ["matrix", () => generateMatrixMesh({ rows: 3, cols: 4, width: 400, height: 300 })],
   ["perspective", () => generatePerspectiveMesh({ rows: 4, cols: 5, width: 600, height: 450 })],
+  ["stretched matrix", () => generateMatrixMesh({ rows: 4, cols: 4, width: 600, height: 300 })],
   ["polar ring", () => generatePolarRingMesh({ rings: 3, sectors: 12, innerRadius: 80, outerRadius: 260 })],
+  ["irregular", irregularMesh],
 ];
 
 const VARIANTS = [
@@ -42,6 +54,7 @@ const VARIANTS = [
   ["steep", { weaveAngleDeg: 65 }],
   ["shallow", { weaveAngleDeg: 30 }],
   ["smoothed", { smoothing: 1 }],
+  ["automatic", { crossingAngleMode: "auto" }],
 ] as const;
 
 function vertex(mesh: TriangleMesh, index: number): { x: number; y: number; z: number } {
@@ -168,20 +181,32 @@ describe("Seam 1 E2E — straight strand style", () => {
     ["a 7-sector polar ring at 60 degrees", generatePolarRingMesh({ rings: 3, sectors: 7 }), { weaveAngleDeg: 60 }],
   ] as const) {
     test(`${name}: ribbons that run close beside each other are still cut apart`, () => {
-      expectOnePiecePerUnderPass(mesh, { strandStyle: "straight", ribbonWidth: 10, crossingGap: 2, ...crowded });
+      expectOnePiecePerUnderPass(mesh, { ...STRAIGHT, ribbonWidth: 10, crossingGap: 2, ...crowded });
     });
   }
 
-  for (const cornerStyle of CORNER_STYLES) {
-    test(`${cornerStyle} corners next to straight runs stay valid in fabrication and 3D`, () => {
+  // Crossings on hexagons of radius r sit r * sqrt(3) / 2 apart in triangles that ribbons wider than r / 2 would fill.
+  for (const [name, mesh, ribbon] of [
+    ["hexagons of radius 30", generateHexagonalMesh({ rows: 3, cols: 3, radius: 30 }), { ribbonWidth: 14, crossingGap: 1 }],
+    ["hexagons of radius 40", generateHexagonalMesh({ rows: 3, cols: 3, radius: 40 }), { ribbonWidth: 19, crossingGap: 2 }],
+    ["hexagons of radius 60", generateHexagonalMesh({ rows: 3, cols: 3, radius: 60 }), { ribbonWidth: 24, crossingGap: 2 }],
+    ["a 7-sector polar ring", generatePolarRingMesh({ rings: 3, sectors: 7 }), { ribbonWidth: 10, crossingGap: 0.5 }],
+  ] as const) {
+    test(`${name}, automatic: wide ribbons that do not touch stay separate pieces`, () => {
+      expectOnePiecePerUnderPass(mesh, { strandStyle: "straight", crossingAngleMode: "auto", ...ribbon });
+    });
+  }
+
+  for (const cornerStyle of CORNER_STYLES) for (const crossingAngleMode of CROSSING_ANGLE_MODES) {
+    test(`${cornerStyle} corners, ${crossingAngleMode} angles: shapes next to straight runs stay valid in fabrication and 3D`, () => {
       const mesh = generateHexagonalMesh({ rows: 3, cols: 3, radius: 60 });
       const topology = solveKnot(mesh);
-      const geometry = buildKnotGeometry(mesh, topology, { ...STRAIGHT, cornerStyle });
+      const geometry = buildKnotGeometry(mesh, topology, { ...STRAIGHT, crossingAngleMode, cornerStyle });
       for (const strand of buildKnotFabricationOutlines(geometry, { topology }).strands) {
         assertValidFabricationPolygons(strand.layers[0]!.polygons);
       }
       const sweep = (strandStyle: StrandStyle): TriangleMesh[] => {
-        const styled = buildKnotGeometry(mesh, topology, { ...STRAIGHT, cornerStyle, strandStyle });
+        const styled = buildKnotGeometry(mesh, topology, { ...STRAIGHT, crossingAngleMode, cornerStyle, strandStyle });
         const { strands } = buildKnotMesh3d(styled, { topology, profile: "flat", quality: "draft" });
         return strands.map((s) => s.shells[0]!);
       };

@@ -1,4 +1,4 @@
-import { resolveRibbonParams } from "../curves/index.ts";
+import { hasAutoCrossingAngles, resolveRibbonParams } from "../curves/index.ts";
 import type { RibbonParams, StrandCurve } from "../curves/index.ts";
 import type { KnotTopology } from "../knot/index.ts";
 import {
@@ -21,6 +21,8 @@ import type { CrossingBridge } from "./types.ts";
 
 const MIN_BRIDGE_FRACTION = 1e-3;
 const MAX_BRIDGE_FRACTION = 0.45;
+/** Automatic crossing angles can be shallow on short steps, where a bridge needs nearly all of its half to clear. */
+const MAX_AUTO_BRIDGE_FRACTION = 0.49;
 const FALLBACK_BRIDGE_FRACTION = 0.35;
 const CLEARING_STEPS = 16;
 const UNDER_SAMPLES = 32;
@@ -32,6 +34,9 @@ function clampFraction(value: number): number {
 }
 
 function computeBridgeHalfLength(params: RibbonParams): number {
+  if (hasAutoCrossingAngles(params)) {
+    return params.ribbonWidth + params.crossingGap;
+  }
   const thetaRad = (params.weaveAngleDeg * Math.PI) / 180;
   const sinCross = Math.max(0.25, Math.abs(Math.sin(2 * thetaRad)));
   return Math.max(
@@ -102,11 +107,12 @@ function clearingFraction(
 ): number {
   const underHalfWidth = params.ribbonWidth / 2;
   const haloHalfWidth = underHalfWidth + params.crossingGap;
+  const maxFraction = hasAutoCrossingAngles(params) ? MAX_AUTO_BRIDGE_FRACTION : MAX_BRIDGE_FRACTION;
   const underPoints = under.flatMap((segment) =>
     Array.from({ length: UNDER_SAMPLES + 1 }, (_, k) => evalCubicBezier(segment, k / UNDER_SAMPLES)),
   );
   for (let k = 0; k < CLEARING_STEPS; k++) {
-    const fraction = minFraction + ((MAX_BRIDGE_FRACTION - minFraction) * k) / CLEARING_STEPS;
+    const fraction = minFraction + ((maxFraction - minFraction) * k) / CLEARING_STEPS;
     const { index, t } = locateOnPath(over, fraction);
     const end = evalCubicBezier(over[index]!, t);
     const toCorner = scale(perp(cubicBezierTangent(over[index]!, t)), haloHalfWidth);
@@ -121,7 +127,7 @@ function clearingFraction(
       return fraction;
     }
   }
-  return MAX_BRIDGE_FRACTION;
+  return maxFraction;
 }
 
 /** The steps of `strand` that end and start at the crossing closing step `stepIndex`. */
@@ -183,7 +189,12 @@ export function buildCrossingBridges(
         const [underInTravelling, underOut] = stepsAround(underCurve, crossing.underStepIndex);
         const underIn = reversePath(underInTravelling);
         const runsAlong = dot(cubicBezierTangent(overOut[0]!, 0), cubicBezierTangent(underOut[0]!, 0)) >= 0;
-        const [besideIn, besideOut] = runsAlong ? [underIn, underOut] : [underOut, underIn];
+        // An automatic direction can turn the curve to a wall back across the crossing, beside either half.
+        const [besideIn, besideOut] = hasAutoCrossingAngles(resolved)
+          ? [[...underIn, ...underOut], [...underOut, ...underIn]]
+          : runsAlong
+            ? [underIn, underOut]
+            : [underOut, underIn];
         fracIn = clearingFraction(reversePath(overIn), besideIn, fracIn, resolved);
         fracOut = clearingFraction(overOut, besideOut, fracOut, resolved);
       }

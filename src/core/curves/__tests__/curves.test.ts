@@ -79,6 +79,7 @@ describe("buildStrandCurves — empty & validation", () => {
       vertexCornerStyle: "inherit",
       smoothing: 0,
       strandStyle: "curved",
+      crossingAngleMode: "auto",
     });
     expect(CORNER_STYLES).toEqual(["round", "sharp", "pike", "pinched", "arc"]);
     expect(VERTEX_CORNER_STYLES).toEqual(["round", "sharp", "pike", "pinched", "bevel"]);
@@ -125,6 +126,9 @@ describe("buildStrandCurves — empty & validation", () => {
     }
     for (const strandStyle of ["arabic", null, 1]) {
       expect(() => buildStrandCurves(mesh, topology, { strandStyle: strandStyle as "straight" })).toThrow(/strandStyle/);
+    }
+    for (const mode of ["fixed", null, 1]) {
+      expect(() => buildStrandCurves(mesh, topology, { crossingAngleMode: mode as "auto" })).toThrow(/crossingAngleMode/);
     }
     expect(() =>
       buildStrandCurves(mesh, topology, { cornerStyle: "bevel" as "round" }),

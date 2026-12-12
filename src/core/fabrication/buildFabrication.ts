@@ -39,7 +39,7 @@ import type {
   StrandFabricationResult,
 } from "./types.ts";
 
-/** A crossing's cutout can reach 45% along the steps beside it, so the part exposed to it runs to the middle of the step. */
+/** A crossing's cutout can reach almost halfway along the steps beside it, so the part exposed to it runs to the middle of the step. */
 const MID_STEP = 0.5;
 
 interface RibbonOffsetContext {

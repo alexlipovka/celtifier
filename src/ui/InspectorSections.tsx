@@ -1,9 +1,15 @@
 import { useState } from "react";
 import { useStore } from "zustand";
-import { MAX_JONES_REDUCED_CROSSINGS, STRAND_PALETTES, STRAND_PALETTE_IDS } from "../core/index.ts";
+import {
+  MAX_JONES_REDUCED_CROSSINGS,
+  STRAND_PALETTES,
+  STRAND_PALETTE_IDS,
+  hasAutoCrossingAngles,
+} from "../core/index.ts";
 import type {
   BaseplateMode,
   CoonsPatchPreset,
+  CrossingAngleMode,
   ExtrusionProfile,
   KnotInvariants,
   MeshQuality,
@@ -62,6 +68,11 @@ const STRAND_STYLE_OPTIONS: readonly { readonly id: StrandStyle; readonly label:
   { id: "straight", label: "Straight" },
 ];
 
+const CROSSING_ANGLE_OPTIONS: readonly { readonly id: CrossingAngleMode; readonly label: string }[] = [
+  { id: "auto", label: "Auto" },
+  { id: "manual", label: "Manual" },
+];
+
 const RIBBON_STYLE_OPTIONS: readonly { readonly id: RibbonStyle; readonly label: string }[] = [
   { id: "solid", label: "Solid" },
   { id: "outlined", label: "Outlined" },
@@ -80,6 +91,8 @@ export function RibbonSection({ ctx }: SectionProps) {
 
   const ink = resolveUiCanvasColors({ themePreference, systemDark }, projectStyle).inkColor;
 
+  const ribbonSliders = RIBBON_SLIDERS.filter(({ key }) => key !== "smoothing" || !hasAutoCrossingAngles(ribbon));
+
   const setRibbonValue = (key: keyof RibbonParams, value: number): void =>
     tx.change(
       (doc) => doc.updateRibbonParamsLive({ [key]: value }),
@@ -90,7 +103,7 @@ export function RibbonSection({ ctx }: SectionProps) {
     <section className="studio-section">
       <div className="studio-section-heading">Ribbon &amp; Corners</div>
       <div className="studio-section-content">
-        {RIBBON_SLIDERS.map(({ key, ...spec }) => (
+        {ribbonSliders.map(({ key, ...spec }) => (
           <SliderRow
             key={key}
             {...spec}
@@ -106,6 +119,15 @@ export function RibbonSection({ ctx }: SectionProps) {
           value={ribbon.strandStyle}
           onChange={(strandStyle) => ctx.doc.getState().setRibbonParams({ strandStyle })}
         />
+
+        {ribbon.strandStyle === "straight" && (
+          <Segmented
+            label="Crossing Angle"
+            options={CROSSING_ANGLE_OPTIONS}
+            value={ribbon.crossingAngleMode}
+            onChange={(crossingAngleMode) => ctx.doc.getState().setRibbonParams({ crossingAngleMode })}
+          />
+        )}
 
         <Segmented
           label="Corner Style"

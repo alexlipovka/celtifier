@@ -6,7 +6,7 @@ import {
   generatePolarRingMesh,
 } from "../../generators/index.ts";
 import { solveKnot } from "../../knot/index.ts";
-import { cross, cubicBezierTangent, dist, dot, evalCubicBezier, pointInPolygon } from "../../math/index.ts";
+import { cross, cubicBezierTangent, dist, dot, evalCubicBezier, pointInPolygon, sub } from "../../math/index.ts";
 import type { CubicBezier, Vec2 } from "../../math/index.ts";
 import type { HalfEdgeMesh } from "../../mesh/index.ts";
 import { VERTEX_CORNER_STYLES, buildStrandCurves } from "../index.ts";
@@ -35,9 +35,10 @@ function stepPaths(curve: StrandCurve): CubicBezier[][] {
   return ends.map((end, i) => curve.segments.slice(i === 0 ? 0 : ends[i - 1]! + 1, end + 1));
 }
 
+/** Every step of every strand, with manual crossing angles unless `params` says otherwise. */
 function steps(mesh: HalfEdgeMesh, params: Partial<RibbonParams>) {
   const topology = solveKnot(mesh);
-  const curves = buildStrandCurves(mesh, topology, params);
+  const curves = buildStrandCurves(mesh, topology, { crossingAngleMode: "manual", ...params });
   return topology.strands.flatMap((strand, s) => {
     const paths = stepPaths(curves[s]!);
     const n = strand.steps.length;
@@ -170,8 +171,8 @@ describe("straight strands", () => {
       generatePerspectiveMesh({ rows: 4, cols: 5, width: 400, height: 300 }),
     ]) {
       const topology = solveKnot(mesh);
-      for (const smoothing of [0, 1]) {
-        for (const curve of buildStrandCurves(mesh, topology, { strandStyle: "straight", smoothing })) {
+      for (const angles of [{ crossingAngleMode: "manual" }, { crossingAngleMode: "manual", smoothing: 1 }, {}] as const) {
+        for (const curve of buildStrandCurves(mesh, topology, { strandStyle: "straight", ...angles })) {
           const { segments, stepEndSegmentIndices: ends } = curve;
           segments.forEach((seg, i) => {
             const next = segments[(i + 1) % segments.length]!;
@@ -197,5 +198,163 @@ describe("straight strands", () => {
       expect(angleDeg(start(s), start(smoothed[i]!))).toBeLessThan(1e-4);
     });
     expect(straight.some((s, i) => angleDeg(start(s), start(fixed[i]!)) > 1)).toBe(true);
+  });
+
+  describe("with automatic crossing angles", () => {
+    const AUTO = { strandStyle: "straight", crossingAngleMode: "auto" } as const;
+
+    for (const [name, mesh] of [
+      ["default hexagon", generateHexagonalMesh({ rows: 3, cols: 3, radius: 40 })],
+      ["stretched matrix", generateMatrixMesh({ rows: 4, cols: 4, width: 600, height: 300 })],
+    ] as const) {
+      test(`${name}: steps between crossings are single lines and steps to a wall bend only where they reach it`, () => {
+        const all = steps(mesh, AUTO);
+        const inner = all.filter((s) => s.from === "cross" && s.to === "cross");
+        expect(inner.length).toBeGreaterThan(10);
+        for (const { path } of inner) {
+          expect(path).toHaveLength(1);
+          expect(path.every(isLine)).toBe(true);
+        }
+        const toWall = all.filter((s) => s.from === "cross" && s.to === "wall");
+        const fromWall = all.filter((s) => s.from === "wall" && s.to === "cross");
+        expect(toWall.length).toBeGreaterThan(0);
+        expect(fromWall).toHaveLength(toWall.length);
+        for (const { path } of [...toWall, ...fromWall]) {
+          expect(path).toHaveLength(2);
+          expect(path.every(isLine)).toBe(true);
+        }
+      });
+    }
+
+    test("side loops stay straight on stretched cells for any ribbon width", () => {
+      const mesh = generateMatrixMesh({ rows: 4, cols: 4, width: 900, height: 300 });
+      for (const [ribbonWidth, crossingGap] of [[2, 0], [10, 4], [24, 6]] as const) {
+        const toWall = steps(mesh, { ...AUTO, ribbonWidth, crossingGap }).filter((s) => s.from === "cross" && s.to === "wall");
+        expect(toWall.every((s) => s.path.length === 2 && s.path.every(isLine))).toBe(true);
+      }
+    });
+
+    test("default hexagon matches the weave angle that suits its 120 degree corners", () => {
+      const mesh = generateHexagonalMesh({ rows: 3, cols: 3, radius: 40 });
+      const params = { ...AUTO, weaveAngleDeg: 30 } as const;
+      const auto = steps(mesh, params);
+      const byHand = steps(mesh, { ...params, crossingAngleMode: "manual" });
+      auto.forEach(({ path }, i) => {
+        const expected = byHand[i]!.path;
+        expect(path).toHaveLength(expected.length);
+        path.forEach((seg, k) => {
+          for (const t of [0, 0.5, 1]) {
+            expect(dist(evalCubicBezier(seg, t), evalCubicBezier(expected[k]!, t))).toBeLessThan(1e-6);
+          }
+        });
+      });
+    });
+
+    test("uneven cells: a strand crosses along the line through the crossings before and after", () => {
+      const mesh = generatePerspectiveMesh({ rows: 5, cols: 5, width: 600, height: 450 });
+      const topology = solveKnot(mesh);
+      const curves = buildStrandCurves(mesh, topology, AUTO);
+      let checked = 0;
+      topology.strands.forEach(({ steps: strandSteps }, s) => {
+        const paths = stepPaths(curves[s]!);
+        const n = paths.length;
+        strandSteps.forEach((_, i) => {
+          if ([0, 1, 2].every((k) => strandSteps[(i + k) % n]!.transition === "cross")) {
+            const [before, after] = [paths[(i + 1) % n]!, paths[(i + 2) % n]!];
+            const line = sub(after.at(-1)!.p3, before[0]!.p0);
+            expect(angleDeg(cubicBezierTangent(after[0]!, 0), line)).toBeLessThan(1e-4);
+            checked++;
+          }
+        });
+      });
+      expect(checked).toBeGreaterThan(10);
+    });
+
+    test("a crossing between two walls keeps the weave angle", () => {
+      // One crossing edge between two cells: both strands go wall, crossing, wall.
+      const mesh = generateMatrixMesh({ rows: 1, cols: 2, width: 200, height: 100 });
+      for (const weaveAngleDeg of [35, 60]) {
+        const params = { strandStyle: "straight", weaveAngleDeg } as const;
+        const auto = steps(mesh, { ...params, crossingAngleMode: "auto" }).filter((s) => s.from === "cross");
+        expect(auto.length).toBeGreaterThan(0);
+        for (const { path } of auto) {
+          const start = cubicBezierTangent(path[0]!, 0);
+          expect(Math.atan2(Math.abs(start.x), Math.abs(start.y)) * DEG).toBeCloseTo(weaveAngleDeg, 6);
+        }
+      }
+    });
+
+    test("smoothing has no effect", () => {
+      const mesh = generatePolarRingMesh({ rings: 3, sectors: 12 });
+      expect(steps(mesh, { ...AUTO, smoothing: 1 })).toEqual(steps(mesh, AUTO));
+    });
+
+    test("very flat cells still cross at 30 degrees or more", () => {
+      const mesh = generateMatrixMesh({ rows: 4, cols: 4, width: 1800, height: 300 });
+      const topology = solveKnot(mesh);
+      const curves = new Map(buildStrandCurves(mesh, topology, AUTO).map((curve) => [curve.strandId, stepPaths(curve)]));
+      for (const { overStrandId, overStepIndex, underStrandId, underStepIndex } of topology.crossings) {
+        const over = cubicBezierTangent(curves.get(overStrandId)![overStepIndex]!.at(-1)!, 1);
+        const under = cubicBezierTangent(curves.get(underStrandId)![underStepIndex]!.at(-1)!, 1);
+        const angle = angleDeg(over, under);
+        expect(Math.min(angle, 180 - angle)).toBeGreaterThan(29.99);
+      }
+    });
+
+    describe("beside an uncrossed edge", () => {
+      /** 100 unit square cells with the edges at `midpoints` uncrossed. */
+      const uncrossedAt = (...midpoints: readonly Vec2[]): HalfEdgeMesh => {
+        const mesh = generateMatrixMesh({ rows: 4, cols: 4, width: 400, height: 400, margin: 0, origin: { x: 0, y: 0 } });
+        for (const p of midpoints) {
+          const edge = mesh.getEdges().find((e) => dist(mesh.getEdgeMidpoint(e.id), p) < 1e-6)!;
+          mesh.setEdgeState(edge.id, "straight");
+        }
+        return mesh;
+      };
+
+      test("the strand aims at the crossing on its other side, so it bends only at the uncrossed edge", () => {
+        const all = steps(uncrossedAt({ x: 200, y: 150 }), AUTO);
+        const inner = all.filter((s) => s.from === "cross" && s.to === "cross");
+        expect(inner.every((s) => s.path.length === 1 && isLine(s.path[0]!))).toBe(true);
+        const beside = all.filter((s) => s.from === "cross" && s.to === "straight");
+        expect(beside.length).toBeGreaterThan(0);
+        for (const { path } of beside) {
+          expect(path).toHaveLength(2);
+          expect(path.every(isLine)).toBe(true);
+          expect(turnDeg(path[0]!, path[1]!)).toBeCloseTo(45, 6);
+        }
+      });
+
+      test("between an uncrossed edge and a wall the strand aims at the uncrossed edge and bends only there and at the wall", () => {
+        // The strand through the crossing at (200, 50) goes on to the uncrossed edge on one side and the top wall on the other.
+        const mesh = uncrossedAt({ x: 150, y: 100 });
+        const all = steps(mesh, { ...AUTO, weaveAngleDeg: 65 });
+        const beside = all.filter((s) => s.from === "cross" && s.to === "straight" && s.path[0]!.p0.y < 100);
+        expect(beside.length).toBeGreaterThan(0);
+        for (const { path } of beside) {
+          expect(path).toHaveLength(2);
+          expect(path.every(isLine)).toBe(true);
+          expect(turnDeg(path[0]!, path[1]!)).toBeCloseTo(45, 6);
+        }
+      });
+
+      test("between two uncrossed edges the strand crosses along the line through their middles, not at the weave angle", () => {
+        const mesh = uncrossedAt({ x: 150, y: 100 }, { x: 250, y: 100 }, { x: 150, y: 200 }, { x: 250, y: 200 });
+        const curves = buildStrandCurves(mesh, solveKnot(mesh), { ...AUTO, weaveAngleDeg: 65 });
+        const passes = curves.flatMap((curve) => {
+          const paths = stepPaths(curve);
+          return paths.flatMap((before, i) => {
+            const after = paths[(i + 1) % paths.length]!;
+            return dist(after[0]!.p0, { x: 200, y: 150 }) < 1e-6 ? [{ before, after }] : [];
+          });
+        });
+        expect(passes).toHaveLength(2);
+        for (const { before, after } of passes) {
+          const { x, y } = cubicBezierTangent(after[0]!, 0);
+          expect(Math.abs(x)).toBeCloseTo(Math.abs(y), 6);
+          expect([...before, ...after].every(isLine)).toBe(true);
+        }
+      });
+    });
   });
 });
