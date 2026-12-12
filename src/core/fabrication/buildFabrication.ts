@@ -13,7 +13,7 @@ import {
   sub,
 } from "../math/index.ts";
 import type { CubicBezier, Vec2 } from "../math/index.ts";
-import { bridgeSegments, resolveBridgeSegmentIndices } from "../ribbon/index.ts";
+import { bridgeSegments, resolveBridgeSegmentIndices, stepCount, stepSegmentRange } from "../ribbon/index.ts";
 import type { CrossingBridge, KnotGeometry } from "../ribbon/index.ts";
 import {
   booleanPaths64,
@@ -38,6 +38,9 @@ import type {
   KnotFabricationResult,
   StrandFabricationResult,
 } from "./types.ts";
+
+/** A crossing's cutout can reach 45% along the steps beside it, so the part exposed to it runs to the middle of the step. */
+const MID_STEP = 0.5;
 
 interface RibbonOffsetContext {
   readonly scale: number;
@@ -163,12 +166,12 @@ function expandSingleSegmentWithOverBridges(
   idx: number,
   seg: CubicBezier,
   segCount: number,
-  overCrossingsByStep: ReadonlyMap<number, ResolvedCrossingBridge>,
+  overCrossingsBySegment: ReadonlyMap<number, ResolvedCrossingBridge>,
 ): CubicBezier[] {
   const out: CubicBezier[] = [];
   let current = seg;
-  const overAsOut = overCrossingsByStep.get((idx - 1 + segCount) % segCount);
-  const overAsIn = overCrossingsByStep.get(idx);
+  const overAsOut = overCrossingsBySegment.get((idx - 1 + segCount) % segCount);
+  const overAsIn = overCrossingsBySegment.get(idx);
 
   if (overAsOut && overAsOut.overStrandId === strandId) {
     const tOut = recoverOutBridgeSplitT(current, overAsOut.bridge.outSegment);
@@ -195,7 +198,7 @@ function expandSegmentsWithOverBridges(
   strandId: string,
   segIndices: readonly number[],
   segments: readonly CubicBezier[],
-  overCrossingsByStep: ReadonlyMap<number, ResolvedCrossingBridge>,
+  overCrossingsBySegment: ReadonlyMap<number, ResolvedCrossingBridge>,
 ): CubicBezier[] {
   const n = segments.length;
   const out: CubicBezier[] = [];
@@ -206,7 +209,7 @@ function expandSegmentsWithOverBridges(
         idx,
         segments[idx]!,
         n,
-        overCrossingsByStep,
+        overCrossingsBySegment,
       ),
     );
   }
@@ -257,28 +260,26 @@ function flattenSegmentWithBounds(
   return pts;
 }
 
-/** Subdivide `pts` into chords of at most an eighth of its length, so that vertex counts track distance. */
-function densifyEvenly(pts: readonly Vec2[]): Vec2[] {
+/** `pts` with a vertex at `fraction` of its length, and the index of that vertex. */
+function insertVertexAt(pts: readonly Vec2[], fraction: number): { readonly pts: readonly Vec2[]; readonly index: number } {
   const lengths = pts.slice(1).map((p, i) => dist(pts[i]!, p));
-  const maxChord = lengths.reduce((total, l) => total + l, 0) / 8;
-  const out: Vec2[] = [pts[0]!];
-  lengths.forEach((chordLength, i) => {
-    const parts = Math.max(1, Math.ceil(chordLength / maxChord));
-    for (let k = 1; k <= parts; k++) {
-      out.push(lerp(pts[i]!, pts[i + 1]!, k / parts));
-    }
-  });
-  return out;
+  let remaining = fraction * lengths.reduce((total, l) => total + l, 0);
+  let chord = 0;
+  while (chord < lengths.length - 1 && remaining > lengths[chord]!) {
+    remaining -= lengths[chord]!;
+    chord++;
+  }
+  const vertex = lerp(pts[chord]!, pts[chord + 1]!, remaining / lengths[chord]!);
+  return { pts: [...pts.slice(0, chord + 1), vertex, ...pts.slice(chord + 1)], index: chord + 1 };
 }
 
 /** Indices of `strand`'s segments, grouped by strand step or one by one. */
 function groupSegments(strand: StrandCurve, byStep: boolean): number[][] {
-  const ends = byStep ? strand.stepEndSegmentIndices : undefined;
-  if (!ends) {
+  if (!byStep) {
     return strand.segments.map((_, i) => [i]);
   }
-  return ends.map((end, step) => {
-    const start = step === 0 ? 0 : ends[step - 1]! + 1;
+  return Array.from({ length: stepCount(strand) }, (_, step) => {
+    const [start, end] = stepSegmentRange(strand, step);
     return Array.from({ length: end - start + 1 }, (_, k) => start + k);
   });
 }
@@ -318,7 +319,7 @@ function offsetAndSubtractMask(
 function buildStrandSolidPaths64(
   strand: StrandCurve,
   underCrossings: readonly ResolvedCrossingBridge[],
-  overCrossingsByStep: ReadonlyMap<number, ResolvedCrossingBridge>,
+  overCrossingsBySegment: ReadonlyMap<number, ResolvedCrossingBridge>,
   offsetCtx: RibbonOffsetContext,
 ): Paths64 {
   const n = strand.segments.length;
@@ -332,7 +333,7 @@ function buildStrandSolidPaths64(
       strand.strandId,
       allIndices,
       strand.segments,
-      overCrossingsByStep,
+      overCrossingsBySegment,
     );
     const pts = flattenBezierSegments(expandedSegs, offsetCtx.chordTolerance, true);
     const path64 = toPath64(pts, offsetCtx.scale, true);
@@ -366,8 +367,8 @@ function buildStrandSolidPaths64(
   const groupStartingAt = new Map(groups.map((group, i) => [group[0]!, i]));
   const groupLength = (group: readonly number[]): number =>
     group.reduce((total, idx) => total + approxCubicBezierLength(strand.segments[idx]!), 0);
-  const startsAtOver = (group: readonly number[]): boolean => overCrossingsByStep.has((group[0]! - 1 + n) % n);
-  const endsAtOver = (group: readonly number[]): boolean => overCrossingsByStep.has(group.at(-1)!);
+  const startsAtOver = (group: readonly number[]): boolean => overCrossingsBySegment.has((group[0]! - 1 + n) % n);
+  const endsAtOver = (group: readonly number[]): boolean => overCrossingsBySegment.has(group.at(-1)!);
 
   for (let r = 0; r < uCount; r++) {
     const startJunction = junctions[r]!;
@@ -391,7 +392,7 @@ function buildStrandSolidPaths64(
         strand.strandId,
         span[0]!,
         strand.segments,
-        overCrossingsByStep,
+        overCrossingsBySegment,
       );
       const pts = flattenBezierSegments(segs, offsetCtx.chordTolerance, false);
       accumulatedPaths64.push(
@@ -430,43 +431,40 @@ function buildStrandSolidPaths64(
       endSplitSpanPos = m - 2;
     }
 
-    // Flatten each group of the span while tracking exact group vertex ranges.
+    const startSplitEndsAtOver = endsAtOver(span[startSplitSpanPos]!);
+    const endSplitStartsAtOver = startsAtOver(span[endSplitSpanPos]!);
     const spanPts: Vec2[] = [];
-    const groupStartVertex: number[] = new Array(m);
-    const groupEndVertex: number[] = new Array(m);
+    let kStart = 0;
+    let kEnd = 0;
 
     for (let pos = 0; pos < m; pos++) {
-      const group = span[pos]!;
-      const pieces = expandSegmentsWithOverBridges(strand.strandId, group, strand.segments, overCrossingsByStep);
-      const needInterior = pos === startSplitSpanPos || pos === endSplitSpanPos;
-      const isBent = group.length > 1;
-      const flattened = flattenSegmentWithBounds(pieces, offsetCtx.chordTolerance, needInterior && !isBent);
-      const groupPts = needInterior && isBent ? densifyEvenly(flattened) : flattened;
-      if (pos === 0) {
-        groupStartVertex[pos] = 0;
-        spanPts.push(...groupPts);
+      const pieces = expandSegmentsWithOverBridges(strand.strandId, span[pos]!, strand.segments, overCrossingsBySegment);
+      const isStartSplit = pos === startSplitSpanPos;
+      const isEndSplit = pos === endSplitSpanPos;
+      const begin = Math.max(0, spanPts.length - 1);
+      let groupPts: readonly Vec2[];
+      if (offsetCtx.splitByStep && (isStartSplit || isEndSplit)) {
+        const splitsAtOver = isStartSplit ? startSplitEndsAtOver : endSplitStartsAtOver;
+        const fraction = splitsAtOver ? MID_STEP : isStartSplit ? 0.75 : 0.25;
+        const split = insertVertexAt(flattenBezierSegments(pieces, offsetCtx.chordTolerance, false), fraction);
+        groupPts = split.pts;
+        if (isStartSplit) {
+          kStart = begin + split.index;
+        } else {
+          kEnd = begin + split.index - 1;
+        }
       } else {
-        groupStartVertex[pos] = spanPts.length - 1;
-        spanPts.push(...groupPts.slice(1));
+        groupPts = flattenSegmentWithBounds(pieces, offsetCtx.chordTolerance, isStartSplit || isEndSplit);
+        const end = begin + groupPts.length - 1;
+        const vertexAt = (fraction: number): number => Math.min(end - 2, begin + Math.floor((end - begin) * fraction));
+        if (isStartSplit) {
+          kStart = Math.max(begin + 1, vertexAt(startSplitEndsAtOver ? 0.35 : 0.75));
+        } else if (isEndSplit) {
+          kEnd = Math.max(kStart + 1, begin + 1, vertexAt(endSplitStartsAtOver ? 0.65 : 0.25));
+        }
       }
-      groupEndVertex[pos] = spanPts.length - 1;
+      spanPts.push(...(pos === 0 ? groupPts : groupPts.slice(1)));
     }
-
-    const sBegin = groupStartVertex[startSplitSpanPos]!;
-    const sEnd = groupEndVertex[startSplitSpanPos]!;
-    const startFrac = endsAtOver(span[startSplitSpanPos]!) ? 0.35 : 0.75;
-    const kStart = Math.max(
-      sBegin + 1,
-      Math.min(sEnd - 2, sBegin + Math.floor((sEnd - sBegin) * startFrac)),
-    );
-
-    const eBegin = groupStartVertex[endSplitSpanPos]!;
-    const eEnd = groupEndVertex[endSplitSpanPos]!;
-    const endFrac = startsAtOver(span[endSplitSpanPos]!) ? 0.65 : 0.25;
-    const kEnd = Math.max(
-      Math.max(kStart + 1, eBegin + 1),
-      Math.min(eEnd - 2, eBegin + Math.floor((eEnd - eBegin) * endFrac)),
-    );
 
     // Three overlapping sub-polylines sharing 1 chord at kStart and kEnd for a seamless union.
     const startPts = spanPts.slice(0, kStart + 2);
@@ -569,7 +567,7 @@ export function buildKnotFabricationOutlines(
   const resolvedCrossings = resolveCrossingBridges(geometry, options?.topology, offsetCtx);
 
   const underCrossingsByStrand = new Map<string, ResolvedCrossingBridge[]>();
-  const overCrossingsByStrandStep = new Map<string, Map<number, ResolvedCrossingBridge>>();
+  const overCrossingsByStrandSegment = new Map<string, Map<number, ResolvedCrossingBridge>>();
   for (const rc of resolvedCrossings) {
     let underList = underCrossingsByStrand.get(rc.underStrandId);
     if (!underList) {
@@ -578,10 +576,10 @@ export function buildKnotFabricationOutlines(
     }
     underList.push(rc);
 
-    let overMap = overCrossingsByStrandStep.get(rc.overStrandId);
+    let overMap = overCrossingsByStrandSegment.get(rc.overStrandId);
     if (!overMap) {
       overMap = new Map();
-      overCrossingsByStrandStep.set(rc.overStrandId, overMap);
+      overCrossingsByStrandSegment.set(rc.overStrandId, overMap);
     }
     overMap.set(rc.overSegmentIndex, rc);
   }
@@ -598,11 +596,11 @@ export function buildKnotFabricationOutlines(
     }
 
     const underCrossings = underCrossingsByStrand.get(strand.strandId) ?? [];
-    const overCrossingsByStep = overCrossingsByStrandStep.get(strand.strandId) ?? new Map();
+    const overCrossingsBySegment = overCrossingsByStrandSegment.get(strand.strandId) ?? new Map();
     const rawPaths64 = buildStrandSolidPaths64(
       strand,
       underCrossings,
-      overCrossingsByStep,
+      overCrossingsBySegment,
       offsetCtx,
     );
     const unionTree = booleanPaths64(ClipType.Union, rawPaths64, null, FillRule.NonZero);
@@ -614,7 +612,7 @@ export function buildKnotFabricationOutlines(
       const slitRawPaths64 = buildStrandSolidPaths64(
         strand,
         underCrossings,
-        overCrossingsByStep,
+        overCrossingsBySegment,
         { ...offsetCtx, halfWidth64: slitHalfWidth64 },
       );
       const slitTree = booleanPaths64(ClipType.Union, slitRawPaths64, null, FillRule.NonZero);

@@ -4,6 +4,8 @@ export {
   bridgeSegments,
   findBestJunctionSegmentIndex,
   resolveBridgeSegmentIndices,
+  stepCount,
+  stepSegmentRange,
 } from "./crossingLookup.ts";
 export type { BridgeSegmentIndices } from "./crossingLookup.ts";
 export type { CrossingBridge, KnotGeometry } from "./types.ts";

@@ -14,7 +14,7 @@ export interface RibbonParams {
   readonly vertexCornerStyle: VertexCornerSetting;
   /** How far crossing tangents bend from the fixed weave angle toward the strand's own flow, in [0, 1]. */
   readonly smoothing: number;
-  /** "straight" runs strands straight between anchors, with one bend where the direction changes. */
+  /** "straight" gives a step two straight runs meeting at one bend where they fit, and leaves it curved where not. */
   readonly strandStyle: StrandStyle;
 }
 

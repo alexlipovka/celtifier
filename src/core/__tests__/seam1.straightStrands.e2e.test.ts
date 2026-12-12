@@ -6,7 +6,9 @@ import {
   buildKnotGeometry,
   buildKnotMesh3d,
   cross,
+  cubicBezierTangent,
   dist,
+  dot,
   exportToBinaryStl,
   exportToFabricationSvg,
   exportToSvg,
@@ -14,10 +16,11 @@ import {
   generateMatrixMesh,
   generatePerspectiveMesh,
   generatePolarRingMesh,
+  lerp,
   solveKnot,
   sub,
 } from "../index.ts";
-import type { HalfEdgeMesh, StrandStyle, TriangleMesh, Vec2 } from "../index.ts";
+import type { CubicBezier, HalfEdgeMesh, RibbonParams, StrandStyle, TriangleMesh, Vec2 } from "../index.ts";
 import {
   assertStrictClosedManifold,
   assertValidBinaryStl,
@@ -61,10 +64,44 @@ function foldedTopArea(mesh: TriangleMesh): number {
   return folded;
 }
 
-function heightsNear(mesh: TriangleMesh, p: Vec2, radius: number): number[] {
-  return Array.from({ length: mesh.positions.length / 3 }, (_, i) => vertex(mesh, i))
-    .filter((v) => dist(v, p) <= radius)
-    .map((v) => v.z);
+/** Heights of a flat-profile shell within `radius` of `p`, for the pass there that runs along `along` rather than `other`. */
+function passHeights(mesh: TriangleMesh, p: Vec2, radius: number, along: Vec2, other: Vec2): number[] {
+  const rings = Array.from({ length: mesh.positions.length / 12 }, (_, r) => [0, 1, 2, 3].map((k) => vertex(mesh, r * 4 + k)));
+  return rings
+    .filter(([, left, right]) => {
+      const across = sub(right!, left!);
+      return dist(lerp(left!, right!, 0.5), p) <= radius && Math.abs(dot(across, along)) < Math.abs(dot(across, other));
+    })
+    .flatMap((ring) => ring.map((v) => v.z));
+}
+
+function pathCoordinates(path: readonly CubicBezier[]): number[] {
+  return [path[0]!.p0, ...path.flatMap(({ p1, p2, p3 }) => [p1, p2, p3])].flatMap(({ x, y }) => [x, y]);
+}
+
+function parsePath(d: string): { commands: string; coordinates: number[] } {
+  const tokens = d.split(" ");
+  return {
+    commands: tokens.filter((t) => /^[A-Z]$/.test(t)).join(""),
+    coordinates: tokens.filter((t) => !/^[A-Z]$/.test(t)).map(Number),
+  };
+}
+
+function expectOnePiecePerUnderPass(mesh: HalfEdgeMesh, params: Partial<RibbonParams>): void {
+  const topology = solveKnot(mesh);
+  const geometry = buildKnotGeometry(mesh, topology, params);
+  for (const cornerJoin of ["round", "miter"] as const) {
+    const fab = buildKnotFabricationOutlines(geometry, { topology, cornerJoin });
+    const pieces = new Map(fab.strands.map((s) => [s.strandId, s.layers[0]!.polygons]));
+    for (const { strandId } of geometry.strands) {
+      assertValidFabricationPolygons(pieces.get(strandId)!);
+      const underPasses = topology.crossings.filter((c) => c.underStrandId === strandId).length;
+      expect(pieces.get(strandId)!).toHaveLength(Math.max(1, underPasses));
+    }
+    const all = [...pieces.values()];
+    all.forEach((a, i) => all.slice(i + 1).forEach((b) => expect(polygonPairOverlapArea(a, b)).toBeLessThan(1e-2)));
+    expect(exportToFabricationSvg(geometry, { topology, cornerJoin })).not.toMatch(/NaN|Infinity/);
+  }
 }
 
 describe("Seam 1 E2E — straight strand style", () => {
@@ -73,35 +110,22 @@ describe("Seam 1 E2E — straight strand style", () => {
       const mesh = makeMesh();
       const topology = solveKnot(mesh);
       const geometry = buildKnotGeometry(mesh, topology, STRAIGHT);
-      const svg = exportToSvg(geometry);
-      expect(svg).not.toMatch(/NaN|Infinity/);
-      const paths = [...svg.matchAll(/ d="([^"]+)"/g)].map((m) => m[1]!.split("C").length - 1);
-      const drawn = [
-        ...geometry.strands.map((s) => s.segments.length),
-        // Each bridge is drawn twice: its halo and its ribbon.
-        ...geometry.bridges.map((b) => bridgeSegments(b).length),
-        ...geometry.bridges.map((b) => bridgeSegments(b).length),
-      ];
-      expect(paths).toEqual(drawn);
+      const bridgePaths = geometry.bridges.map(bridgeSegments);
+      // Each bridge is drawn twice: its halo and its ribbon.
+      const expected = [...geometry.strands.map((s) => s.segments), ...bridgePaths, ...bridgePaths].map(pathCoordinates);
+      const drawn = [...exportToSvg(geometry).matchAll(/ d="([^"]+)"/g)].map((m) => parsePath(m[1]!));
+      expect(drawn.map((d) => d.commands)).toEqual(
+        expected.map((c, i) => `M${"C".repeat((c.length - 2) / 6)}${i < geometry.strands.length ? "Z" : ""}`),
+      );
+      drawn.forEach(({ coordinates }, i) => {
+        expect(coordinates).toHaveLength(expected[i]!.length);
+        expect(Math.max(...coordinates.map((c, k) => Math.abs(c - expected[i]![k]!)))).toBeLessThan(1e-3);
+      });
     });
 
     for (const [variant, params] of VARIANTS) {
       test(`${name}, ${variant}: fabrication cuts one clean piece per under-pass, without overlap or scraps`, () => {
-        const mesh = makeMesh();
-        const topology = solveKnot(mesh);
-        const geometry = buildKnotGeometry(mesh, topology, { ...STRAIGHT, ...params });
-        for (const cornerJoin of ["round", "miter"] as const) {
-          const fab = buildKnotFabricationOutlines(geometry, { topology, cornerJoin });
-          const pieces = new Map(fab.strands.map((s) => [s.strandId, s.layers[0]!.polygons]));
-          for (const { strandId } of geometry.strands) {
-            assertValidFabricationPolygons(pieces.get(strandId)!);
-            const underPasses = topology.crossings.filter((c) => c.underStrandId === strandId).length;
-            expect(pieces.get(strandId)!).toHaveLength(Math.max(1, underPasses));
-          }
-          const all = [...pieces.values()];
-          all.forEach((a, i) => all.slice(i + 1).forEach((b) => expect(polygonPairOverlapArea(a, b)).toBeLessThan(1e-2)));
-          expect(exportToFabricationSvg(geometry, { topology, cornerJoin })).not.toMatch(/NaN|Infinity/);
-        }
+        expectOnePiecePerUnderPass(makeMesh(), { ...STRAIGHT, ...params });
       });
     }
 
@@ -121,16 +145,31 @@ describe("Seam 1 E2E — straight strand style", () => {
         for (const thick of buildKnotMesh3d(geometry, { ...options, thickness: 6, baseplate: "none" }).strands) {
           expect(foldedTopArea(thick.shells[0]!)).toBe(0);
         }
-        for (const { midpoint, overStrandId, underStrandId } of topology.crossings) {
-          // A single-strand knot passes here twice, so only strands crossing another can be told apart by id.
-          if (overStrandId !== underStrandId) {
-            expect(Math.min(...heightsNear(shells.get(overStrandId)!, midpoint, 4))).toBeGreaterThan(2);
-            expect(Math.max(...heightsNear(shells.get(underStrandId)!, midpoint, 4))).toBeLessThan(-2);
-          }
+        const tangentAfter = (strandId: string, stepIndex: number): Vec2 => {
+          const { segments, stepEndSegmentIndices } = geometry.strands.find((s) => s.strandId === strandId)!;
+          return cubicBezierTangent(segments[stepEndSegmentIndices![stepIndex]!]!, 1);
+        };
+        for (const { midpoint, overStrandId, overStepIndex, underStrandId, underStepIndex } of topology.crossings) {
+          const over = tangentAfter(overStrandId, overStepIndex);
+          const under = tangentAfter(underStrandId, underStepIndex);
+          expect(Math.min(...passHeights(shells.get(overStrandId)!, midpoint, 4, over, under))).toBeWithin(2, 10);
+          expect(Math.max(...passHeights(shells.get(underStrandId)!, midpoint, 4, under, over))).toBeWithin(-10, -2);
         }
         assertValidBinaryStl(exportToBinaryStl(mesh3d, { targetWidthMm: 100 }), 100);
       });
     }
+  }
+
+  for (const [name, mesh, crowded] of [
+    ["hexagons of radius 30 at 65 degrees", generateHexagonalMesh({ rows: 3, cols: 3, radius: 30 }), { weaveAngleDeg: 65 }],
+    ["hexagons of radius 30 at 70 degrees", generateHexagonalMesh({ rows: 3, cols: 3, radius: 30 }), { weaveAngleDeg: 70 }],
+    ["hexagons of radius 40 at 70 degrees", generateHexagonalMesh({ rows: 3, cols: 3, radius: 40 }), { weaveAngleDeg: 70 }],
+    ["smoothed hexagons of radius 30", generateHexagonalMesh({ rows: 3, cols: 3, radius: 30 }), { smoothing: 1 }],
+    ["a 7-sector polar ring at 60 degrees", generatePolarRingMesh({ rings: 3, sectors: 7 }), { weaveAngleDeg: 60 }],
+  ] as const) {
+    test(`${name}: ribbons that run close beside each other are still cut apart`, () => {
+      expectOnePiecePerUnderPass(mesh, { strandStyle: "straight", ribbonWidth: 10, crossingGap: 2, ...crowded });
+    });
   }
 
   for (const cornerStyle of CORNER_STYLES) {

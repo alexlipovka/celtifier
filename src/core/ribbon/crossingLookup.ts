@@ -17,11 +17,19 @@ export function stepEndSegmentIndex(strand: StrandCurve, stepIndex: number): num
   return strand.stepEndSegmentIndices?.[stepIndex] ?? stepIndex;
 }
 
+export function stepCount(strand: StrandCurve): number {
+  return strand.stepEndSegmentIndices?.length ?? strand.segments.length;
+}
+
+export function stepSegmentRange(strand: StrandCurve, stepIndex: number): readonly [first: number, last: number] {
+  const first = stepIndex === 0 ? 0 : stepEndSegmentIndex(strand, stepIndex - 1) + 1;
+  return [first, stepEndSegmentIndex(strand, stepIndex)];
+}
+
 /** Segments of `strand` that make up strand step `stepIndex`, in travel order. */
 export function stepSegments(strand: StrandCurve, stepIndex: number): readonly CubicBezier[] {
-  const end = stepEndSegmentIndex(strand, stepIndex);
-  const start = stepIndex === 0 ? 0 : stepEndSegmentIndex(strand, stepIndex - 1) + 1;
-  return strand.segments.slice(start, end + 1);
+  const [first, last] = stepSegmentRange(strand, stepIndex);
+  return strand.segments.slice(first, last + 1);
 }
 
 /** The whole path of `bridge`, in travel order of the over-strand. */

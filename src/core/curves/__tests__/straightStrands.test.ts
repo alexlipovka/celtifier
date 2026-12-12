@@ -118,6 +118,21 @@ describe("straight strands", () => {
     }
   });
 
+  for (const [reason, sectors, weaveAngleDeg] of [
+    ["inside the face but farther than the chord", 4, 20],
+    ["within the chord but outside the face", 3, 60],
+  ] as const) {
+    test(`tangents meeting ${reason} keep the curved step`, () => {
+      const mesh = generatePolarRingMesh({ rings: 2, sectors });
+      const between = (strandStyle: RibbonParams["strandStyle"]) =>
+        steps(mesh, { strandStyle, weaveAngleDeg })
+          .filter((s) => s.from === "cross" && s.to === "cross")
+          .map((s) => s.path);
+      expect(between("straight").length).toBeGreaterThan(0);
+      expect(between("straight")).toEqual(between("curved"));
+    });
+  }
+
   for (const cornerStyle of ["sharp", "pike", "pinched", "arc"] as const) {
     test(`${cornerStyle} wall corners keep their own approach curves and join the straight runs smoothly`, () => {
       const mesh = generateHexagonalMesh({ rows: 3, cols: 3, radius: 60 });

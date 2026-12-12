@@ -9,7 +9,7 @@ import {
   splitCubicBezier,
 } from "../math/index.ts";
 import type { CubicBezier, Vec2 } from "../math/index.ts";
-import { resolveBridgeSegmentIndices } from "../ribbon/index.ts";
+import { resolveBridgeSegmentIndices, stepCount, stepSegmentRange } from "../ribbon/index.ts";
 import type { KnotGeometry } from "../ribbon/index.ts";
 import type { MeshQualityConfig } from "./params.ts";
 import { buildCrossSectionProfile, type ProfileVertex2d } from "./profiles.ts";
@@ -188,13 +188,12 @@ interface SpanRamp {
 function buildSpanRamps(strand: StrandCurve, zTargets: readonly number[]): SpanRamp[] {
   const { segments } = strand;
   const n = segments.length;
-  const ends = strand.stepEndSegmentIndices ?? segments.map((_, i) => i);
   const ramps: SpanRamp[] = [];
-  let start = 0;
-  for (const end of ends) {
-    const z0 = zTargets[start]!;
-    const z1 = zTargets[(end + 1) % n]!;
-    const lengths = segments.slice(start, end + 1).map((seg) => approxCubicBezierLength(seg));
+  for (let step = 0; step < stepCount(strand); step++) {
+    const [first, last] = stepSegmentRange(strand, step);
+    const z0 = zTargets[first]!;
+    const z1 = zTargets[(last + 1) % n]!;
+    const lengths = segments.slice(first, last + 1).map((seg) => approxCubicBezierLength(seg));
     const total = lengths.reduce((sum, l) => sum + l, 0);
     let covered = 0;
     lengths.forEach((l, k) => {
@@ -202,7 +201,6 @@ function buildSpanRamps(strand: StrandCurve, zTargets: readonly number[]): SpanR
       covered += l;
       ramps.push({ z0, z1, u0, u1: k === lengths.length - 1 ? 1 : covered / total });
     });
-    start = end + 1;
   }
   return ramps;
 }
