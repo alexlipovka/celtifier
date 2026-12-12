@@ -167,9 +167,9 @@ export class Canvas2DPathCache {
     readonly paths: Map<string, Path2D | null>;
   } | null = null;
 
-  /** The area to fill for `layer` where its ribbon changes width, or null where a stroke of one width paints it. */
+  /** The area to fill for `layer` where its ribbon changes width or has a cat's ear, or null where a plain stroke paints it. */
   getTaperedFill(
-    derived: DerivedKnotState,
+    derived: Pick<DerivedKnotState, "geometry" | "geometryVersion">,
     interlaced: InterlacedKnotPaths | null,
     stroke: RibbonStrokeStyle,
     { pass, index, role }: TaperedLayer,

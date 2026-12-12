@@ -11,11 +11,13 @@ import {
   widthScaleAt,
 } from "../math/index.ts";
 import type { CubicBezier, Vec2 } from "../math/index.ts";
-import { resolveBridgeSegmentIndices, stepCount, stepSegmentRange } from "../ribbon/index.ts";
+import { hasEar, resolveBridgeSegmentIndices, sampleEar, stepCount, stepSegmentRange } from "../ribbon/index.ts";
 import type { KnotGeometry } from "../ribbon/index.ts";
 import type { EndCapStyle } from "../style/index.ts";
 import { miterSection, planBendSections } from "./bends.ts";
 import type { Bend, BendRun, BendSection } from "./bends.ts";
+import { fitShellToEars } from "./earSweep.ts";
+import type { EarSample, EarShell } from "./earSweep.ts";
 import type { MeshQualityConfig } from "./params.ts";
 import { buildCrossSectionProfile, type ProfileVertex2d } from "./profiles.ts";
 import type { BoundingBox3d, ExtrusionProfile, TriangleMesh } from "./types.ts";
@@ -37,6 +39,9 @@ export interface SpanSample {
   readonly skew?: number;
   /** Width scale of the strand here; 1 when omitted. */
   readonly width?: number;
+  readonly ear?: EarSample;
+  /** A corner here is mitered however sharp it is. */
+  readonly isTip?: boolean;
 }
 
 export interface SweepRing {
@@ -54,6 +59,7 @@ export interface SweepRing {
   readonly isMiter: boolean;
   /** Width scale of the strand here; 1 when omitted. */
   readonly width?: number;
+  readonly ear?: EarSample;
   /** Scale of the cross-section: `width`, or less where a tight turn needs it inner-safe. */
   widthScale: number;
 }
@@ -202,9 +208,10 @@ function sampleSpan3d(
   { z0, z1, u0, u1 }: SpanRamp,
   chordTolerance: number,
   minSamples: number,
+  ribbonHalfWidth: number,
 ): SpanSample[] {
   const tolSq = chordTolerance * chordTolerance;
-  const tValues: number[] = [0];
+  let tValues: number[] = [0];
 
   // Uniform baseline intervals ensure smooth Z-wave sampling even on straight XY spans.
   const baseSteps = Math.max(2, minSamples);
@@ -222,6 +229,11 @@ function sampleSpan3d(
       rem = split.right;
     }
     collectFlatParams(piece, tStart, tEnd, tolSq, MAX_ADAPTIVE_DEPTH, tValues);
+  }
+
+  if (hasEar(seg)) {
+    const earParams = sampleEar(seg, ribbonHalfWidth, chordTolerance);
+    tValues = [...new Set([...tValues, ...earParams])].sort((a, b) => a - b);
   }
 
   const samples: SpanSample[] = new Array<SpanSample>(tValues.length);
@@ -257,7 +269,8 @@ function sampleSpan3d(
       }
     }
 
-    const sample = { x: xy.x, y: xy.y, z, tx, ty, tz };
+    const ear = hasEar(seg) ? { segment: seg, params: tValues, index: i } : undefined;
+    const sample = { x: xy.x, y: xy.y, z, tx, ty, tz, ear };
     samples[i] = seg.taper ? { ...sample, width: widthScaleAt(seg, t) } : sample;
   }
   return samples;
@@ -285,6 +298,7 @@ function makeFrameFromTangent(sample: SpanSample, isMiter = false): SweepRing {
     bz: bLen > 1e-12 ? bz / bLen : 1,
     isMiter,
     width: sample.width,
+    ear: sample.ear,
     widthScale: sample.width ?? 1,
   };
 }
@@ -520,6 +534,7 @@ function buildSweepRingsForStrand(
       ramps[i]!,
       chordTol,
       quality.minSamplesPerSpan,
+      ribbonWidth / 2,
     );
   }
   return buildSweepRingsForSpans(rawSpans, ribbonWidth, quality, {
@@ -569,7 +584,7 @@ export function buildSweepRingsForSpans(
     const turnAngle = Math.acos(bendCos(bend));
     const lenIn = spanLengths[(j - 1 + n) % n]!;
     const lenOut = spanLengths[j]!;
-    if (turnAngle <= MITER_MAX_ANGLE_RAD) {
+    if (turnAngle <= MITER_MAX_ANGLE_RAD || corner.isTip) {
       // Check how much span remains behind/ahead of the miter plane
       const minClearance = Math.max(1e-4 * ribbonWidth, halfWidths[j]! * Math.tan(turnAngle * 0.5) * 1.05);
       if (minClearance <= 0.45 * lenIn && minClearance <= 0.45 * lenOut) {
@@ -729,6 +744,8 @@ export interface SweepProfileOptions {
   readonly endCap?: EndCapStyle;
   readonly profileKind?: ExtrusionProfile;
   readonly capSteps?: number;
+  /** Overrides the horizontal position of a cross-section point, given its ring and lateral offset. */
+  readonly placeAt?: EarShell["placeAt"];
 }
 
 function ringTravelUnit(ring: SweepRing): Vec3 {
@@ -881,8 +898,9 @@ export function sweepRingsWithProfile(
       const u = (pt.u + uOffset) * s;
       const v = pt.v;
       const idx = (i * profCount + j) * 3;
-      positionsArr[idx] = ring.cx + u * ring.nx + v * ring.bx;
-      positionsArr[idx + 1] = ring.cy + u * ring.ny + v * ring.by;
+      const placed = options.placeAt?.(ring, pt.u + uOffset);
+      positionsArr[idx] = (placed?.x ?? ring.cx + u * ring.nx) + v * ring.bx;
+      positionsArr[idx + 1] = (placed?.y ?? ring.cy + u * ring.ny) + v * ring.by;
       positionsArr[idx + 2] = ring.cz + v * ring.bz;
     }
   }
@@ -955,7 +973,9 @@ export function sweepStrandMeshes(
   const capSteps = Math.max(4, Math.ceil(quality.domeSegments * 0.5));
   return railConfigs.map((rail) => {
     const prof = buildCrossSectionProfile(profile, rail.halfWidth, halfThickness, radialSegments);
-    return sweepRingsWithProfile(rings, prof, rail.uOffset, {
+    const shell = fitShellToEars(rings, ribbonWidth / 2, rail);
+    return sweepRingsWithProfile(shell.rings, prof, rail.uOffset, {
+      placeAt: shell.placeAt,
       closed: strand.closed,
       endCap,
       profileKind: profile,

@@ -20,8 +20,9 @@ type Ring = readonly Vec2[];
 const SMOOTH_TURN_COS = Math.cos(Math.PI / 18);
 const MIN_SPACING = 1e-9;
 
-export function isTapered(points: readonly RibbonPoint[]): boolean {
-  return points.some((p) => p.widthScale !== undefined);
+/** Whether the ribbon along `points` is more than a stroke of one width and one corner join. */
+export function needsOutline(points: readonly RibbonPoint[]): boolean {
+  return points.some((p) => p.widthScale !== undefined || p.isTip);
 }
 
 /** The largest width scale anywhere on `geometry`'s strands, at least 1. */
@@ -113,9 +114,9 @@ export function buildTaperedOutline(
       { tan: before, norm: normIn },
       { tan: after, norm: normOut },
       outer * halfWidth,
-      cornerJoin,
+      center.isTip ? "miter" : cornerJoin,
       chordTolerance,
-      miterLimit,
+      center.isTip ? Infinity : miterLimit,
     );
     const outerPoints = [edgePoint(normIn, outer), ...fill, edgePoint(normOut, outer)];
     left.push(inner === 1 ? innerPoints : outerPoints);

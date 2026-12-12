@@ -1,7 +1,7 @@
 import { resolveRibbonParams, trimStrandCurveEnds } from "../curves/index.ts";
 import { cubicBezierBounds } from "../math/index.ts";
 import type { BoundingBox, CubicBezier, Vec2 } from "../math/index.ts";
-import { bridgeSegments, buildInterlacedRailGeometry, buildLayerOutline, maxWidthScale } from "../ribbon/index.ts";
+import { bridgeSegments, buildInterlacedRailGeometry, buildLayerOutline, earTip, hasEar, maxWidthScale } from "../ribbon/index.ts";
 import type { KnotGeometry, LayerPath } from "../ribbon/index.ts";
 import {
   DEFAULT_MITER_LIMIT,
@@ -139,10 +139,15 @@ export function exportToSvg(geometry: KnotGeometry, options?: SvgExportOptions):
   const bounds = computeGeometryBounds(geometry);
   const widestScale = maxWidthScale(geometry);
   const margin = padding + params.ribbonWidth * widestScale * 0.5 + params.crossingGap;
-  const vbMinX = bounds ? bounds.minX - margin : 0;
-  const vbMinY = bounds ? bounds.minY - margin : 0;
-  const vbWidth = bounds ? bounds.maxX - bounds.minX + 2 * margin : 2 * padding;
-  const vbHeight = bounds ? bounds.maxY - bounds.minY + 2 * margin : 2 * padding;
+  const tips = geometry.strands.flatMap(({ segments }) =>
+    segments.filter(hasEar).map((segment) => earTip(segment, params.ribbonWidth / 2)),
+  );
+  const tipsX = tips.map(({ x }) => x);
+  const tipsY = tips.map(({ y }) => y);
+  const vbMinX = bounds ? Math.min(bounds.minX - margin, ...tipsX.map((x) => x - padding)) : 0;
+  const vbMinY = bounds ? Math.min(bounds.minY - margin, ...tipsY.map((y) => y - padding)) : 0;
+  const vbWidth = bounds ? Math.max(bounds.maxX + margin, ...tipsX.map((x) => x + padding)) - vbMinX : 2 * padding;
+  const vbHeight = bounds ? Math.max(bounds.maxY + margin, ...tipsY.map((y) => y + padding)) - vbMinY : 2 * padding;
 
   const viewBox = `${formatSvgNumber(vbMinX)} ${formatSvgNumber(vbMinY)} ${formatSvgNumber(vbWidth)} ${formatSvgNumber(vbHeight)}`;
   const lines: string[] = [

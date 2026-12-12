@@ -16,9 +16,11 @@ import {
 import type { CubicBezier, Vec2 } from "../math/index.ts";
 import {
   bridgeSegments,
+  buildEarPatch,
   buildInterlacedRailGeometry,
   buildTaperedOutline,
-  isTapered,
+  hasEar,
+  needsOutline,
   lerpRibbonPoint,
   maxWidthScale,
   pointAtArcLen,
@@ -91,7 +93,7 @@ function ribbonPaths64(
   { scale, cornerJoin, joinType, miterLimit, chordTolerance }: Omit<RibbonOffsetContext, "halfWidth64">,
   halfWidth64At: (widthScale: number) => number,
 ): Paths64 {
-  if (isTapered(pts)) {
+  if (needsOutline(pts)) {
     return buildTaperedOutline(pts, (widthScale) => halfWidth64At(widthScale) / scale, {
       closed,
       cornerJoin,
@@ -439,6 +441,28 @@ function offsetAndSubtractMask(
   return out;
 }
 
+/** What cat's ears on `segments` add to the ribbon or slit beside them. */
+function earPatches64(
+  segments: readonly CubicBezier[],
+  halfWidth: number,
+  offsetCtx: Pick<RibbonOffsetContext, "scale" | "chordTolerance" | "ribbonWidth">,
+  clipMasks: Paths64 = [],
+): Paths64 {
+  const patches = segments
+    .filter(hasEar)
+    .map((segment) =>
+      buildEarPatch(segment, offsetCtx.ribbonWidth / 2, (widthScale) => halfWidth * widthScale, offsetCtx.chordTolerance),
+    )
+    .filter((patch) => patch !== null)
+    .map((patch) => toPath64(patch, offsetCtx.scale, true));
+  if (patches.length === 0 || clipMasks.length === 0) {
+    return patches;
+  }
+  const out: Paths64 = [];
+  collectTreePaths64(booleanPaths64(ClipType.Difference, patches, clipMasks, FillRule.NonZero), out);
+  return out;
+}
+
 function buildStrandSolidPaths64(
   strand: StrandCurve,
   underCrossings: readonly ResolvedCrossingBridge[],
@@ -462,13 +486,16 @@ function buildStrandSolidPaths64(
     const rawPts = flattenBezierSegments(expandedSegs, offsetCtx.chordTolerance, strand.closed);
     const ext = !strand.closed ? (offsetCtx.extendOpenEnds ?? 0) : 0;
     const pts = ext > 0 ? extendPolylineEnds(rawPts, ext, ext) : rawPts;
-    return ribbonPaths64(
-      pts,
-      strand.closed,
-      offsetCtx.endCap,
-      offsetCtx,
-      (widthScale) => offsetCtx.halfWidth64 * widthScale,
-    );
+    return [
+      ...ribbonPaths64(
+        pts,
+        strand.closed,
+        offsetCtx.endCap,
+        offsetCtx,
+        (widthScale) => offsetCtx.halfWidth64 * widthScale,
+      ),
+      ...earPatches64(strand.segments, offsetCtx.halfWidth64 / offsetCtx.scale, offsetCtx),
+    ];
   }
 
   const crossingAtJunction = new Map<number, ResolvedCrossingBridge>();
@@ -502,6 +529,10 @@ function buildStrandSolidPaths64(
     const startMasks = cStart?.cutoutMask64 ?? [];
     const endMasks = cEnd?.cutoutMask64 ?? [];
     const m = span.length;
+    const spanSegments = span.flatMap((group) => group.map((idx) => strand.segments[idx]!));
+    accumulatedPaths64.push(
+      ...earPatches64(spanSegments, offsetCtx.halfWidth64 / offsetCtx.scale, offsetCtx, [...startMasks, ...endMasks]),
+    );
 
     // 1-group span: starts at cStart (or free start) and ends at cEnd (or free end), no over-pass inside.
     if (m === 1) {
@@ -1308,10 +1339,14 @@ export function buildKnotSilhouettePolygons(
   const closedPaths64: Paths64 = [];
   const openPaths64: Paths64 = [];
   const basePaths64: Paths64 = [];
+  const { chordTolerance } = resolvedOptions;
 
   for (const strand of nonEmptyStrands) {
+    basePaths64.push(
+      ...earPatches64(strand.segments, params.ribbonWidth / 2, { scale, chordTolerance, ribbonWidth: params.ribbonWidth }),
+    );
     const pts = flattenStrandCurve(strand, resolvedOptions.chordTolerance);
-    if (isTapered(pts)) {
+    if (needsOutline(pts)) {
       const rings = buildTaperedOutline(pts, (widthScale) => params.ribbonWidth * 0.5 * widthScale, {
         closed: strand.closed,
         cornerJoin: resolvedOptions.cornerJoin,

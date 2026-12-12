@@ -8,6 +8,8 @@ export {
   stepSegmentRange,
 } from "./crossingLookup.ts";
 export type { BridgeSegmentIndices } from "./crossingLookup.ts";
+export { buildEarLine, buildEarPatch, earTip, hasEar, sampleEar } from "./catsEar.ts";
+export type { EarLine, EarSegment } from "./catsEar.ts";
 export { cutFolds } from "./cutFolds.ts";
 export { buildInterlacedRailGeometry } from "./interlacedRails.ts";
 export type {
@@ -22,7 +24,7 @@ export { lerpRibbonPoint, ribbonPoint } from "./ribbonPoint.ts";
 export type { RibbonPoint } from "./ribbonPoint.ts";
 export { buildLayerOutline } from "./layerOutline.ts";
 export type { LayerPaint, LayerPath } from "./layerOutline.ts";
-export { buildTaperedOutline, isTapered, maxWidthScale } from "./taperedOutline.ts";
+export { buildTaperedOutline, needsOutline, maxWidthScale } from "./taperedOutline.ts";
 export type { TaperedOutlineOptions } from "./taperedOutline.ts";
 export { pointAtArcLen, sampleArcRange, wrapArcLen } from "./railSampling.ts";
 export type { ArcLengthLoop, ArcSample } from "./railSampling.ts";

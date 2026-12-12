@@ -3,9 +3,10 @@ import { approxCubicBezierLength, collectFlatParams, evalCubicBezier, widthScale
 import type { CubicBezier, Vec2 } from "../math/index.ts";
 import { ribbonLayerWidth } from "../style/index.ts";
 import type { RibbonLayerRole, RibbonStrokeStyle } from "../style/index.ts";
+import { buildEarPatch, hasEar } from "./catsEar.ts";
 import { ribbonPoint } from "./ribbonPoint.ts";
 import type { RibbonPoint } from "./ribbonPoint.ts";
-import { buildTaperedOutline, isTapered } from "./taperedOutline.ts";
+import { buildTaperedOutline, needsOutline } from "./taperedOutline.ts";
 
 const MAX_FLATTEN_DEPTH = 10;
 
@@ -33,8 +34,8 @@ function flattenSegments(segments: readonly CubicBezier[], chordTolerance: numbe
 }
 
 /**
- * Rings that fill one paint layer of a path whose width changes, by the nonzero rule; null when the width is the same
- * all along, so that a plain stroke paints it.
+ * Rings that fill one paint layer of a path whose width changes or that has cat's ears, by the nonzero rule; null when
+ * a plain stroke paints it.
  */
 export function buildLayerOutline(
   path: LayerPath,
@@ -44,13 +45,14 @@ export function buildLayerOutline(
   roundCaps: boolean,
 ): (readonly Vec2[])[] | null {
   const chordTolerance = Math.max(1e-4, Math.min(0.05, params.ribbonWidth * 0.02));
-  if ("segments" in path ? !path.segments.some((s) => s.taper) : !isTapered(path.points)) {
+  if ("segments" in path ? !path.segments.some((s) => s.taper || s.ear) : !needsOutline(path.points)) {
     return null;
   }
   const points = "segments" in path ? flattenSegments(path.segments, chordTolerance) : path.points;
-  return buildTaperedOutline(
-    points,
-    (widthScale) => ribbonLayerWidth(role, stroke, params.ribbonWidth * widthScale, params.crossingGap) / 2,
-    { closed, cornerJoin: stroke.cornerJoin, chordTolerance, roundCaps },
-  );
+  const halfWidthAt = (widthScale: number): number =>
+    ribbonLayerWidth(role, stroke, params.ribbonWidth * widthScale, params.crossingGap) / 2;
+  const outline = buildTaperedOutline(points, halfWidthAt, { closed, cornerJoin: stroke.cornerJoin, chordTolerance, roundCaps });
+  const ears = "segments" in path ? path.segments.filter(hasEar) : [];
+  const patches = ears.map((segment) => buildEarPatch(segment, params.ribbonWidth / 2, halfWidthAt, chordTolerance));
+  return [...outline, ...patches.filter((patch) => patch !== null)];
 }

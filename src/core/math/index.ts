@@ -11,7 +11,7 @@ export {
   splitCubicBezier,
   widthScaleAt,
 } from "./bezier.ts";
-export type { BezierOrdinates, BoundingBox, CubicBezier } from "./bezier.ts";
+export type { BezierOrdinates, BoundingBox, CatsEar, CubicBezier } from "./bezier.ts";
 export {
   convexPolygonsOverlap,
   isConvexPolygon,

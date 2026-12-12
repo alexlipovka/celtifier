@@ -124,7 +124,14 @@ describe("project schema v2", () => {
     expect(upgraded).toEqual({
       ...v1,
       version: 2,
-      ribbon: { ...v1.ribbon, vertexCornerStyle: "inherit", smoothing: 0, strandStyle: "curved", crossingAngleMode: "auto" },
+      ribbon: {
+        ...v1.ribbon,
+        vertexCornerStyle: "inherit",
+        earReach: 0.8,
+        smoothing: 0,
+        strandStyle: "curved",
+        crossingAngleMode: "auto",
+      },
       cornerOverrides: [],
       vertexCornerOverrides: [],
       ribbonStroke: DEFAULT_RIBBON_STROKE_STYLE,

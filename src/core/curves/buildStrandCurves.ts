@@ -588,11 +588,16 @@ function buildVertexCorner(
   a1Bowed: boolean,
   a2: Vec2,
   a2Bowed: boolean,
-  tension: number,
+  { tension, earReach }: RibbonParams,
 ): CubicBezier[] {
   const { vertex, wallForward1, wallForward2 } = frame;
   if (style === "round") {
     return [makeCubic(a1, wallForward1, 1, a2, wallForward2, 1, tension)];
+  }
+  if (style === "catsEar") {
+    const round = makeCubic(a1, wallForward1, 1, a2, wallForward2, 1, tension);
+    const side = cross(wallForward1, wallForward2) > 0 ? -1 : 1;
+    return [earReach > 0 ? { ...round, ear: { vertex, side, reach: earReach } } : round];
   }
   if (style === "bevel") {
     return [makeBevel(a1, a1Bowed ? wallForward1 : null, a2, a2Bowed ? wallForward2 : null)];
@@ -961,7 +966,7 @@ function buildCurveForStrand(
           bowed[i]!,
           anchors[nextIdx]!,
           bowed[nextIdx]!,
-          params.tension,
+          params,
         ),
       );
     } else {

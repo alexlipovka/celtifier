@@ -4,6 +4,8 @@ import type { Vec2 } from "../math/index.ts";
 /** A point of a flattened strand, rail or bridge; its ribbon has the global width when `widthScale` is omitted. */
 export interface RibbonPoint extends Vec2 {
   readonly widthScale?: number;
+  /** The ribbon's outer edge comes to a sharp point here, whatever the corner join. */
+  readonly isTip?: boolean;
 }
 
 export function ribbonPoint({ x, y }: Vec2, widthScale: number | undefined): RibbonPoint {

@@ -10,6 +10,7 @@ import {
   generatePerspectiveMesh,
   generatePrimeKnotMesh,
   meshToProjectData,
+  resolveRibbonStrokeStyle,
   solveKnot,
 } from "../../../core/index.ts";
 import type { VertexPair } from "../../../core/index.ts";
@@ -80,6 +81,31 @@ afterEach(() => {
 });
 
 describe("Canvas2DPathCache", () => {
+  test("fills the strand up to the tips of its cat's ears, and again when their reach changes", () => {
+    const ctx = createEditorContext(createInitialProject());
+    const cache = new Canvas2DPathCache();
+    const stroke = resolveRibbonStrokeStyle();
+    const { vertices } = ctx.doc.getState().project;
+    const left = Math.min(...vertices.map((v) => v.x));
+    const top = Math.min(...vertices.map((v) => v.y));
+    const distanceToCorner = (): number | null => {
+      const derived = ctx.doc.getState().getDerived();
+      const fills = derived.geometry.strands.map((_, index) =>
+        cache.getTaperedFill(derived, null, stroke, { pass: "strand", index, role: "stroke" }),
+      );
+      if (fills.includes(null)) return null;
+      const points = fills.flatMap((path) => (path as unknown as FakePath2D).commands.filter((c) => c.args.length === 2));
+      return Math.min(...points.map(({ args: [x, y] }) => Math.hypot(x! - left, y! - top)));
+    };
+    expect(distanceToCorner()).toBeNull();
+
+    ctx.doc.getState().setRibbonParams({ vertexCornerStyle: "catsEar", earReach: 0.5 });
+    const halfway = distanceToCorner()!;
+    ctx.doc.getState().setRibbonParams({ earReach: 1 });
+    expect(halfway).toBeGreaterThan(3);
+    expect(distanceToCorner()).toBeCloseTo(0, 6);
+  });
+
   test("builds closed strand Path2D and bridge Path2D and caches strictly by geometryVersion", () => {
     const ctx = createEditorContext(createInitialProject());
     const cache = new Canvas2DPathCache();

@@ -25,6 +25,8 @@ import {
 import type { Vec2 } from "../math/index.ts";
 import { computeRailMetrics, DEFAULT_MITER_LIMIT, resolveRibbonStrokeStyle } from "../style/index.ts";
 import type { CornerJoin, RailMetrics } from "../style/index.ts";
+import { buildEarLine, hasEar, sampleEar } from "./catsEar.ts";
+import type { EarSegment } from "./catsEar.ts";
 import { resolveBridgeSegmentIndices } from "./crossingLookup.ts";
 import { cutFolds } from "./cutFolds.ts";
 import { buildArcLengthLoop, sampleArcRange, wrapArcLen } from "./railSampling.ts";
@@ -195,12 +197,25 @@ function isInnerSide(
   return dot(across, scale(endIn.norm, side)) >= 0;
 }
 
+/** The rail whose outer edge is the sharpened outline along `segment`. */
+function buildEarRail(segment: EarSegment, railOffset: number, railHalfWidth: number, chordTolerance: number): RibbonPoint[] {
+  const halfWidth = railOffset + railHalfWidth;
+  const params = sampleEar(segment, halfWidth, chordTolerance);
+  const line = buildEarLine(segment, params, halfWidth, (widthScale) => railHalfWidth * widthScale);
+  const tip = line.indexOf[line.tipSample]!;
+  return line.points.map((pt, i) => {
+    const sample = i === tip ? line.tipSample : line.indexOf.indexOf(i);
+    const point = ribbonPoint(pt, segment.taper && widthScaleAt(segment, params[sample]!));
+    return i === tip ? { ...point, isTip: true } : point;
+  });
+}
+
 function buildRailForStrandSide(
   strand: StrandCurve,
   strandIndex: number,
   side: RailSide,
   spans: readonly (readonly CenterSample[])[],
-  railOffset: number,
+  { railOffset, railHalfWidth }: RailMetrics,
   cornerJoin: CornerJoin,
   chordTolerance: number,
 ): BuiltRailData {
@@ -241,6 +256,11 @@ function buildRailForStrandSide(
       pushPoint(offsetPoint(span[0]!), corner?.isInner);
     }
     const junction = points.length - 1;
+    const segment = strand.segments[j]!;
+    if (hasEar(segment) && segment.ear.side === side) {
+      buildEarRail(segment, railOffset, railHalfWidth, chordTolerance).forEach((pt) => pushPoint(pt));
+      return junction;
+    }
     for (let k = 1; k < span.length; k++) {
       const railChord = sub(offsetPoint(span[k]!), offsetPoint(span[k - 1]!));
       pushPoint(offsetPoint(span[k]!), dot(railChord, sub(span[k]!.pt, span[k - 1]!.pt)) < 0);
@@ -507,7 +527,7 @@ export function buildInterlacedRailGeometry(
       strandIdx,
       1,
       spans,
-      metrics.railOffset,
+      metrics,
       stroke.cornerJoin,
       chordTolerance,
     );
@@ -516,7 +536,7 @@ export function buildInterlacedRailGeometry(
       strandIdx,
       -1,
       spans,
-      metrics.railOffset,
+      metrics,
       stroke.cornerJoin,
       chordTolerance,
     );

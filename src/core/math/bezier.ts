@@ -6,8 +6,19 @@ export interface CubicBezier {
   readonly p1: Vec2;
   readonly p2: Vec2;
   readonly p3: Vec2;
+  /** Sharpens the ribbon's outer outline along the curve; the curve itself and the inner outline stay round. */
+  readonly ear?: CatsEar;
   /** Bezier ordinates of the ribbon's width scale along the curve; the scale is 1 throughout when omitted. */
   readonly taper?: BezierOrdinates;
+}
+
+export interface CatsEar {
+  /** The mesh vertex the tip points at. */
+  readonly vertex: Vec2;
+  /** Side of the curve the vertex is on: 1 for the left of its direction, -1 for the right. */
+  readonly side: 1 | -1;
+  /** Where the tip lies between the middle of the round outline (0) and the vertex (1). */
+  readonly reach: number;
 }
 
 export type BezierOrdinates = readonly [number, number, number, number];

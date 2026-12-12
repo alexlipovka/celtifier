@@ -221,24 +221,24 @@ function drawStyledKnot(
   paths: Omit<CachedKnotPaths, "geometryVersion">,
   outlinedFillPaths: readonly (Path2D | null)[] | null,
   interlaced: InterlacedKnotPaths | null,
-  params: Pick<RibbonParams, "ribbonWidth" | "crossingGap">,
-  derived: DerivedKnotState,
+  /** What `paths` were built from. */
+  drawn: Pick<DerivedKnotState, "geometry" | "geometryVersion">,
+  pathCache: Canvas2DPathCache,
+  project: ProjectData,
   colors: ResolvedCanvasColors,
   highlightedStrandId: string | null,
-  /** Present when `paths` are those of `derived`, whose strands may change width. */
-  pathCache?: Canvas2DPathCache,
 ): void {
-  const stroke = resolveRibbonStrokeStyle(derived.project.ribbonStroke);
-  const widestScale = pathCache ? maxWidthScale(derived.geometry) : 1;
-  const hasWidths = derived.geometry.strands.some((s) => s.segments.some((seg) => seg.taper));
+  const stroke = resolveRibbonStrokeStyle(project.ribbonStroke);
+  const { params } = drawn.geometry;
+  const hasOutlines = drawn.geometry.strands.some((s) => s.segments.some((seg) => seg.taper || seg.ear));
   const { bridges } = interlaced ?? paths;
   const ops = planKnotRibbonStrokes({
     strands: paths.strands,
     rails: interlaced?.rails,
     bridges,
-    strandColors: resolveStrandColors(derived.project.style, paths.strands.length, colors),
+    strandColors: resolveStrandColors(project.style, paths.strands.length, colors),
     ribbonWidth: params.ribbonWidth,
-    maxWidthScale: widestScale,
+    maxWidthScale: maxWidthScale(drawn.geometry),
     crossingGap: params.crossingGap,
     stroke,
     inkColor: colors.inkColor,
@@ -261,12 +261,12 @@ function drawStyledKnot(
       return bridges[op.index]?.path;
     },
     (op) => {
-      if (!pathCache || !hasWidths || op.pass === "centerline" || op.pass === "bridgeCenterline") {
+      if (!hasOutlines || op.pass === "centerline" || op.pass === "bridgeCenterline") {
         return null;
       }
       const pass = op.pass === "halo" ? "bridge" : op.pass;
       const role = op.pass === "halo" ? "halo" : op.role!;
-      return pathCache.getTaperedFill(derived, interlaced, stroke, { pass, index: op.index, role });
+      return pathCache.getTaperedFill(drawn, interlaced, stroke, { pass, index: op.index, role });
     },
     stroke.cornerJoin,
   );
@@ -296,11 +296,11 @@ function drawKnotRibbons(
     pathCache.getPaths(derived),
     outlinedFillPaths,
     interlaced,
-    derived.geometry.params,
     derived,
+    pathCache,
+    derived.project,
     colors,
     highlightedStrandId,
-    pathCache,
   );
 }
 
@@ -346,6 +346,11 @@ const CORNER_GLYPHS: Readonly<Record<CornerStyle | VertexCornerStyle, GlyphTrace
       { x: -k, y: -r }, { x: k, y: -r }, { x: r, y: -k }, { x: r, y: k },
       { x: k, y: r }, { x: -k, y: r }, { x: -r, y: k }, { x: -r, y: -k },
     ]);
+  },
+  catsEar: (ctx2d, c, r) => {
+    ctx2d.arc(c.x, c.y, r, 0, Math.PI * 1.5);
+    ctx2d.lineTo(c.x + r, c.y - r);
+    ctx2d.closePath();
   },
 };
 
@@ -525,6 +530,7 @@ function drawCoonsStaging(
     paths: Omit<CachedKnotPaths, "geometryVersion">;
     interlaced: InterlacedKnotPaths | null;
     geometry: KnotGeometry;
+    pathCache: Canvas2DPathCache;
   } | null,
   derived: DerivedKnotState,
   bounds: BoundingBox,
@@ -543,8 +549,9 @@ function drawCoonsStaging(
       preview.paths,
       null,
       preview.interlaced,
-      preview.geometry.params,
-      derived,
+      { geometry: preview.geometry, geometryVersion: 0 },
+      preview.pathCache,
+      derived.project,
       colors,
       null,
     );
@@ -1251,6 +1258,7 @@ export class Canvas2DRenderer {
       paths: Omit<CachedKnotPaths, "geometryVersion">;
       interlaced: InterlacedKnotPaths | null;
       geometry: KnotGeometry;
+      pathCache: Canvas2DPathCache;
     } | null;
   } | null = null;
 
@@ -1473,6 +1481,7 @@ export class Canvas2DRenderer {
                 ? buildInterlacedKnotPaths(geometry, stroke.doubleGapRatio, stroke.cornerJoin)
                 : null,
             geometry,
+            pathCache: new Canvas2DPathCache(),
           };
     this.coonsPreview = { draft, ribbon, interlacedKey, value };
     return value;

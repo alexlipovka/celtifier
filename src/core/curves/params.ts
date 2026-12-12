@@ -14,6 +14,7 @@ export const DEFAULT_RIBBON_PARAMS: RibbonParams = {
   tension: 0.55,
   cornerStyle: "round",
   vertexCornerStyle: "inherit",
+  earReach: 0.8,
   smoothing: 0,
   strandStyle: "curved",
   crossingAngleMode: "auto",
@@ -29,6 +30,7 @@ export const VERTEX_CORNER_STYLES: readonly VertexCornerStyle[] = [
   "pike",
   "pinched",
   "bevel",
+  "catsEar",
 ];
 export const STRAND_STYLES: readonly StrandStyle[] = ["curved", "straight"];
 export const CROSSING_ANGLE_MODES: readonly CrossingAngleMode[] = ["auto", "manual"];
@@ -79,6 +81,7 @@ export function resolveRibbonParams(params?: Partial<RibbonParams>): RibbonParam
       params?.vertexCornerStyle !== undefined
         ? params.vertexCornerStyle
         : DEFAULT_RIBBON_PARAMS.vertexCornerStyle,
+    earReach: params?.earReach !== undefined ? params.earReach : DEFAULT_RIBBON_PARAMS.earReach,
     smoothing: params?.smoothing !== undefined ? params.smoothing : DEFAULT_RIBBON_PARAMS.smoothing,
     strandStyle: params?.strandStyle !== undefined ? params.strandStyle : DEFAULT_RIBBON_PARAMS.strandStyle,
     crossingAngleMode:
@@ -111,13 +114,11 @@ export function resolveRibbonParams(params?: Partial<RibbonParams>): RibbonParam
   ) {
     throw new Error(`tension must be a finite number in (0, 1.5], received ${String(resolved.tension)}`);
   }
-  if (
-    typeof resolved.smoothing !== "number" ||
-    !Number.isFinite(resolved.smoothing) ||
-    resolved.smoothing < 0 ||
-    resolved.smoothing > 1
-  ) {
-    throw new Error(`smoothing must be a finite number in [0, 1], received ${String(resolved.smoothing)}`);
+  for (const key of ["smoothing", "earReach"] as const) {
+    const value = resolved[key];
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 1) {
+      throw new Error(`${key} must be a finite number in [0, 1], received ${String(value)}`);
+    }
   }
   if (!isCornerStyle(resolved.cornerStyle)) {
     throw new Error(`cornerStyle must be ${formatChoices(CORNER_STYLES)}, received ${String(resolved.cornerStyle)}`);

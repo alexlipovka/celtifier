@@ -314,6 +314,7 @@ function buildRailSpans(
     // Upright cross-sections keep the rail's vertical thickness constant on steep transitions.
     tz: 0,
     width: v.pt.widthScale,
+    isTip: v.pt.isTip,
     ...evalWave(plateaus, loopLen, closed ? wrapArcLen(v.arcLen, loopLen) : v.arcLen, closed),
   });
 
