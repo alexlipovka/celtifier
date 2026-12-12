@@ -1,4 +1,4 @@
-import type { KnotInvariants } from "../core/index.ts";
+import type { KnotClassification, KnotInvariants } from "../core/index.ts";
 import {
   isDirectInput,
   type BreaklineMode,
@@ -77,6 +77,13 @@ export function formatStrandCount(loopCount: number): string {
   return loopCount === 1 ? "1 strand" : `${loopCount} strands`;
 }
 
+/** Format a Rolfsen table classification as `"Name (rolfsen)"`, or just `"rolfsen"` when identical. */
+export function formatClassificationLabel(classification: KnotClassification): string {
+  return classification.name === classification.rolfsen
+    ? classification.rolfsen
+    : `${classification.name} (${classification.rolfsen})`;
+}
+
 /** Format compact knot/link badge for the status pill, or `null` when empty. */
 export function formatKnotBadge(invariants: KnotInvariants): string | null {
   if (invariants.strandCount === 0) {
@@ -84,9 +91,7 @@ export function formatKnotBadge(invariants: KnotInvariants): string | null {
   }
   const { classification } = invariants;
   if (classification !== null) {
-    return classification.name === classification.rolfsen
-      ? classification.rolfsen
-      : `${classification.name} (${classification.rolfsen})`;
+    return formatClassificationLabel(classification);
   }
   return `${invariants.strandCount === 1 ? "Knot" : `${invariants.strandCount}-link`} · ${invariants.reducedCrossingCount}x`;
 }

@@ -1,6 +1,7 @@
 import type { Vec2 } from "../math/index.ts";
 import type { EdgeState, HalfEdgeMesh } from "../mesh/index.ts";
 import { solveKnot } from "./solveKnot.ts";
+import { UnionFind } from "./unionFind.ts";
 
 export interface EdgeFlip {
   readonly edgeId: string;
@@ -38,29 +39,6 @@ interface CandidateEval {
 }
 
 const DIST_EPS = 1e-9;
-
-class UnionFind {
-  private readonly parent: number[];
-  constructor(size: number) {
-    this.parent = Array.from({ length: size }, (_, i) => i);
-  }
-  find(i: number): number {
-    while (this.parent[i] !== i) {
-      this.parent[i] = this.parent[this.parent[i]!]!;
-      i = this.parent[i]!;
-    }
-    return i;
-  }
-  union(a: number, b: number): boolean {
-    const ra = this.find(a);
-    const rb = this.find(b);
-    if (ra === rb) {
-      return false;
-    }
-    this.parent[Math.max(ra, rb)] = Math.min(ra, rb);
-    return true;
-  }
-}
 
 /**
  * Dynamic Tait multigraph maintained over face equivalence classes ("straight"-merged vertices)

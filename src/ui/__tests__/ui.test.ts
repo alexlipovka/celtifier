@@ -29,6 +29,7 @@ import { StatusPill } from "../StatusPill.tsx";
 import { ToolRail } from "../ToolRail.tsx";
 import {
   cycleThemePreference,
+  formatClassificationLabel,
   formatKnotBadge,
   formatStrandCount,
   formatZoomPercent,
@@ -445,6 +446,27 @@ describe("studioHelpers", () => {
         pinnedStrandId: null,
       }),
     ).toContain("pan");
+  });
+
+  test("formatClassificationLabel formats named vs rolfsen-only classifications", () => {
+    expect(
+      formatClassificationLabel({
+        rolfsen: "3_1",
+        name: "Trefoil",
+        components: 1,
+        isMirror: false,
+        amphichiral: false,
+      }),
+    ).toBe("Trefoil (3_1)");
+    expect(
+      formatClassificationLabel({
+        rolfsen: "6_2",
+        name: "6_2",
+        components: 1,
+        isMirror: false,
+        amphichiral: false,
+      }),
+    ).toBe("6_2");
   });
 
   test("formatKnotBadge formats empty, classified, same-name, and unclassified knot/link badges", () => {

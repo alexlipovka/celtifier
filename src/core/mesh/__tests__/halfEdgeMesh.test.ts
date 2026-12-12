@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { isCrossingChirality as isCoreCrossingChirality } from "../../index.ts";
+import {
+  isCrossingChirality as isCoreCrossingChirality,
+  validateEdgeChirality as validateCoreEdgeChirality,
+} from "../../index.ts";
 import { signedArea } from "../../math/index.ts";
-import { HalfEdgeMesh, isCrossingChirality } from "../index.ts";
+import { HalfEdgeMesh, isCrossingChirality, validateEdgeChirality } from "../index.ts";
 import type { CrossingChirality } from "../../index.ts";
 
 describe("HalfEdgeMesh vertices", () => {
@@ -704,6 +707,19 @@ describe("HalfEdgeMesh crossing chirality", () => {
     expect(mesh.getEdgeChirality(shared.id)).toBe("left");
     expect(shared.chirality).toBeUndefined();
     expect(() => mesh.setEdgeChirality(shared.id, "right")).toThrow();
+  });
+
+  test("validateEdgeChirality normalizes 'left' to undefined, preserves 'right', and rejects invalid/non-cross", () => {
+    expect(validateEdgeChirality("wall", undefined, "edgeStates[0]")).toBeUndefined();
+    expect(validateEdgeChirality("cross", undefined, "edgeStates[0]")).toBeUndefined();
+    expect(validateEdgeChirality("cross", "left", "edgeStates[0]")).toBeUndefined();
+    expect(validateCoreEdgeChirality("cross", "right", "edgeStates[0]")).toBe("right");
+
+    expect(() => validateEdgeChirality("cross", "up", "edgeStates[2]")).toThrow(
+      'Invalid crossing chirality "up" at edgeStates[2]; expected "left" or "right"',
+    );
+    expect(() => validateEdgeChirality("wall", "right", "edgeStates[1]")).toThrow(/cross/i);
+    expect(() => validateEdgeChirality("straight", "left", "edgeStates[3]")).toThrow(/cross/i);
   });
 });
 

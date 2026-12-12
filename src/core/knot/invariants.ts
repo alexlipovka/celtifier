@@ -2,6 +2,7 @@ import type { Vec2 } from "../math/index.ts";
 import type { CrossingChirality, HalfEdgeMesh } from "../mesh/index.ts";
 import { solveKnot } from "./solveKnot.ts";
 import type { KnotTopology, Strand } from "./types.ts";
+import { UnionFind } from "./unionFind.ts";
 
 export const MAX_JONES_REDUCED_CROSSINGS = 16;
 
@@ -57,30 +58,6 @@ export interface KnotInvariants {
   readonly jonesPolynomial: LaurentPoly | null;
   readonly jonesFormatted: string | null;
   readonly classification: KnotClassification | null;
-}
-
-class UnionFind {
-  private readonly parent: number[];
-
-  constructor(size: number) {
-    this.parent = Array.from({ length: size }, (_, i) => i);
-  }
-
-  find(i: number): number {
-    while (this.parent[i] !== i) {
-      this.parent[i] = this.parent[this.parent[i]!]!;
-      i = this.parent[i]!;
-    }
-    return i;
-  }
-
-  union(a: number, b: number): void {
-    const ra = this.find(a);
-    const rb = this.find(b);
-    if (ra !== rb) {
-      this.parent[Math.max(ra, rb)] = Math.min(ra, rb);
-    }
-  }
 }
 
 function averageFaceCentroids(mesh: HalfEdgeMesh, faceIds: readonly string[]): Vec2 {

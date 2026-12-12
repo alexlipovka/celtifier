@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useStore } from "zustand";
-import { STRAND_PALETTES, STRAND_PALETTE_IDS } from "../core/index.ts";
+import { MAX_JONES_REDUCED_CROSSINGS, STRAND_PALETTES, STRAND_PALETTE_IDS } from "../core/index.ts";
 import type {
   BaseplateMode,
   CoonsPatchPreset,
@@ -34,6 +34,7 @@ import {
   useLiveEditCommitter,
   useSliderTransaction,
 } from "./inspectorControls.tsx";
+import { formatClassificationLabel } from "./studioHelpers.ts";
 
 interface SectionProps {
   readonly ctx: EditorContext;
@@ -315,19 +316,16 @@ const BOUNDARY_OPTIONS: readonly { readonly id: SubdivisionBoundaryMode; readonl
   { id: "smooth", label: "Smooth" },
 ];
 
-function formatClassificationLabel(invariants: KnotInvariants): string {
+function formatTopologyClassification(invariants: KnotInvariants): string {
   if (invariants.strandCount === 0) {
     return "Empty";
   }
   const { classification } = invariants;
   if (classification !== null) {
-    const base =
-      classification.name === classification.rolfsen
-        ? classification.rolfsen
-        : `${classification.name} (${classification.rolfsen})`;
+    const base = formatClassificationLabel(classification);
     return classification.isMirror && !classification.amphichiral ? `${base} (mirror)` : base;
   }
-  return invariants.exactWithinBudget ? "Unidentified" : "Skipped (> 16 reduced)";
+  return invariants.exactWithinBudget ? "Unidentified" : `Skipped (> ${MAX_JONES_REDUCED_CROSSINGS} reduced)`;
 }
 
 export function TopologySection({ ctx }: SectionProps) {
@@ -353,7 +351,7 @@ export function TopologySection({ ctx }: SectionProps) {
         <div className="studio-topology-readout" data-testid="topology-readout">
           <div className="studio-topology-row">
             <span className="studio-field-label">Knot / Link</span>
-            <span>{formatClassificationLabel(invariants)}</span>
+            <span>{formatTopologyClassification(invariants)}</span>
           </div>
           <div className="studio-topology-row">
             <span className="studio-field-label">Strands</span>
@@ -373,7 +371,7 @@ export function TopologySection({ ctx }: SectionProps) {
               {invariants.exactWithinBudget && invariants.jonesFormatted !== null ? (
                 <span className="studio-mono studio-topology-poly">{invariants.jonesFormatted}</span>
               ) : (
-                <span className="studio-field-label">Skipped (&gt; 16 reduced crossings)</span>
+                <span className="studio-field-label">{`Skipped (> ${MAX_JONES_REDUCED_CROSSINGS} reduced crossings)`}</span>
               )}
             </div>
           )}
