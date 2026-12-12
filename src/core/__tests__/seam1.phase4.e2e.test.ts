@@ -178,7 +178,7 @@ describe("Seam 1 Phase 4 E2E — mesh families across fabrication SVG & manifold
 });
 
 describe("Seam 1 Phase 4 E2E — ribbon styles, corner styles & baseplates", () => {
-  test("solid, outlined, and double ribbon styles produce valid fabrication SVGs and manifold 3D shells", () => {
+  test("solid, outlined, double, and interlaced ribbon styles produce valid fabrication SVGs and manifold 3D shells", () => {
     const mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 180, height: 180 });
     solveSingleStrand(mesh);
     const topology = solveKnot(mesh);
@@ -254,7 +254,7 @@ describe("Seam 1 Phase 4 E2E — ribbon styles, corner styles & baseplates", () 
         topology,
       });
       const shells = mesh3d.strands[0]!.shells;
-      expect(shells.length).toBe(ribbonStyle === "double" ? 2 : 1);
+      expect(shells.length).toBe(ribbonStyle === "double" || ribbonStyle === "interlaced" ? 2 : 1);
       for (const shell of shells) {
         assertStrictClosedManifold(shell);
       }

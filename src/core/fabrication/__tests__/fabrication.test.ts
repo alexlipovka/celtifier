@@ -22,9 +22,19 @@ import {
   pointToSegmentDistance,
   scale,
   signedArea,
+  sub,
 } from "../../math/index.ts";
 import { HalfEdgeMesh, subdivideCatmullClark } from "../../mesh/index.ts";
-import { buildKnotGeometry, resolveBridgeSegmentIndices } from "../../ribbon/index.ts";
+import {
+  buildInterlacedRailGeometry,
+  buildKnotGeometry,
+  resolveBridgeSegmentIndices,
+} from "../../ribbon/index.ts";
+import type {
+  InterlacedKnotGeometry,
+  InterlacedRailCurve,
+  RailMetrics,
+} from "../../ribbon/index.ts";
 import type { FabricationPolygon } from "../index.ts";
 import {
   buildKnotFabricationOutlines,
@@ -419,6 +429,295 @@ describe("buildKnotFabricationOutlines — double ribbon style", () => {
     );
     const underGapPt = add(c.midpoint, scale(underTan, -(ribbonWidth * 0.5 + crossingGap * 0.5)));
     expect(pointInFabricationPolygons(underGapPt, polys2x1)).toBe(false);
+  });
+});
+
+function railPointAt(rail: InterlacedRailCurve, arcLen: number, lateral = 0): Vec2 {
+  const n = rail.points.length;
+  const loopLen = rail.arcLengths[n - 1]! + dist(rail.points[n - 1]!, rail.points[0]!);
+  const s = ((arcLen % loopLen) + loopLen) % loopLen;
+  const i = rail.arcLengths.findLastIndex((a) => a <= s);
+  const a = rail.points[i]!;
+  const b = rail.points[(i + 1) % n]!;
+  const tan = scale(sub(b, a), 1 / dist(a, b));
+  return add(add(a, scale(tan, s - rail.arcLengths[i]!)), scale(perp(tan), lateral));
+}
+
+function distanceToRail(pt: Vec2, rail: InterlacedRailCurve): number {
+  return Math.min(
+    ...rail.points.map((p, i) =>
+      pointToSegmentDistance(pt, p, rail.points[(i + 1) % rail.points.length]!),
+    ),
+  );
+}
+
+/** Points across the full width of every under rail that lie in the gap beside its over rail. */
+function sampleCutGaps(interlaced: InterlacedKnotGeometry): Vec2[] {
+  const { railHalfWidth, effectiveGap } = interlaced.metrics;
+  const margin = 0.1;
+  const samples: Vec2[] = [];
+  for (const rail of interlaced.rails) {
+    for (const crossing of rail.subCrossings.filter((s) => s.parity === "under")) {
+      const bridge = interlaced.bridges[crossing.otherBridgeIndex!]!;
+      const over = interlaced.railsByStrand.get(bridge.overStrandId)![bridge.overSide === 1 ? 0 : 1];
+      const others = interlaced.rails.filter((r) => r !== rail && r !== over);
+      const reach = (2 * railHalfWidth + effectiveGap) / Math.max(0.25, crossing.sinCross);
+      for (let k = -16; k <= 16; k++) {
+        for (const lateral of [-0.9, 0, 0.9]) {
+          const pt = railPointAt(rail, crossing.arcLen + (k / 16) * reach, lateral * railHalfWidth);
+          const toOver = distanceToRail(pt, over);
+          if (
+            toOver > railHalfWidth + margin &&
+            toOver < railHalfWidth + effectiveGap - margin &&
+            others.every((r) => distanceToRail(pt, r) > railHalfWidth + margin)
+          ) {
+            samples.push(pt);
+          }
+        }
+      }
+    }
+  }
+  return samples;
+}
+
+/** Read over/under back from cut outlines: an over rail is solid beside the crossing, an under rail is not. */
+function observedParities(
+  rail: InterlacedRailCurve,
+  metrics: RailMetrics,
+  polys: readonly FabricationPolygon[],
+): string[] {
+  return rail.subCrossings.map((crossing) => {
+    const beside = (metrics.railHalfWidth + 0.5 * metrics.effectiveGap) / crossing.sinCross;
+    const filled = [-beside, beside].map((d) =>
+      pointInFabricationPolygons(railPointAt(rail, crossing.arcLen + d), polys),
+    );
+    return filled.every(Boolean) ? "over" : filled.some(Boolean) ? "broken" : "under";
+  });
+}
+
+const INTERLACED_CASES = [
+  { name: "matrix", mesh: () => generateMatrixMesh({ rows: 2, cols: 2, width: 200, height: 200 }) },
+  { name: "self-crossing", mesh: () => generateMatrixMesh({ rows: 2, cols: 1, width: 200, height: 200 }) },
+  { name: "perspective", mesh: () => generatePerspectiveMesh({ rows: 2, cols: 3, width: 200, height: 150 }) },
+  { name: "polar", mesh: () => generatePolarRingMesh({ rings: 2, sectors: 7, outerRadius: 120 }) },
+].flatMap((c) =>
+  ([
+    [25, "round", "round"],
+    [45, "pike", "round"],
+    [60, "sharp", "miter"],
+  ] as const).map(([weaveAngleDeg, cornerStyle, cornerJoin]) => ({
+    ...c,
+    weaveAngleDeg,
+    cornerStyle,
+    cornerJoin,
+  })),
+);
+
+describe("buildKnotFabricationOutlines — interlaced ribbon style", () => {
+  test.each(INTERLACED_CASES)(
+    "cuts $name at $weaveAngleDeg deg with $cornerStyle corners into clean alternating pieces",
+    ({ mesh: makeMesh, weaveAngleDeg, cornerStyle, cornerJoin }) => {
+      const mesh = makeMesh();
+      const topology = solveKnot(mesh);
+      const geometry = buildKnotGeometry(mesh, topology, {
+        ribbonWidth: 10,
+        crossingGap: 4,
+        weaveAngleDeg,
+        cornerStyle,
+      });
+      const interlaced = buildInterlacedRailGeometry(geometry, {
+        doubleGapRatio: 0.4,
+        cornerJoin,
+        chordTolerance: DEFAULT_FABRICATION_CHORD_TOLERANCE,
+        topology,
+      });
+      const res = buildKnotFabricationOutlines(geometry, {
+        ribbonStroke: { ribbonStyle: "interlaced", doubleGapRatio: 0.4 },
+        cornerJoin,
+        topology,
+      });
+      const allPolys = res.strands.flatMap((s) => s.layers[0]!.polygons);
+
+      for (const rail of interlaced.rails) {
+        const parities = observedParities(rail, interlaced.metrics, allPolys);
+        expect(new Set(parities)).toEqual(new Set(["over", "under"]));
+        parities.forEach((parity, i) => {
+          expect(parity).not.toBe(parities[(i + 1) % parities.length]!);
+        });
+      }
+
+      const gapSamples = sampleCutGaps(interlaced);
+      expect(gapSamples.length).toBeGreaterThan(interlaced.bridges.length);
+      expect(gapSamples.filter((pt) => pointInFabricationPolygons(pt, allPolys))).toEqual([]);
+
+      for (const strand of res.strands) {
+        const polys = strand.layers[0]!.polygons;
+        assertValidPolygons(polys);
+        const cuts = interlaced.railsByStrand
+          .get(strand.strandId)!
+          .flatMap((r) => r.subCrossings.filter((s) => s.parity === "under"));
+        expect(polys.length).toBe(cuts.length);
+        for (const poly of polys) {
+          expect(poly.holes).toEqual([]);
+          expect(signedArea(poly.outer)).toBeGreaterThan(interlaced.metrics.railWidth ** 2);
+        }
+      }
+    },
+  );
+
+  test("leaves no pinholes or pinched contours where zero-gap rails of one outline meet", () => {
+    for (const mergeSilhouette of [false, true]) {
+      for (const weaveAngleDeg of [25, 45, 60]) {
+        const mesh = generatePerspectiveMesh({ rows: 2, cols: 3, width: 200, height: 150 });
+        const topology = solveKnot(mesh);
+        const geometry = buildKnotGeometry(mesh, topology, {
+          ribbonWidth: 10,
+          crossingGap: 0,
+          weaveAngleDeg,
+        });
+        const res = buildKnotFabricationOutlines(geometry, {
+          ribbonStroke: { ribbonStyle: "interlaced", doubleGapRatio: 0.4 },
+          mergeSilhouette,
+          topology,
+        });
+        for (const strand of res.strands) {
+          const polys = strand.layers[0]!.polygons;
+          assertValidPolygons(polys);
+          for (const loop of strand.hairlineLoops) {
+            expect(Math.abs(signedArea(loop))).toBeGreaterThan(0.02);
+          }
+        }
+      }
+    }
+  });
+
+  test("produces twin concentric rail rings on a 0-crossing loop", () => {
+    const mesh = generateMatrixMesh({ rows: 1, cols: 1, width: 100, height: 100 });
+    const topo = solveKnot(mesh);
+    const ribbonWidth = 12;
+    const doubleGapRatio = 0.4;
+    const geom = buildKnotGeometry(mesh, topo, { ribbonWidth, crossingGap: 4 });
+
+    const result = buildKnotFabricationOutlines(geom, {
+      ribbonStroke: { ribbonStyle: "interlaced", doubleGapRatio },
+    });
+    expect(result.strands.length).toBe(1);
+    const strand = result.strands[0]!;
+    expect(strand.layers.length).toBe(1);
+    const layer = strand.layers[0]!;
+    expect(layer.role).toBe("rails");
+    expect(layer.polygons.length).toBe(2);
+    assertValidPolygons(layer.polygons);
+    expect(strand.hairlineLoops.length).toBe(4);
+
+    const seg = geom.strands[0]!.segments[0]!;
+    const midPt = evalCubicBezier(seg, 0.5);
+    const tan = cubicBezierTangent(seg, 0.5);
+    const normal = perp(tan);
+    const railOffset = ribbonWidth * (1 + doubleGapRatio) * 0.25;
+
+    expect(pointInFabricationPolygons(midPt, layer.polygons)).toBe(false);
+    expect(
+      pointInFabricationPolygons(add(midPt, scale(normal, railOffset)), layer.polygons),
+    ).toBe(true);
+    expect(
+      pointInFabricationPolygons(add(midPt, scale(normal, -railOffset)), layer.polygons),
+    ).toBe(true);
+  });
+
+  test("enforces 2x2 cut topology with zero strand overlap and distinct piece count vs double (2x2 matrix)", () => {
+    const mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 200, height: 200 });
+    const topo = solveKnot(mesh);
+    const ribbonWidth = 12;
+    const doubleGapRatio = 0.4;
+
+    for (const crossingGap of [4, 0]) {
+      const geom = buildKnotGeometry(mesh, topo, { ribbonWidth, crossingGap });
+      const interlaced = buildInterlacedRailGeometry(geom, { doubleGapRatio, topology: topo });
+      const res = buildKnotFabricationOutlines(geom, {
+        ribbonStroke: { ribbonStyle: "interlaced", doubleGapRatio },
+        topology: topo,
+      });
+      const doubleRes = buildKnotFabricationOutlines(geom, {
+        ribbonStroke: { ribbonStyle: "double", doubleGapRatio },
+        topology: topo,
+      });
+
+      expect(res.strands.length).toBe(2);
+      const polys0 = res.strands[0]!.layers[0]!.polygons;
+      const polys1 = res.strands[1]!.layers[0]!.polygons;
+      assertValidPolygons(polys0);
+      assertValidPolygons(polys1);
+      expect(intersectionArea(polys0, polys1)).toBeLessThan(1e-3);
+
+      // Each rail is cut once per base crossing, twice as often as in the double style.
+      expect(polys0.length).toBe(8);
+      expect(polys1.length).toBe(8);
+      expect(polys0.length).not.toBe(doubleRes.strands[0]!.layers[0]!.polygons.length);
+
+      for (let sIdx = 0; sIdx < res.strands.length; sIdx++) {
+        const strandId = res.strands[sIdx]!.strandId;
+        const strandPolys = res.strands[sIdx]!.layers[0]!.polygons;
+        const railPair = interlaced.railsByStrand.get(strandId)!;
+        for (const rail of railPair) {
+          for (const sub of rail.subCrossings) {
+            if (sub.parity === "over") {
+              expect(pointInFabricationPolygons(sub.point, strandPolys)).toBe(true);
+            } else if (crossingGap > 0) {
+              expect(pointInFabricationPolygons(sub.point, strandPolys)).toBe(false);
+              expect(minDistanceToPolygons(sub.point, strandPolys)).toBeGreaterThanOrEqual(
+                interlaced.metrics.railHalfWidth + interlaced.metrics.effectiveGap - 0.15,
+              );
+            }
+          }
+        }
+      }
+    }
+  });
+
+  test("preserves over sub-crossings and cuts under sub-crossings with zero trapped scraps on self-crossing knots", () => {
+    const configs = [
+      { mesh: generateMatrixMesh({ rows: 2, cols: 1, width: 200, height: 100 }), singleSolver: false },
+      { mesh: generateMatrixMesh({ rows: 2, cols: 2, width: 200, height: 200 }), singleSolver: true },
+    ];
+    const ribbonWidth = 12;
+    const doubleGapRatio = 0.4;
+
+    for (const { mesh, singleSolver } of configs) {
+      if (singleSolver) {
+        solveSingleStrand(mesh);
+      }
+      const topo = solveKnot(mesh);
+      expect(topo.strands.length).toBe(1);
+
+      for (const crossingGap of [4, 0]) {
+        const geom = buildKnotGeometry(mesh, topo, { ribbonWidth, crossingGap });
+        const interlaced = buildInterlacedRailGeometry(geom, { doubleGapRatio, topology: topo });
+        const res = buildKnotFabricationOutlines(geom, {
+          ribbonStroke: { ribbonStyle: "interlaced", doubleGapRatio },
+          topology: topo,
+        });
+        expect(res.strands.length).toBe(1);
+        const polys = res.strands[0]!.layers[0]!.polygons;
+        assertValidPolygons(polys);
+
+        for (const bridge of interlaced.bridges) {
+          expect(pointInFabricationPolygons(bridge.crossingPoint, polys)).toBe(true);
+          expect(pointInFabricationPolygons(bridge.points[0]!, polys)).toBe(true);
+          expect(pointInFabricationPolygons(bridge.points[bridge.points.length - 1]!, polys)).toBe(
+            true,
+          );
+        }
+
+        for (const rail of interlaced.rails) {
+          for (const sub of rail.subCrossings) {
+            if (sub.parity === "over") {
+              expect(pointInFabricationPolygons(sub.point, polys)).toBe(true);
+            }
+          }
+        }
+      }
+    }
   });
 });
 

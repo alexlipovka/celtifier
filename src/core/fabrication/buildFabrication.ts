@@ -5,14 +5,23 @@ import type { StrandCurve } from "../curves/index.ts";
 import type { KnotTopology } from "../knot/index.ts";
 import {
   approxCubicBezierLength,
+  dist,
   dot,
   lenSq,
+  lerp,
+  pointToSegmentDistance,
   splitCubicBezier,
   sub,
 } from "../math/index.ts";
 import type { CubicBezier, Vec2 } from "../math/index.ts";
-import { resolveBridgeSegmentIndices } from "../ribbon/index.ts";
-import type { CrossingBridge, KnotGeometry } from "../ribbon/index.ts";
+import { buildInterlacedRailGeometry, resolveBridgeSegmentIndices } from "../ribbon/index.ts";
+import type {
+  CrossingBridge,
+  InterlacedKnotGeometry,
+  InterlacedRailCurve,
+  KnotGeometry,
+  RailMetrics,
+} from "../ribbon/index.ts";
 import {
   booleanPaths64,
   collectHairlineLoops,
@@ -506,6 +515,334 @@ function buildOutlinedLayers(
   };
 }
 
+/** Longest cut along a rail, in multiples of the rail-to-rail clearance. */
+const MAX_CUT_REACH = 8;
+
+function wrapMod(value: number, modulus: number): number {
+  if (modulus <= 0) {
+    return 0;
+  }
+  const r = value % modulus;
+  return r < 0 ? r + modulus : r;
+}
+
+function findArcSegmentIndex(arcLengths: readonly number[], s: number): number {
+  let lo = 0;
+  let hi = arcLengths.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (arcLengths[mid]! <= s) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return lo;
+}
+
+function railPointAt(rail: InterlacedRailCurve, loopLen: number, s: number): Vec2 {
+  const wrapped = wrapMod(s, loopLen);
+  const i = findArcSegmentIndex(rail.arcLengths, wrapped);
+  const a = rail.points[i]!;
+  const b = rail.points[(i + 1) % rail.points.length]!;
+  const segLen = dist(a, b);
+  return segLen > 1e-12 ? lerp(a, b, Math.min(1, (wrapped - rail.arcLengths[i]!) / segLen)) : a;
+}
+
+function distanceToPolyline(pt: Vec2, polyline: readonly Vec2[]): number {
+  let best = Infinity;
+  for (let i = 0; i < polyline.length - 1; i++) {
+    best = Math.min(best, pointToSegmentDistance(pt, polyline[i]!, polyline[i + 1]!));
+  }
+  return best;
+}
+
+function sampleRailArcRange(
+  rail: InterlacedRailCurve,
+  loopLen: number,
+  startS: number,
+  endS: number,
+): Vec2[] {
+  const span = Math.min(endS - startS, loopLen * 0.999999);
+  if (span <= 1e-12) {
+    return [];
+  }
+  const m = rail.points.length;
+  const s0 = wrapMod(startS, loopLen);
+  const firstIdx = findArcSegmentIndex(rail.arcLengths, s0);
+  const out: Vec2[] = [railPointAt(rail, loopLen, s0)];
+  for (let k = 1; k <= m; k++) {
+    const idx = (firstIdx + k) % m;
+    const ahead = rail.arcLengths[idx]! + (firstIdx + k >= m ? loopLen : 0) - s0;
+    if (ahead >= span) {
+      break;
+    }
+    out.push(rail.points[idx]!);
+  }
+  out.push(railPointAt(rail, loopLen, s0 + span));
+  return out;
+}
+
+function railLoopLength(rail: InterlacedRailCurve): number {
+  const last = rail.points.length - 1;
+  return last < 1 ? 0 : rail.arcLengths[last]! + dist(rail.points[last]!, rail.points[0]!);
+}
+
+/**
+ * Arc distance from `fromS`, up to `maxReach`, at which the rail is `clearance` away from `other`.
+ * Measured along the curve, because rails that bend together stay close longer than straight ones.
+ */
+function measureClearReach(
+  rail: InterlacedRailCurve,
+  fromS: number,
+  direction: 1 | -1,
+  maxReach: number,
+  other: readonly Vec2[],
+  clearance: number,
+): number {
+  const loopLen = railLoopLength(rail);
+  const step = clearance / 16;
+  for (let reach = step; reach < maxReach; reach += step) {
+    const pt = railPointAt(rail, loopLen, fromS + direction * reach);
+    if (distanceToPolyline(pt, other) >= clearance) {
+      return reach;
+    }
+  }
+  return maxReach;
+}
+
+interface RailCutout {
+  readonly overStrandId: string;
+  readonly overCenterline: readonly Vec2[];
+  readonly mask64: Paths64;
+}
+
+/** Build the cutout each over rail leaves in the rail passing under it, indexed by bridge. */
+function buildRailCutouts(
+  interlaced: InterlacedKnotGeometry,
+  railCtx: RibbonOffsetContext,
+): RailCutout[] {
+  const { railHalfWidth, effectiveGap } = interlaced.metrics;
+  const cutoutHalfWidth64 = (railHalfWidth + effectiveGap) * railCtx.scale;
+  const cutouts: RailCutout[] = new Array<RailCutout>(interlaced.bridges.length);
+
+  const clearance = 2 * railHalfWidth + effectiveGap;
+  const maxReach = MAX_CUT_REACH * clearance;
+
+  const underCenterlines = new Map<number, readonly Vec2[]>();
+  for (const rail of interlaced.rails) {
+    for (const { otherBridgeIndex, arcLen } of rail.subCrossings) {
+      if (otherBridgeIndex !== undefined) {
+        underCenterlines.set(
+          otherBridgeIndex,
+          sampleRailArcRange(rail, railLoopLength(rail), arcLen - maxReach, arcLen + maxReach),
+        );
+      }
+    }
+  }
+
+  for (const rail of interlaced.rails) {
+    const loopLen = railLoopLength(rail);
+    const reachLimit = Math.min(maxReach, 0.45 * loopLen);
+    for (const { bridgeIndex, arcLen } of rail.subCrossings) {
+      if (bridgeIndex === undefined) {
+        continue;
+      }
+      const under = underCenterlines.get(bridgeIndex)!;
+      const overCenterline = sampleRailArcRange(
+        rail,
+        loopLen,
+        arcLen - measureClearReach(rail, arcLen, -1, reachLimit, under, clearance),
+        arcLen + measureClearReach(rail, arcLen, 1, reachLimit, under, clearance),
+      );
+      const mask64: Paths64 = [];
+      const path64 = toPath64(overCenterline, railCtx.scale, false);
+      if (path64.length >= 2) {
+        collectTreePaths64(
+          offsetPaths64(
+            [path64],
+            cutoutHalfWidth64,
+            railCtx.joinType,
+            EndType.Butt,
+            railCtx.miterLimit,
+          ),
+          mask64,
+        );
+      }
+      cutouts[bridgeIndex] = { overStrandId: rail.strandId, overCenterline, mask64 };
+    }
+  }
+  return cutouts;
+}
+
+function buildClosedRailPaths64(
+  rail: InterlacedRailCurve,
+  railCtx: RibbonOffsetContext,
+): Paths64 {
+  const path64 = toPath64(rail.points, railCtx.scale, true);
+  if (path64.length < 2) {
+    return [];
+  }
+  const tree = offsetPaths64(
+    [path64],
+    railCtx.halfWidth64,
+    railCtx.joinType,
+    EndType.Joined,
+    railCtx.miterLimit,
+  );
+  const out: Paths64 = [];
+  collectTreePaths64(tree, out);
+  return out;
+}
+
+function buildInterlacedRailPaths64(
+  rail: InterlacedRailCurve,
+  cutouts: readonly RailCutout[],
+  metrics: RailMetrics,
+  railCtx: RibbonOffsetContext,
+  mergeSilhouette: boolean,
+): Paths64 {
+  const loopLen = railLoopLength(rail);
+  if (loopLen <= 1e-12) {
+    return [];
+  }
+
+  const subs = rail.subCrossings;
+  const underIndices = subs.flatMap((sub, i) => (sub.parity === "under" ? [i] : []));
+  if (underIndices.length === 0) {
+    return buildClosedRailPaths64(rail, railCtx);
+  }
+
+  // A zero gap inside one merged outline has nothing to cut, and cutting would only leave
+  // coincident edges for the union to turn into pinholes.
+  const maskFor = (cutout: RailCutout): Paths64 =>
+    metrics.effectiveGap === 0 && (mergeSilhouette || cutout.overStrandId === rail.strandId)
+      ? []
+      : cutout.mask64;
+
+  const clearance = 2 * metrics.railHalfWidth + metrics.effectiveGap;
+  const out: Paths64 = [];
+  for (let r = 0; r < underIndices.length; r++) {
+    const startIdx = underIndices[r]!;
+    const endIdx = underIndices[(r + 1) % underIndices.length]!;
+    const startCutout = cutouts[subs[startIdx]!.otherBridgeIndex!]!;
+    const endCutout = cutouts[subs[endIdx]!.otherBridgeIndex!]!;
+    const overSub = subs[(startIdx + 1) % subs.length]!;
+
+    const sStart = subs[startIdx]!.arcLen;
+    const span = wrapMod(subs[endIdx]!.arcLen - sStart, loopLen) || loopLen;
+    const sEnd = sStart + span;
+
+    if (overSub.parity !== "over") {
+      const spanPts = sampleRailArcRange(rail, loopLen, sStart, sEnd);
+      out.push(
+        ...offsetAndSubtractMask(spanPts, railCtx, [...maskFor(startCutout), ...maskFor(endCutout)]),
+      );
+      continue;
+    }
+
+    // Each end is cut only by its own over rail, so a loop returning to the same crossing is
+    // never cut where it passes over.
+    const toOver = wrapMod(overSub.arcLen - sStart, loopLen);
+    const fromOver = span - toOver;
+    const startReach = measureClearReach(rail, sStart, 1, toOver, startCutout.overCenterline, clearance);
+    const endReach = measureClearReach(rail, sEnd, -1, fromOver, endCutout.overCenterline, clearance);
+    const overlap = 0.25 * Math.min(metrics.railHalfWidth, toOver, fromOver);
+    const cutEnd = sStart + startReach;
+    const cutStart = sEnd - endReach;
+
+    const startPts = sampleRailArcRange(rail, loopLen, sStart, cutEnd + overlap);
+    const midPts = sampleRailArcRange(rail, loopLen, cutEnd, cutStart);
+    const endPts = sampleRailArcRange(rail, loopLen, cutStart - overlap, sEnd);
+    out.push(
+      ...offsetAndSubtractMask(startPts, railCtx, maskFor(startCutout)),
+      ...offsetAndSubtractMask(midPts, railCtx, []),
+      ...offsetAndSubtractMask(endPts, railCtx, maskFor(endCutout)),
+    );
+  }
+
+  return out;
+}
+
+function buildInterlacedFabricationOutlines(
+  geometry: KnotGeometry,
+  resolvedOptions: ReturnType<typeof resolveFabricationOptions>,
+  topology: KnotTopology | undefined,
+  offsetCtx: RibbonOffsetContext,
+): KnotFabricationResult {
+  const interlaced = buildInterlacedRailGeometry(geometry, {
+    doubleGapRatio: resolvedOptions.ribbonStroke.doubleGapRatio,
+    cornerJoin: resolvedOptions.cornerJoin,
+    chordTolerance: resolvedOptions.chordTolerance,
+    topology,
+  });
+  const scale = offsetCtx.scale;
+  const railCtx: RibbonOffsetContext = {
+    ...offsetCtx,
+    halfWidth64: interlaced.metrics.railHalfWidth * scale,
+  };
+  const cutouts = buildRailCutouts(interlaced, railCtx);
+
+  const strandResults: StrandFabricationResult[] = [];
+  const allPolygons: (readonly FabricationPolygon[])[] = [];
+  const allRailsPolygons: FabricationPolygon[] = [];
+
+  for (let strandIndex = 0; strandIndex < geometry.strands.length; strandIndex++) {
+    const strand = geometry.strands[strandIndex]!;
+    if (strand.segments.length === 0) {
+      continue;
+    }
+    const railPair = interlaced.railsByStrand.get(strand.strandId);
+    const rawPaths64: Paths64 = [];
+    if (railPair) {
+      for (const rail of railPair) {
+        rawPaths64.push(
+          ...buildInterlacedRailPaths64(
+            rail,
+            cutouts,
+            interlaced.metrics,
+            railCtx,
+            resolvedOptions.mergeSilhouette,
+          ),
+        );
+      }
+    }
+    const unionTree = booleanPaths64(ClipType.Union, rawPaths64, null, FillRule.NonZero);
+    const railsPolygons = polyTreeToFabricationPolygons(unionTree, scale);
+
+    if (resolvedOptions.mergeSilhouette) {
+      allRailsPolygons.push(...railsPolygons);
+    } else {
+      allPolygons.push(railsPolygons);
+      strandResults.push({
+        strandId: strand.strandId,
+        strandIndex,
+        layers: [{ role: "rails", polygons: railsPolygons }],
+        hairlineLoops: collectHairlineLoops(railsPolygons),
+      });
+    }
+  }
+
+  if (resolvedOptions.mergeSilhouette) {
+    const mergedRails = unionPolygons(allRailsPolygons, scale);
+    if (mergedRails.length > 0) {
+      strandResults.push({
+        strandId: "silhouette",
+        strandIndex: 0,
+        layers: [{ role: "rails", polygons: mergedRails }],
+        hairlineLoops: collectHairlineLoops(mergedRails),
+      });
+      allPolygons.push(mergedRails);
+    }
+  }
+
+  return {
+    options: resolvedOptions,
+    strands: strandResults,
+    bounds: computePolygonsBounds(allPolygons),
+  };
+}
+
 /**
  * Build zero-overlap closed fabrication contour polygons and deduplicated hairline loops
  * for a knot geometry.
@@ -535,6 +872,15 @@ export function buildKnotFabricationOutlines(
     ribbonWidth: params.ribbonWidth,
     crossingGap: params.crossingGap,
   };
+
+  if (resolvedOptions.ribbonStroke.ribbonStyle === "interlaced") {
+    return buildInterlacedFabricationOutlines(
+      geometry,
+      resolvedOptions,
+      options?.topology,
+      offsetCtx,
+    );
+  }
 
   const resolvedCrossings = resolveCrossingBridges(geometry, options?.topology, offsetCtx);
 
