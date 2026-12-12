@@ -10,6 +10,7 @@ import type {
   CrossingChirality,
   EdgeState,
   HalfEdgeMesh,
+  PassQuarter,
   ProjectData,
   StrandPass,
   VertexCornerStyle,
@@ -56,14 +57,32 @@ export function withProjectEdgeState(project: ProjectData, pair: VertexPair, sta
   return pruneProjectVertexCornerOverrides(next, projectDataToMesh({ ...next, vertexCornerOverrides: [] }));
 }
 
+/** Cut the boundary edges `a` and `b` and join their free strand ends. */
+export function withProjectLink(project: ProjectData, a: VertexPair, b: VertexPair): ProjectData {
+  const cut = withProjectEdgeCut(withProjectEdgeCut(project, a, true), b, true);
+  return { ...cut, links: [...(cut.links ?? []), { edges: [a, b] }] };
+}
+
+/** Remove the link at edge `pair`, if any; both its edges stay cut. */
+export function withoutProjectLink(project: ProjectData, pair: VertexPair): ProjectData {
+  const links = (project.links ?? []).filter(({ edges }) => !edges.some((edge) => sameVertexPair(edge, pair)));
+  if (links.length === (project.links?.length ?? 0)) {
+    return project;
+  }
+  const { links: _removed, ...rest } = project;
+  return links.length > 0 ? { ...rest, links } : rest;
+}
+
 /**
- * Set (or clear with `false`) the `cut` flag on boundary edge `pair`.
+ * Set (or clear with `false`) the `cut` flag on boundary edge `pair`. Clearing it also removes a link there.
  * Cutting drops any wall corner override on `pair` and prunes vertex corner overrides left invalid.
  */
 export function withProjectEdgeCut(project: ProjectData, pair: VertexPair, cut: boolean): ProjectData {
   if (!cut) {
     const edgeStates = project.edgeStates.filter((entry) => !sameVertexPair(entry.vertices, pair));
-    return edgeStates.length === project.edgeStates.length ? project : { ...project, edgeStates };
+    return edgeStates.length === project.edgeStates.length
+      ? project
+      : withoutProjectLink({ ...project, edgeStates }, pair);
   }
   let found = false;
   let changed = false;
@@ -212,7 +231,16 @@ export function withProjectCornerOverride(
 export function withProjectPassWidth(
   project: ProjectData,
   mesh: HalfEdgeMesh,
-  { edgeId, quarters }: StrandPass,
+  pass: StrandPass,
+  scale: number,
+): ProjectData {
+  return pass.reduce((current, quarter) => withQuarterWidth(current, mesh, quarter, scale), project);
+}
+
+function withQuarterWidth(
+  project: ProjectData,
+  mesh: HalfEdgeMesh,
+  { edgeId, quarter }: PassQuarter,
   scale: number,
 ): ProjectData {
   const [a, b] = mesh.getEdgeEndpoints(edgeId);
@@ -221,12 +249,10 @@ export function withProjectPassWidth(
   const own = overrides[index];
   const current = own && (own.vertices[0] === a.id ? own.scales : reverseEdgeWidthScales(own.scales));
   const scales: [number, number, number, number] = current ? [...current] : [1, 1, 1, 1];
-  if (quarters.every((quarter) => scales[quarter] === scale)) {
+  if (scales[quarter] === scale) {
     return project;
   }
-  for (const quarter of quarters) {
-    scales[quarter] = scale;
-  }
+  scales[quarter] = scale;
   const entry = scales.every((s) => s === 1) ? [] : [{ vertices: [a.id, b.id] as const, scales }];
   const widthOverrides =
     index < 0 ? [...overrides, ...entry] : [...overrides.slice(0, index), ...entry, ...overrides.slice(index + 1)];

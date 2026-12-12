@@ -4,7 +4,7 @@ import type { EditorContext } from "../editor/index.ts";
 import { CloseIcon } from "./Icons.tsx";
 import { ClassificationLabel } from "./KnotMath.tsx";
 import { UpdateNotice } from "./UpdateNotice.tsx";
-import { formatKnotBadge, isDirectToolDrag, resolveStatusReadout } from "./studioHelpers.ts";
+import { formatKnotBadge, isTouchToolDrag, resolveStatusReadout } from "./studioHelpers.ts";
 
 export interface StatusPillProps {
   readonly ctx: EditorContext;
@@ -15,7 +15,8 @@ export interface StatusPillProps {
 export function StatusPill({ ctx, children }: StatusPillProps) {
   const warningMessage = useStore(ctx.ui, (s) => s.warningMessage);
   const invariants = useStore(ctx.doc, (s) => s.getDerived().invariants);
-  const knotBadge = formatKnotBadge(invariants);
+  const linksOverlap = useStore(ctx.doc, (s) => s.getDerived().linkOverlaps.length > 0);
+  const knotBadge = formatKnotBadge(invariants, linksOverlap);
 
   const zoomRef = useRef<HTMLSpanElement | null>(null);
   const strandRef = useRef<HTMLSpanElement | null>(null);
@@ -27,7 +28,7 @@ export function StatusPill({ ctx, children }: StatusPillProps) {
       const readout = resolveStatusReadout(
         ctx.ui.getState(),
         transient,
-        isDirectToolDrag(transient.toolDrag),
+        isTouchToolDrag(transient.toolDrag),
         ctx.doc.getState().project,
       );
 
@@ -104,7 +105,7 @@ export function StatusPill({ ctx, children }: StatusPillProps) {
           </span>
           {knotBadge !== null && (
             <span className="studio-status-knot" data-testid="status-knot-badge">
-              {invariants.classification !== null ? (
+              {invariants.classification !== null && !linksOverlap ? (
                 <ClassificationLabel classification={invariants.classification} />
               ) : (
                 knotBadge

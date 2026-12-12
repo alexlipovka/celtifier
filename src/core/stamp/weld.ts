@@ -1,5 +1,5 @@
 import { projectDataToMesh, vertexPairKey } from "../export/index.ts";
-import type { ProjectData, ProjectWidthOverride, VertexPair } from "../export/index.ts";
+import type { ProjectData, ProjectLink, ProjectWidthOverride, VertexPair } from "../export/index.ts";
 import { convexPolygonsOverlap, pointToSegmentDistance } from "../math/index.ts";
 import type { Vec2 } from "../math/index.ts";
 import { mergeEdgeWidthScales, reverseEdgeWidthScales } from "../mesh/index.ts";
@@ -218,6 +218,7 @@ function weld(target: ProjectData, stamp: ProjectData, placement: StampPlacement
     ...entry,
     vertices: remap(entry.vertices),
   });
+  const remapLink = ({ edges: [a, b] }: ProjectLink): ProjectLink => ({ edges: [remap(a), remap(b)] });
   // Strip any boundary cut entries on edges that just became interior seams.
   const notSeam = (entry: { readonly vertices: VertexPair }): boolean =>
     !seamKeys.has(vertexPairKey(entry.vertices));
@@ -225,8 +226,12 @@ function weld(target: ProjectData, stamp: ProjectData, placement: StampPlacement
   const staysValid = (o: ProjectData["cornerOverrides"][number]): boolean =>
     o.cornerStyle !== "arc" || !seamKeys.has(vertexPairKey(o.vertices));
   const widthOverrides = mergeWidths(target.widthOverrides ?? [], (placed.widthOverrides ?? []).map(remapEntry));
+  const links = [...(target.links ?? []), ...(placed.links ?? []).map(remapLink)].filter(({ edges }) =>
+    edges.every((pair) => !seamKeys.has(vertexPairKey(pair))),
+  );
+  const { links: _targetLinks, ...targetRest } = target;
   const project: ProjectData = {
-    ...target,
+    ...targetRest,
     ...(widthOverrides.length > 0 ? { widthOverrides } : {}),
     vertices,
     faces: [...target.faces, ...stampFaces],
@@ -245,6 +250,7 @@ function weld(target: ProjectData, stamp: ProjectData, placement: StampPlacement
       (placed.vertexCornerOverrides ?? []).map((o) => ({ ...o, vertexId: vertexIds.get(o.vertexId)! })),
       (o) => o.vertexId,
     ),
+    ...(links.length > 0 ? { links } : {}),
   };
   projectDataToMesh(project);
   return { ok: true, project, seams };

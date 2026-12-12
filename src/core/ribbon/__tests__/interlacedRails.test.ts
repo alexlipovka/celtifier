@@ -476,11 +476,13 @@ describe("buildInterlacedRailGeometry — tight corners", () => {
     return { geometry, interlaced, openRails };
   }
 
-  test.each(["sharp", "pinched"] as const)("cut rails follow their strand to its ends: %s corners", (cornerStyle) => {
-    const mesh = generatePolarRingMesh({ rings: 2, sectors: 8, innerRadius: 40, outerRadius: 160 });
-    const { geometry, interlaced } = buildCutRails(mesh, { strandStyle: "curved", cornerStyle });
-    expect(findStraySegments(geometry, interlaced)).toEqual([]);
-  });
+  for (const strandStyle of STRAND_STYLES) {
+    test.each(["sharp", "pinched"] as const)(`cut ${strandStyle} rails follow their strand to its ends: %s corners`, (cornerStyle) => {
+      const mesh = generatePolarRingMesh({ rings: 2, sectors: 8, innerRadius: 40, outerRadius: 160 });
+      const { geometry, interlaced } = buildCutRails(mesh, { strandStyle, cornerStyle });
+      expect(findStraySegments(geometry, interlaced)).toEqual([]);
+    });
+  }
 
   test("a rail cut right after a corner does not double back to its end", () => {
     const mesh = generatePerspectiveMesh({ rows: 2, cols: 3, width: 200, height: 150 });

@@ -408,9 +408,12 @@ const BOUNDARY_OPTIONS: readonly { readonly id: SubdivisionBoundaryMode; readonl
   { id: "smooth", label: "Smooth" },
 ];
 
-function renderTopologyClassification(invariants: KnotInvariants) {
+function renderTopologyClassification(invariants: KnotInvariants, linksOverlap: boolean) {
   if (invariants.strandCount === 0) {
     return "Empty";
+  }
+  if (linksOverlap) {
+    return "Links overlap";
   }
   if (invariants.openStrandCount > 0) {
     return "Open tangle";
@@ -424,11 +427,13 @@ function renderTopologyClassification(invariants: KnotInvariants) {
 export function TopologySection({ ctx }: SectionProps) {
   const [boundaryMode, setBoundaryMode] = useState<SubdivisionBoundaryMode>("pinCorners");
   const invariants = useStore(ctx.doc, (s) => s.getDerived().invariants);
+  const linksOverlap = useStore(ctx.doc, (s) => s.getDerived().linkOverlaps.length > 0);
   const showTaitGraph = useStore(ctx.ui, (s) => s.showTaitGraph);
   const showRedundantCrossings = useStore(ctx.ui, (s) => s.showRedundantCrossings);
 
   const redundantCount = invariants.redundantCrossings.length;
   const isOpenTangle = invariants.openStrandCount > 0;
+  const unavailable = linksOverlap ? "N/A (links overlap)" : isOpenTangle ? "N/A (open tangle)" : null;
   const crossingsText =
     invariants.reducedCrossingCount !== invariants.crossingCount
       ? `${invariants.crossingCount} (${invariants.reducedCrossingCount} reduced)`
@@ -450,7 +455,7 @@ export function TopologySection({ ctx }: SectionProps) {
         <div className="studio-topology-readout" data-testid="topology-readout">
           <div className="studio-topology-row">
             <span className="studio-field-label">Knot / Link</span>
-            <span>{renderTopologyClassification(invariants)}</span>
+            <span>{renderTopologyClassification(invariants, linksOverlap)}</span>
           </div>
           <div className="studio-topology-row">
             <span className="studio-field-label">Strands</span>
@@ -464,8 +469,8 @@ export function TopologySection({ ctx }: SectionProps) {
             <span className="studio-field-label">
               Writhe <var className="studio-math">w</var>
             </span>
-            <span className={isOpenTangle ? "studio-field-label" : "studio-mono"}>
-              {isOpenTangle ? "N/A (open tangle)" : formatSignedInteger(invariants.writhe)}
+            <span className={unavailable !== null ? "studio-field-label" : "studio-mono"}>
+              {unavailable ?? formatSignedInteger(invariants.writhe)}
             </span>
           </div>
           {invariants.strandCount > 0 && (
@@ -473,8 +478,8 @@ export function TopologySection({ ctx }: SectionProps) {
               <span className="studio-field-label studio-math">
                 <var>V</var>(<var>t</var>)
               </span>
-              {isOpenTangle ? (
-                <span className="studio-field-label">N/A (open tangle)</span>
+              {unavailable !== null ? (
+                <span className="studio-field-label">{unavailable}</span>
               ) : invariants.exactWithinBudget && invariants.jonesPolynomial !== null ? (
                 <JonesPolynomial poly={invariants.jonesPolynomial} />
               ) : (

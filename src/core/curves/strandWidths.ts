@@ -3,27 +3,48 @@ import { approxCubicBezierLength, clamp, dist } from "../math/index.ts";
 import type { BezierOrdinates, CubicBezier } from "../math/index.ts";
 import type { EdgeQuarter, HalfEdgeMesh } from "../mesh/index.ts";
 
-/** One strand's way past an edge: the quarters of the edge it covers, or a single one at a free end. */
-export interface StrandPass {
+export interface PassQuarter {
   readonly edgeId: string;
-  readonly quarters: readonly EdgeQuarter[];
+  readonly quarter: EdgeQuarter;
 }
 
-/** Width scales fixed along a strand, by anchor; undefined where the width runs on from its neighbours. Null when all are 1. */
-export type AnchorKnots = readonly (number | undefined)[] | null;
+/**
+ * One strand's way past an edge: the quarters it arrives in and leaves by. A free end has only one, and those of a
+ * strand link are on two edges.
+ */
+export type StrandPass = readonly PassQuarter[];
 
-function passAfter(mesh: HalfEdgeMesh, { targetHalfEdgeId, targetEdgeId, dir, transition }: StrandStep): StrandPass {
+/** A strand's passes, and the width scales they fix. */
+export interface StrandWidths {
+  /** The pass at the start of each step, then for an open strand the one at its far end. */
+  readonly passes: readonly StrandPass[];
+  /** By pass; undefined where the width runs on from the neighbours. */
+  readonly scales: readonly (number | undefined)[];
+}
+
+function quarterOf(mesh: HalfEdgeMesh, halfEdgeId: string, dir: 1 | -1): PassQuarter {
+  return { edgeId: mesh.requireHalfEdge(halfEdgeId).edge, quarter: mesh.getEdgeQuarter(halfEdgeId, dir) };
+}
+
+function passAfter(mesh: HalfEdgeMesh, step: StrandStep): StrandPass {
+  const { targetHalfEdgeId, linkedHalfEdgeId, targetEdgeId, dir, transition } = step;
   const back = dir === 1 ? -1 : 1;
-  const arrival = mesh.getEdgeQuarter(targetHalfEdgeId, back);
+  const arrival = quarterOf(mesh, targetHalfEdgeId, back);
+  if (linkedHalfEdgeId !== undefined) {
+    return [arrival, quarterOf(mesh, linkedHalfEdgeId, dir)];
+  }
   if (mesh.isEdgeCut(targetEdgeId)) {
-    return { edgeId: targetEdgeId, quarters: [arrival] };
+    return [arrival];
   }
   const { twin } = mesh.requireHalfEdge(targetHalfEdgeId);
-  const departure =
-    transition === "cross"
-      ? mesh.getEdgeQuarter(twin, back)
-      : mesh.getEdgeQuarter(transition === "straight" ? twin : targetHalfEdgeId, dir);
-  return { edgeId: targetEdgeId, quarters: [arrival, departure] };
+  switch (transition) {
+    case "cross":
+      return [arrival, quarterOf(mesh, twin, back)];
+    case "straight":
+      return [arrival, quarterOf(mesh, twin, dir)];
+    case "wall":
+      return [arrival, quarterOf(mesh, targetHalfEdgeId, dir)];
+  }
 }
 
 /** The pass at the start of each step of `strand`, then for an open strand the one at its far end. */
@@ -33,34 +54,39 @@ export function getStrandPasses(mesh: HalfEdgeMesh, { steps, closed }: Strand): 
   if (!first) {
     return [];
   }
-  if (closed) {
-    return [passes.at(-1)!, ...passes.slice(0, -1)];
-  }
-  const edgeId = mesh.requireHalfEdge(first.halfEdgeId).edge;
-  return [{ edgeId, quarters: [mesh.getEdgeQuarter(first.halfEdgeId, first.dir)] }, ...passes];
+  return closed
+    ? [passes.at(-1)!, ...passes.slice(0, -1)]
+    : [[quarterOf(mesh, first.halfEdgeId, first.dir)], ...passes];
 }
 
-/** Give one strand the width `scale` where it passes the edge of `pass`; 1 is the global width. */
-export function setPassWidthScale(mesh: HalfEdgeMesh, { edgeId, quarters }: StrandPass, scale: number): void {
-  const [a, b, c, d] = mesh.getEdgeWidthScales(edgeId) ?? [1, 1, 1, 1];
-  const scales: [number, number, number, number] = [a, b, c, d];
-  for (const quarter of quarters) {
+/** Give one strand the width `scale` at `pass`; 1 is the global width. */
+export function setPassWidthScale(mesh: HalfEdgeMesh, pass: StrandPass, scale: number): void {
+  for (const { edgeId, quarter } of pass) {
+    const scales: [number, number, number, number] = [...(mesh.getEdgeWidthScales(edgeId) ?? ([1, 1, 1, 1] as const))];
     scales[quarter] = scale;
+    mesh.setEdgeWidthScales(edgeId, scales);
   }
-  mesh.setEdgeWidthScales(edgeId, scales);
 }
 
-/** Crossings always fix the width; walls, straight passes and free ends only when they have a scale of their own. */
-export function getAnchorKnots(mesh: HalfEdgeMesh, strand: Strand): AnchorKnots {
+/** Width scale painted at `pass`, 1 when none is. */
+export function getPassWidthScale(mesh: HalfEdgeMesh, pass: StrandPass): number {
+  return pass.reduce((sum, { edgeId, quarter }) => sum + (mesh.getEdgeWidthScales(edgeId)?.[quarter] ?? 1), 0) / pass.length;
+}
+
+/**
+ * Crossings always fix the width; walls, straight passes, links and free ends only when they have a scale of their
+ * own. Null when the whole strand has the global width.
+ */
+export function getStrandWidths(mesh: HalfEdgeMesh, strand: Strand): StrandWidths | null {
   const { steps, closed } = strand;
   const n = steps.length;
-  const knots = getStrandPasses(mesh, strand).map(({ edgeId, quarters }, i) => {
-    const scales = mesh.getEdgeWidthScales(edgeId);
-    const scale = scales ? quarters.reduce<number>((sum, q) => sum + scales[q], 0) / quarters.length : 1;
+  const passes = getStrandPasses(mesh, strand);
+  const scales = passes.map((pass, i) => {
+    const scale = getPassWidthScale(mesh, pass);
     const isCrossing = (closed || i > 0) && steps[(i - 1 + n) % n]!.transition === "cross";
     return isCrossing || scale !== 1 ? scale : undefined;
   });
-  return knots.every((scale) => scale === undefined || scale === 1) ? null : knots;
+  return scales.every((scale) => scale === undefined || scale === 1) ? null : { passes, scales };
 }
 
 interface WidthSpot {
@@ -69,14 +95,26 @@ interface WidthSpot {
   readonly slope: number;
 }
 
-/** Scale at each length along a strand, easing from knot to knot and level at every one; `anchorAt` holds where the anchors are. */
+/** Where a pass begins and ends along a strand; the two differ at a link, whose thread lies between them. */
+interface PassSpan {
+  readonly start: number;
+  readonly end: number;
+}
+
+/** Scale at each length along a strand, easing from each pass that fixes it to the next and level at all of them. */
 function widthProfile(
-  knots: readonly (number | undefined)[],
-  anchorAt: readonly number[],
+  scales: readonly (number | undefined)[],
+  spans: readonly PassSpan[],
   total: number,
   closed: boolean,
 ): (s: number) => WidthSpot {
-  const fixed = knots.flatMap((scale, i) => (scale === undefined ? [] : [{ s: anchorAt[i]!, scale }]));
+  const fixed = scales.flatMap((scale, i) => {
+    if (scale === undefined) {
+      return [];
+    }
+    const { start, end } = spans[i]!;
+    return start === end ? [{ s: end, scale }] : [{ s: start, scale }, { s: end, scale }];
+  });
   if (closed) {
     const first = fixed[0]!;
     const last = fixed.at(-1)!;
@@ -97,32 +135,41 @@ function widthProfile(
   };
 }
 
-/** Width scales at the anchors of `strand`, judged by the edges it passes, since its curve is drawn around them. */
-export function estimateAnchorScales(mesh: HalfEdgeMesh, strand: Strand, knots: AnchorKnots): number[] {
-  const { steps, closed } = strand;
-  if (knots === null) {
-    return new Array<number>(steps.length + 1).fill(1);
+/** Width scale at each pass of `strand`, judged by the distances between its edges, as its curve is drawn to suit. */
+export function estimatePassScales(mesh: HalfEdgeMesh, strand: Strand, widths: StrandWidths | null): number[] {
+  if (widths === null) {
+    return new Array<number>(strand.steps.length + 1).fill(1);
   }
-  const middles = getStrandPasses(mesh, strand).map(({ edgeId }) => mesh.getEdgeMidpoint(edgeId));
+  const { passes, scales } = widths;
+  const middles = passes.map((pass) => pass.map(({ edgeId }) => mesh.getEdgeMidpoint(edgeId)));
   let total = 0;
-  const anchorAt = middles.map((p, i) => (total += i > 0 ? dist(middles[i - 1]!, p) : 0));
-  if (closed) {
-    total += dist(middles.at(-1)!, middles[0]!);
+  const spans = middles.map((points, i): PassSpan => {
+    const thread = dist(points[0]!, points.at(-1)!);
+    if (i === 0) {
+      return { start: -thread, end: 0 };
+    }
+    const start = total + dist(middles[i - 1]!.at(-1)!, points[0]!);
+    total = start + thread;
+    return { start, end: total };
+  });
+  if (strand.closed) {
+    total += dist(middles.at(-1)!.at(-1)!, middles[0]![0]!) + dist(middles[0]![0]!, middles[0]!.at(-1)!);
   }
-  const profile = widthProfile(knots, anchorAt, total, closed);
-  return anchorAt.map((s) => profile(s).scale);
+  const profile = widthProfile(scales, spans, total, strand.closed);
+  return spans.map(({ end }) => profile(end).scale);
 }
 
-/** `segments` with the width scales of `knots` eased along their length. */
+/** `segments` with the width scales of `widths` eased along their length. */
 export function taperSegments(
   segments: CubicBezier[],
+  strand: Strand,
   stepEndSegmentIndices: readonly number[],
-  knots: AnchorKnots,
-  closed: boolean,
+  widths: StrandWidths | null,
 ): CubicBezier[] {
-  if (knots === null) {
+  if (widths === null) {
     return segments;
   }
+  const { steps, closed } = strand;
   const starts: number[] = [];
   let total = 0;
   for (const segment of segments) {
@@ -130,8 +177,17 @@ export function taperSegments(
     total += approxCubicBezierLength(segment);
   }
   starts.push(total);
-  const anchorAt = knots.map((_, i) => (i === 0 ? 0 : starts[stepEndSegmentIndices[i - 1]! + 1]!));
-  const profile = widthProfile(knots, anchorAt, total, closed);
+  const spans = widths.scales.map((_, i): PassSpan => {
+    const stepBefore = i > 0 ? i - 1 : closed ? steps.length - 1 : null;
+    if (stepBefore === null) {
+      return { start: 0, end: 0 };
+    }
+    const lastSegment = stepEndSegmentIndices[stepBefore]!;
+    const lap = i === 0 ? total : 0;
+    const end = starts[lastSegment + 1]! - lap;
+    return { start: steps[stepBefore]!.linkedHalfEdgeId === undefined ? end : starts[lastSegment]! - lap, end };
+  });
+  const profile = widthProfile(widths.scales, spans, total, closed);
   return segments.map((segment, i) => {
     const from = profile(starts[i]!);
     const to = profile(starts[i + 1]!);

@@ -64,6 +64,10 @@ class DynamicTaitGraph {
       }
     }
 
+    for (const [a, b] of mesh.getLinks()) {
+      this.uf.union(faceIndex.get(mesh.getInnerHalfEdge(a).face!)!, faceIndex.get(mesh.getInnerHalfEdge(b).face!)!);
+    }
+
     for (const edge of mesh.getEdges()) {
       if (mesh.isBoundaryEdge(edge.id) || edge.state !== "cross") {
         continue;
@@ -233,6 +237,9 @@ export function countFaceComponents(mesh: HalfEdgeMesh): number {
       uf.union(index.get(he.face)!, index.get(twin.face)!);
     }
   }
+  for (const [a, b] of mesh.getLinks()) {
+    uf.union(index.get(mesh.getInnerHalfEdge(a).face!)!, index.get(mesh.getInnerHalfEdge(b).face!)!);
+  }
   let count = 0;
   for (let i = 0; i < faces.length; i++) {
     if (uf.find(i) === i) {
@@ -242,7 +249,7 @@ export function countFaceComponents(mesh: HalfEdgeMesh): number {
   return count;
 }
 
-/** Topological minimum strand count across all face components (`sum(max(1, cutsInComponent))`). */
+/** Topological minimum strand count across all face components (`sum(max(1, unlinkedCutsInComponent))`). */
 export function countMinimumStrands(mesh: HalfEdgeMesh): number {
   const faces = mesh.getFaces();
   if (faces.length === 0) {
@@ -257,6 +264,9 @@ export function countMinimumStrands(mesh: HalfEdgeMesh): number {
       uf.union(index.get(he.face)!, index.get(twin.face)!);
     }
   }
+  for (const [a, b] of mesh.getLinks()) {
+    uf.union(index.get(mesh.getInnerHalfEdge(a).face!)!, index.get(mesh.getInnerHalfEdge(b).face!)!);
+  }
   const cutsByRoot = new Map<number, number>();
   for (let i = 0; i < faces.length; i++) {
     const root = uf.find(i);
@@ -265,7 +275,7 @@ export function countMinimumStrands(mesh: HalfEdgeMesh): number {
     }
   }
   for (const edge of mesh.getEdges()) {
-    if (!mesh.isEdgeCut(edge.id)) {
+    if (!mesh.isEdgeCut(edge.id) || mesh.getLinkedEdge(edge.id) !== null) {
       continue;
     }
     const he = mesh.requireHalfEdge(edge.halfEdge);

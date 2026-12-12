@@ -57,6 +57,8 @@ export interface Edge {
   seam?: true;
   /** Set on a boundary edge to sever the strand that bounces there into two free ends. */
   cut?: true;
+  /** Id of the cut edge whose free ends this cut edge's are joined to; set on both. */
+  link?: string;
   /** Ribbon width scales around the edge, whatever its `state`; omitted when all are 1. */
   widthScales?: EdgeWidthScales;
 }

@@ -28,7 +28,7 @@ function flipDir(dir: DartDir): DartDir {
 }
 
 /**
- * Trace Celtic knot strands (open strands severed at boundary cuts, plus closed loops)
+ * Trace Celtic knot strands (open strands severed at unlinked boundary cuts, plus closed loops)
  * and alternating crossing parity over `mesh` using Mercat's medial-graph dart traversal.
  */
 export function solveKnot(mesh: HalfEdgeMesh): KnotTopology {
@@ -53,7 +53,9 @@ export function solveKnot(mesh: HalfEdgeMesh): KnotTopology {
       visited.add(dartKey(curHe.id, curDir));
       visited.add(dartKey(targetHe.id, flipDir(curDir)));
 
-      const transition = mesh.getEffectiveEdgeState(targetHe.edge);
+      const linkedEdgeId = mesh.getLinkedEdge(targetHe.edge);
+      const linkedHe = linkedEdgeId === null ? null : mesh.getInnerHalfEdge(linkedEdgeId);
+      const transition = linkedHe ? "straight" : mesh.getEffectiveEdgeState(targetHe.edge);
       let parity: CrossingParity | null = null;
       let nextHe: HalfEdge = targetHe;
       let nextDir: DartDir = curDir;
@@ -76,7 +78,7 @@ export function solveKnot(mesh: HalfEdgeMesh): KnotTopology {
         nextHe = mesh.requireHalfEdge(targetHe.twin);
         nextDir = flipDir(curDir);
       } else if (transition === "straight") {
-        nextHe = mesh.requireHalfEdge(targetHe.twin);
+        nextHe = linkedHe ?? mesh.requireHalfEdge(targetHe.twin);
         nextDir = curDir;
       }
 
@@ -86,6 +88,7 @@ export function solveKnot(mesh: HalfEdgeMesh): KnotTopology {
         dir: curDir,
         targetHalfEdgeId: targetHe.id,
         targetEdgeId: targetHe.edge,
+        ...(linkedHe ? { linkedHalfEdgeId: linkedHe.id } : {}),
         transition,
         parity,
       });
@@ -110,7 +113,7 @@ export function solveKnot(mesh: HalfEdgeMesh): KnotTopology {
 
   // Pass 1: trace every open strand starting at a boundary cut edge.
   for (const edge of mesh.getEdges()) {
-    if (!mesh.isEdgeCut(edge.id)) {
+    if (!mesh.isEdgeCut(edge.id) || mesh.getLinkedEdge(edge.id) !== null) {
       continue;
     }
     const he = mesh.requireHalfEdge(edge.halfEdge);

@@ -21,6 +21,8 @@ export interface ToolHintContext {
   readonly sketchMode?: SketchMode;
   readonly breaklineMode: BreaklineMode;
   readonly pinnedStrandId: string | null;
+  /** Whether Link mode has its first edge and waits for the second. */
+  readonly linkPicked?: boolean;
   readonly input?: HintInput;
 }
 
@@ -95,10 +97,13 @@ export function formatClassificationLabel(classification: KnotClassification): s
     : `${classification.name} (${rolfsen})`;
 }
 
-/** Format compact knot/link badge for the status pill, or `null` when empty. */
-export function formatKnotBadge(invariants: KnotInvariants): string | null {
+/** Format compact knot/link badge for the status pill, or `null` when empty; overlapping links leave the knot undefined. */
+export function formatKnotBadge(invariants: KnotInvariants, linksOverlap = false): string | null {
   if (invariants.strandCount === 0) {
     return null;
+  }
+  if (linksOverlap) {
+    return `${formatStrandCount(invariants.strandCount)} · links overlap`;
   }
   const unit = invariants.reducedCrossingCount === 1 ? "crossing" : "crossings";
   if (invariants.openStrandCount > 0) {
@@ -155,6 +160,12 @@ function toolHintWording(ctx: ToolHintContext): Wording {
             touch: "Drag to draw a stroke; each one is a crossing",
           };
     case "breakline": {
+      if (ctx.breaklineMode === "link" && ctx.linkPicked) {
+        return {
+          mouse: "Click a second boundary edge to link · Esc cancels",
+          touch: "Tap a second boundary edge to link · Tap the first again to cancel",
+        };
+      }
       const rest = breaklineHintRest(ctx.breaklineMode);
       return { mouse: `Click ${rest}`, touch: `Tap ${rest.split(" · ")[0]}` };
     }
@@ -191,14 +202,17 @@ function breaklineHintRest(mode: BreaklineMode): string {
   if (mode === "cut") {
     return "or brush boundary edges to cut or rejoin strands";
   }
+  if (mode === "link") {
+    return "two boundary edges to link them, or a linked one to unlink";
+  }
   return mode === "toggle"
     ? "or brush interior edges to toggle wall/cross"
     : `or brush interior edges to paint ${mode}`;
 }
 
-/** Whether a touch or pen drag owns the active tool, so a second finger acts as Shift. */
-export function isDirectToolDrag(toolDrag: TransientStoreState["toolDrag"]): boolean {
-  return toolDrag !== null && isDirectInput(toolDrag.pointerType);
+/** Whether a finger drag owns the active tool, so a second finger acts as Shift; beside a pen it may be a palm. */
+export function isTouchToolDrag(toolDrag: TransientStoreState["toolDrag"]): boolean {
+  return toolDrag?.pointerType === "touch";
 }
 
 /** What a second finger (Shift) does in the current drag, or null when the drag ignores Shift. */
@@ -237,8 +251,9 @@ export function resolveStatusReadout(
     | "lastPointerType"
     | "extrudeDraft"
     | "symmetryGizmoDrag"
-  >,
-  directToolDrag = false,
+  > &
+    Partial<Pick<TransientStoreState, "linkStart">>,
+  touchToolDrag = false,
   project: ProjectData | null = null,
 ): StatusReadout {
   const input = hintInputFor(transient.lastPointerType);
@@ -266,7 +281,7 @@ export function resolveStatusReadout(
     return { zoomText, strandText: null, hintText: COONS_STAGING_HINT[input], isHintError: false };
   }
 
-  const fingerHint = directToolDrag ? getModifierFingerHint(ui, transient) : null;
+  const fingerHint = touchToolDrag ? getModifierFingerHint(ui, transient) : null;
   const withFingerHint = (hint: string): string => (fingerHint === null ? hint : `${hint} · ${fingerHint}`);
 
   if (transient.stampDraft !== null) {
@@ -291,6 +306,7 @@ export function resolveStatusReadout(
         sketchMode: ui.sketchMode,
         breaklineMode: ui.breaklineMode,
         pinnedStrandId: ui.pinnedStrandId,
+        linkPicked: (transient.linkStart ?? null) !== null,
         input,
       });
   const hintText = isHintError ? toolHint : withFingerHint(toolHint);

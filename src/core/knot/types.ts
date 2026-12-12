@@ -9,6 +9,8 @@ export interface StrandStep {
   readonly dir: 1 | -1;
   readonly targetHalfEdgeId: string;
   readonly targetEdgeId: string;
+  /** Set when the target edge is linked: the half-edge the strand comes out of. Its transition is then "straight". */
+  readonly linkedHalfEdgeId?: string;
   readonly transition: EdgeState;
   readonly parity: CrossingParity | null;
 }

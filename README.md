@@ -37,6 +37,8 @@ Other shortcuts: `F` fit to view, `M` toggle mesh overlay, `G` toggle grid, `Ctr
 
 **Strand widths**: The Breakline tool's *Width* mode paints how wide a strand is where it passes an edge, from 0.25 to 3 times the ribbon Width. The two strands at a crossing have separate widths, so a thick one can pass over a thin one, and each eases smoothly to its next crossing. Drag along a strand to paint a run of it, or `Shift`-click to paint all of it. Painting at 1× clears the width, and *Reset widths* in the inspector clears them all. Widths reach every export; in 3D the thickness stays the same.
 
+**Cuts and links**: Two more Breakline modes work on boundary edges. *Cut* severs the strand that bounces off an edge, leaving two free ends. *Link* joins two edges, on the same piece or on separate ones: click one, then the other, and both cuts are made and their free ends run across as two parallel ribbons. `Esc` drops the first pick, and clicking a linked edge unlinks it. A link that would run over a face or another link is refused; if a later change makes one overlap, the spot is ringed and the knot is not identified until it is clear.
+
 **Stamping**: *Stamp from file* places a saved project on the canvas as a ghost. Drag it to move, or use its handles to rotate (`Shift` for 15° steps) and scale; it snaps to matching boundary edges. `R` rotates by 90°, `F` flips, `Enter` welds it in with walls along the shared edges and `Esc` cancels.
 
 **Capsules**: *Capsules* in the inspector keeps motifs in the browser. Save the current design under a name or add a project file, then stamp, rename or delete it from the list. The library is separate from the project, so undo, loading and reset leave it alone.
@@ -59,7 +61,7 @@ Other shortcuts: `F` fit to view, `M` toggle mesh overlay, `G` toggle grid, `Ctr
 - *3D Mesh*: STL or GLB.
 - *Project JSON*: save and load the whole project. The current project and UI preferences also autosave to `localStorage`.
 
-Works with touch: toolbars collapse and stack on narrow screens. On the 2D canvas, two fingers pan and zoom, a two-finger tap undoes and a three-finger tap redoes; while you draw a face, a two-finger tap takes back the last corner.
+Works with touch: toolbars collapse and stack on narrow screens. On the 2D canvas, two fingers pan and zoom, a two-finger tap undoes and a three-finger tap redoes; while you draw a face, a two-finger tap takes back the last corner. Once you use a pen on the canvas, the pen edits and fingers only navigate: one finger pans, and a palm resting beside the pen is ignored. To edit with fingers again, turn on **Finger drawing** below the toolbar.
 
 **Install and offline use**: The published site can be installed as an app, and works fully offline after the first visit, 3D view and exports included.
 - *iPad*: in Safari, Share → Add to Home Screen. *Chrome or Edge*: the install button in the address bar.

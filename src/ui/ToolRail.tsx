@@ -66,6 +66,7 @@ const BREAKLINE_MODES: readonly { readonly id: BreaklineMode; readonly label: st
   { id: "width", label: "Width" },
   { id: "flip", label: "Flip" },
   { id: "cut", label: "Cut" },
+  { id: "link", label: "Link" },
 ];
 
 export function ToolRail({ ctx, getToolController }: ToolRailProps) {
@@ -79,6 +80,8 @@ export function ToolRail({ ctx, getToolController }: ToolRailProps) {
   const symmetryOn = useStore(ctx.ui, (s) => s.symmetry.mode !== "off");
   const snapAngle = useStore(ctx.ui, (s) => s.snapAngle);
   const lockToNormal = useStore(ctx.ui, (s) => s.lockToNormal);
+  const penUsed = useStore(ctx.transient, (s) => s.penUsed);
+  const fingerDrawing = useStore(ctx.transient, (s) => s.fingerDrawing);
   const open = useStore(ctx.ui, (s) => s.toolRailOpen);
 
   if (!open) {
@@ -214,7 +217,10 @@ export function ToolRail({ ctx, getToolController }: ToolRailProps) {
                 type="button"
                 className={`studio-pill-btn${active ? " is-active" : ""}`}
                 aria-pressed={active}
-                onClick={() => ctx.ui.getState().setBreaklineMode(mode.id)}
+                onClick={() => {
+                  ctx.transient.getState().setLinkStart(null);
+                  ctx.ui.getState().setBreaklineMode(mode.id);
+                }}
               >
                 {mode.label}
               </button>
@@ -287,6 +293,21 @@ export function ToolRail({ ctx, getToolController }: ToolRailProps) {
               </button>
             );
           })}
+        </div>
+      )}
+
+      {penUsed && (
+        <div className="studio-panel studio-submode-pill" role="group" aria-label="Finger input">
+          <span className="studio-submode-label">Touch</span>
+          <button
+            type="button"
+            className={`studio-pill-btn${fingerDrawing ? " is-active" : ""}`}
+            aria-pressed={fingerDrawing}
+            title="Let fingers use the tools; when off, the pen edits and fingers only navigate"
+            onClick={() => ctx.transient.getState().setFingerDrawing(!fingerDrawing)}
+          >
+            Finger drawing
+          </button>
         </div>
       )}
     </div>

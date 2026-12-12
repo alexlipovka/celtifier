@@ -26,6 +26,8 @@ export { buildTaperedOutline, isTapered, maxWidthScale } from "./taperedOutline.
 export type { TaperedOutlineOptions } from "./taperedOutline.ts";
 export { pointAtArcLen, sampleArcRange, wrapArcLen } from "./railSampling.ts";
 export type { ArcLengthLoop, ArcSample } from "./railSampling.ts";
+export { findLinkOverlaps } from "./linkOverlaps.ts";
+export type { LinkOverlap } from "./linkOverlaps.ts";
 export { fitRibbonWidth } from "./fitRibbonWidth.ts";
 export type { FitRibbonWidthOptions, FitRibbonWidthResult, RibbonPinch } from "./fitRibbonWidth.ts";
 export type { CrossingBridge, KnotGeometry } from "./types.ts";

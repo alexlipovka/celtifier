@@ -1,4 +1,4 @@
-export { ARC_SAGITTA_RATIO, buildStrandCurves, getReachedVertices, trimStrandCurveEnds } from "./buildStrandCurves.ts";
+export { ARC_SAGITTA_RATIO, buildLinkThread, buildStrandCurves, getReachedVertices, trimStrandCurveEnds } from "./buildStrandCurves.ts";
 export {
   CORNER_STYLES,
   CROSSING_ANGLE_MODES,
@@ -15,8 +15,8 @@ export {
   isVertexCornerStyle,
   resolveRibbonParams,
 } from "./params.ts";
-export { getStrandPasses, setPassWidthScale } from "./strandWidths.ts";
-export type { StrandPass } from "./strandWidths.ts";
+export { getPassWidthScale, getStrandPasses, setPassWidthScale } from "./strandWidths.ts";
+export type { PassQuarter, StrandPass } from "./strandWidths.ts";
 export type {
   CornerStyle,
   CrossingAngleMode,

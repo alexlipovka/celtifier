@@ -1,12 +1,5 @@
-import {
-  cosSinDeg,
-  dist,
-  meshToProjectData,
-  mirrorEdgeWidthScales,
-  projectDataToMesh,
-  reverseEdgeWidthScales,
-} from "../../core/index.ts";
-import type { EdgeQuarter, EdgeWidthScales, HalfEdgeMesh, StrandPass, Vec2, Vertex } from "../../core/index.ts";
+import { cosSinDeg, dist, meshToProjectData, projectDataToMesh } from "../../core/index.ts";
+import type { EdgeQuarter, HalfEdgeMesh, PassQuarter, StrandPass, Vec2, Vertex } from "../../core/index.ts";
 import { validateCandidateFace } from "./validateFace.ts";
 import type { CandidateFacePoint } from "./validateFace.ts";
 
@@ -289,6 +282,18 @@ export function addSymmetricFaces(
   return { ok: true, faceIds: newFaces.map((f) => f.id) };
 }
 
+function findEdgeImage(
+  mesh: HalfEdgeMesh,
+  edgeId: string,
+  transform: SymmetryTransform,
+  tolerance: number,
+): string | null {
+  const [a, b] = mesh.getEdgeEndpoints(edgeId);
+  const va = findVertexNear(mesh, transform.apply(a), tolerance);
+  const vb = findVertexNear(mesh, transform.apply(b), tolerance);
+  return va === null || vb === null || va.id === vb.id ? null : (mesh.findEdgeBetween(va.id, vb.id)?.id ?? null);
+}
+
 /** `edgeId` followed by the distinct edges at its symmetric images; images without a matching edge are skipped. */
 export function findSymmetricEdges(
   mesh: HalfEdgeMesh,
@@ -296,42 +301,61 @@ export function findSymmetricEdges(
   config: SymmetryConfig,
   tolerance: number,
 ): string[] {
-  const [a, b] = mesh.getEdgeEndpoints(edgeId);
   const result: string[] = [edgeId];
   for (const transform of getSymmetryTransforms(config)) {
-    const va = findVertexNear(mesh, transform.apply(a), tolerance);
-    const vb = findVertexNear(mesh, transform.apply(b), tolerance);
-    if (va === null || vb === null || va.id === vb.id) {
-      continue;
-    }
-    const edge = mesh.findEdgeBetween(va.id, vb.id);
-    if (edge !== null && !result.includes(edge.id)) {
-      result.push(edge.id);
+    const image = findEdgeImage(mesh, edgeId, transform, tolerance);
+    if (image !== null && !result.includes(image)) {
+      result.push(image);
     }
   }
   return result;
 }
 
-/** `pass` followed by the same strand's way past each symmetric edge; a reflection swaps the sides of an edge. */
+/** `pair` followed by its symmetric images, each under one transform; images missing an edge are skipped. */
+export function findSymmetricEdgePairs(
+  mesh: HalfEdgeMesh,
+  pair: readonly [string, string],
+  config: SymmetryConfig,
+  tolerance: number,
+): (readonly [string, string])[] {
+  const result = [pair];
+  for (const transform of getSymmetryTransforms(config)) {
+    const a = findEdgeImage(mesh, pair[0], transform, tolerance);
+    const b = findEdgeImage(mesh, pair[1], transform, tolerance);
+    if (a !== null && b !== null) {
+      result.push([a, b]);
+    }
+  }
+  return result;
+}
+
+function findQuarterImage(
+  mesh: HalfEdgeMesh,
+  { edgeId, quarter }: PassQuarter,
+  transform: SymmetryTransform,
+  tolerance: number,
+): PassQuarter | null {
+  const image = findEdgeImage(mesh, edgeId, transform, tolerance);
+  if (image === null) {
+    return null;
+  }
+  const [a] = mesh.getEdgeEndpoints(edgeId);
+  const isTurned = findVertexNear(mesh, transform.apply(a), tolerance)!.id !== mesh.getEdgeEndpoints(image)[0].id;
+  // Turning an edge round swaps both its ends and its sides (0-3, 1-2); a reflection swaps the sides alone (0-2, 1-3).
+  const swaps = (isTurned ? 3 : 0) ^ (transform.kind === "reflection" ? 2 : 0);
+  return { edgeId: image, quarter: (quarter ^ swaps) as EdgeQuarter };
+}
+
+/** `pass` and the matching strand's pass under every symmetry; those missing an edge are skipped. */
 export function findSymmetricPasses(
   mesh: HalfEdgeMesh,
   pass: StrandPass,
   config: SymmetryConfig,
   tolerance: number,
 ): StrandPass[] {
-  const [a, b] = mesh.getEdgeEndpoints(pass.edgeId);
-  const covers = (quarter: EdgeQuarter): number => (pass.quarters.includes(quarter) ? 1 : 0);
-  const covered: EdgeWidthScales = [covers(0), covers(1), covers(2), covers(3)];
-  return getSymmetryTransforms(config).flatMap(({ kind, apply }): StrandPass[] => {
-    const va = findVertexNear(mesh, apply(a), tolerance);
-    const vb = findVertexNear(mesh, apply(b), tolerance);
-    const edge = va !== null && vb !== null && va.id !== vb.id ? mesh.findEdgeBetween(va.id, vb.id) : null;
-    if (edge === null) {
-      return [];
-    }
-    const turned = kind === "reflection" ? mirrorEdgeWidthScales(covered) : covered;
-    const image = mesh.getEdgeEndpoints(edge.id)[0].id === va!.id ? turned : reverseEdgeWidthScales(turned);
-    return [{ edgeId: edge.id, quarters: ([0, 1, 2, 3] as const).filter((quarter) => image[quarter] === 1) }];
+  return getSymmetryTransforms(config).flatMap((transform) => {
+    const image = pass.map((part) => findQuarterImage(mesh, part, transform, tolerance));
+    return image.every((part) => part !== null) ? [image] : [];
   });
 }
 

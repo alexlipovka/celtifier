@@ -57,6 +57,11 @@ export interface ProjectWidthOverride {
   readonly scales: EdgeWidthScales;
 }
 
+/** Two cut boundary edges whose free strand ends are joined. */
+export interface ProjectLink {
+  readonly edges: readonly [VertexPair, VertexPair];
+}
+
 export interface ProjectAppearance {
   readonly ribbonStroke?: Partial<RibbonStrokeStyle>;
   readonly style?: Partial<ProjectStyle>;
@@ -76,6 +81,8 @@ export interface ProjectData {
   readonly vertexCornerOverrides?: readonly ProjectVertexCornerOverride[];
   /** Omitted when every strand has the global width. */
   readonly widthOverrides?: readonly ProjectWidthOverride[];
+  /** Absent when there are none. */
+  readonly links?: readonly ProjectLink[];
   readonly ribbon: RibbonParams;
   readonly ribbonStroke: RibbonStrokeStyle;
   readonly style: ProjectStyle;
@@ -260,6 +267,32 @@ function validateWidthOverrides(raw: unknown, vertexIds: ReadonlySet<string>): P
   });
 }
 
+function validateLinks(
+  raw: unknown,
+  vertexIds: ReadonlySet<string>,
+  edgeStates: readonly ProjectEdgeState[],
+): ProjectLink[] {
+  if (!Array.isArray(raw)) {
+    throw new Error("links must be an array");
+  }
+  const cutPairs = new Set(edgeStates.filter((e) => e.cut).map((e) => vertexPairKey(e.vertices)));
+  const seenPairs = new Set<string>();
+  return raw.map((item: unknown, i) => {
+    if (!isPlainObject(item) || !Array.isArray(item.edges) || item.edges.length !== 2) {
+      throw new Error(`links[${i}].edges must be a list of two vertex pairs`);
+    }
+    const [a, b] = item.edges.map((pair: unknown, side) => {
+      const label = `links[${i}].edges[${side}]`;
+      const vertices = validateVertexPair(pair, label, "links", vertexIds, seenPairs);
+      if (!cutPairs.has(vertexPairKey(vertices))) {
+        throw new Error(`${label} [${vertices[0]}, ${vertices[1]}] must be cut`);
+      }
+      return vertices;
+    });
+    return { edges: [a!, b!] };
+  });
+}
+
 function validateStyleObject<T>(raw: unknown, label: string, resolve: (partial: Partial<T>) => T): T {
   if (!isPlainObject(raw)) {
     throw new Error(`${label} must be an object`);
@@ -381,6 +414,7 @@ function validateProjectStructure(raw: unknown): ProjectData {
       : validateVertexCornerOverrides(raw.vertexCornerOverrides, vertexIds);
   const widthOverrides =
     isV1 || raw.widthOverrides === undefined ? [] : validateWidthOverrides(raw.widthOverrides, vertexIds);
+  const links = isV1 || raw.links === undefined ? [] : validateLinks(raw.links, vertexIds, edgeStates);
   const ribbonStroke = isV1
     ? resolveRibbonStrokeStyle()
     : validateStyleObject(raw.ribbonStroke, "ribbonStroke", resolveRibbonStrokeStyle);
@@ -396,6 +430,7 @@ function validateProjectStructure(raw: unknown): ProjectData {
       cornerOverrides,
       vertexCornerOverrides,
       ...(widthOverrides.length > 0 ? { widthOverrides } : {}),
+      ...(links.length > 0 ? { links } : {}),
       ribbon,
       ribbonStroke,
       style,
@@ -458,6 +493,12 @@ export function meshToProjectData(
     }
   }
 
+  const pairOf = (edgeId: string): VertexPair => {
+    const [v0, v1] = mesh.getEdgeEndpoints(edgeId);
+    return [v0.id, v1.id];
+  };
+  const links = mesh.getLinks().map(([a, b]): ProjectLink => ({ edges: [pairOf(a), pairOf(b)] }));
+
   const validatedGen =
     generator !== undefined ? validateGeneratorMetadata(generator) : undefined;
 
@@ -469,6 +510,7 @@ export function meshToProjectData(
       cornerOverrides,
       vertexCornerOverrides,
       ...(widthOverrides.length > 0 ? { widthOverrides } : {}),
+      ...(links.length > 0 ? { links } : {}),
       ribbon: resolveRibbonParams(ribbon),
       ribbonStroke: resolveRibbonStrokeStyle(appearance?.ribbonStroke),
       style: resolveProjectStyle(appearance?.style),
@@ -535,6 +577,10 @@ function buildMeshFromValidatedProject(validated: ProjectData): HalfEdgeMesh {
       throw new Error(`widthOverrides entry references non-existent mesh edge [${vertices[0]}, ${vertices[1]}]`);
     }
     mesh.setEdgeWidthScales(edge.id, scales, vertices[0]);
+  }
+  for (const { edges } of validated.links ?? []) {
+    const [a, b] = edges.map(([v0, v1]) => mesh.findEdgeBetween(v0, v1)!.id);
+    mesh.linkEdges(a!, b!);
   }
 
   return mesh;

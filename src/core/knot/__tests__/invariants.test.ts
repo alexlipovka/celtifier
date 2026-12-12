@@ -40,7 +40,7 @@ describe("knot invariants - Slice 1: Tait graph & basic cases", () => {
   test("empty mesh produces empty Tait graph and zero invariants", () => {
     const mesh = new HalfEdgeMesh();
     const graph = extractSignedTaitGraph(mesh);
-    expect(graph).toEqual({ vertices: [], edges: [] });
+    expect(graph).toEqual({ vertices: [], edges: [], linkRingCount: 0 });
 
     const inv = analyzeKnotInvariants(mesh);
     expect(inv.strandCount).toBe(0);
@@ -50,7 +50,7 @@ describe("knot invariants - Slice 1: Tait graph & basic cases", () => {
     expect(inv.strandWrithes).toEqual([]);
     expect(inv.linkingMatrix).toEqual([]);
     expect(inv.isAlternating).toBe(true);
-    expect(inv.taitGraph).toEqual({ vertices: [], edges: [] });
+    expect(inv.taitGraph).toEqual({ vertices: [], edges: [], linkRingCount: 0 });
     expect(inv.redundantCrossings).toEqual([]);
     expect(inv.redundantEdgeIds.size).toBe(0);
     expect(inv.exactWithinBudget).toBe(true);

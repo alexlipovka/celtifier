@@ -25,8 +25,11 @@ export type ExportTabId = "visual" | "fabrication" | "mesh3d";
 export type EditorTool = "select" | "draw" | "sketch" | "breakline" | "deleteFace" | "extrude" | "vertexCorner" | "pan";
 export type DrawMode = "quad" | "polygon";
 export type SketchMode = "freehand" | "line" | "erase";
-/** Edge-state modes, plus `"corner"` (wall corner overrides), `"flip"` (crossing chirality), and `"cut"` (boundary cuts). */
-export type BreaklineMode = "toggle" | "wall" | "cross" | "straight" | "corner" | "width" | "flip" | "cut";
+/**
+ * Edge-state modes, plus `"corner"` (wall corner overrides), `"width"` (strand widths), `"flip"` (crossing chirality),
+ * `"cut"` (boundary cuts), and `"link"` (joining two cuts).
+ */
+export type BreaklineMode = "toggle" | "wall" | "cross" | "straight" | "corner" | "width" | "flip" | "cut" | "link";
 /** Corner brush style; `"default"` clears the override so the edge follows the global corner style. */
 export type CornerBrushStyle = "default" | CornerStyle;
 /** Vertex Corner brush style; `"default"` clears the override so the vertex follows the global style. */

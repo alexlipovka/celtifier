@@ -361,8 +361,8 @@ function buildCenterlines(mesh: HalfEdgeMesh, subject: Subject, params: RibbonPa
   const { topology, reachedVertices, exactSteps } = subject;
   const lines = flattenCenterlines(topology, buildStrandCurves(mesh, topology, params), reachedVertices);
   const isMeasured = (i: number): boolean =>
-    lines.next[i]! >= 0 && (exactSteps === null || exactSteps[lines.strand[i]!]!.has(lines.step[i]!));
-  const pieces = [...lines.x.keys()].filter(isMeasured);
+    exactSteps === null || exactSteps[lines.strand[i]!]!.has(lines.step[i]!);
+  const pieces = [...lines.x.keys()].filter((i) => lines.next[i]! >= 0 && isMeasured(i));
   return {
     lines,
     pieces,

@@ -23,8 +23,8 @@ import type { CubicBezier, Vec2 } from "../math/index.ts";
 import type { HalfEdgeMesh, Vertex } from "../mesh/index.ts";
 import { DEFAULT_MITER_LIMIT } from "../style/params.ts";
 import { hasAutoCrossingAngles, resolveRibbonParams } from "./params.ts";
-import { estimateAnchorScales, getAnchorKnots, taperSegments } from "./strandWidths.ts";
-import type { AnchorKnots } from "./strandWidths.ts";
+import { estimatePassScales, getStrandWidths, taperSegments } from "./strandWidths.ts";
+import type { StrandWidths } from "./strandWidths.ts";
 import type { CornerStyle, RibbonParams, StrandCurve, VertexCornerStyle } from "./types.ts";
 
 const HANDLE_SCALE = Math.SQRT1_2;
@@ -36,6 +36,8 @@ const PINCHED_HANDLE_SCALE = 0.9;
 const CUSP_REACH_RATIO = 0.5;
 const WALL_CLAMP_FACTOR = 0.4;
 const STRAIGHT_CLAMP_FACTOR = 0.35;
+/** Least offset of a link's threads from the middle of the edge, relative to its length: halfway to either end. */
+const LINK_SPREAD_FACTOR = 0.25;
 /** Sagitta of a quarter circle relative to its chord. */
 export const ARC_SAGITTA_RATIO = (Math.SQRT2 - 1) / 2;
 const PARALLEL_EPS = 1e-6;
@@ -177,9 +179,11 @@ function autoLean(
   const hasBeforeStep = closed || stepIndex > 0;
   const before = hasBeforeStep ? steps[(stepIndex - 1 + n) % n]! : undefined;
   const target = (before?.transition === "cross" || after.transition === "cross") ? "cross" : "straight";
-  const middle = (neighbour: StrandStep | undefined): Vec2 =>
-    mesh.getEdgeMidpoint((neighbour !== undefined && neighbour.transition === target ? neighbour : step).targetEdgeId);
-  let direction = sub(middle(after), middle(before));
+  const entryEdgeId = before && mesh.requireHalfEdge(before.linkedHalfEdgeId ?? before.targetHalfEdgeId).edge;
+  let direction = sub(
+    mesh.getEdgeMidpoint((after.transition === target ? after : step).targetEdgeId),
+    mesh.getEdgeMidpoint(before?.transition === target ? entryEdgeId! : step.targetEdgeId),
+  );
 
   const isWallBefore = before === undefined || (before.transition === "wall" && !mesh.isEdgeCut(before.targetEdgeId));
   const isWallAfter = after.transition === "wall" && !mesh.isEdgeCut(after.targetEdgeId);
@@ -205,7 +209,7 @@ function autoLean(
 function smoothedLean(
   mesh: HalfEdgeMesh,
   { steps, closed }: Strand,
-  { anchors }: StrandAnchors,
+  { anchors, stepEnds }: StrandAnchors,
   stepIndex: number,
   params: RibbonParams,
 ): number {
@@ -213,7 +217,7 @@ function smoothedLean(
   const around: AnchorTriple = {
     prev: anchors[stepIndex]!,
     curr: anchors[closed ? (stepIndex + 1) % n : stepIndex + 1]!,
-    next: anchors[closed ? (stepIndex + 2) % n : stepIndex + 2]!,
+    next: stepEnds[closed ? (stepIndex + 1) % n : stepIndex + 1]!,
   };
   const flow = sub(around.next, around.prev);
   return blendedLeanAngle(mesh, steps[stepIndex]!, flow, weaveAngleRad(params), params.smoothing * cornerDamping(around));
@@ -360,6 +364,10 @@ function computeStepAnchor(
   const startHe = mesh.requireHalfEdge(step.halfEdgeId);
   const midpoint = mesh.getEdgeMidpoint(startHe.edge);
 
+  if (prevStep.linkedHalfEdgeId !== undefined) {
+    return computeLinkAnchor(mesh, prevStep.linkedHalfEdgeId, prevStep.dir, 1, halfSep);
+  }
+
   if (prevStep.transition === "wall") {
     return computeWallInsetAnchor(mesh, startHe.id, step.faceId, halfSep);
   }
@@ -371,6 +379,35 @@ function computeStepAnchor(
   }
 
   return midpoint;
+}
+
+/** Where the strand going along `halfEdgeId` in direction `dir` passes the linked edge; `side` is 1 coming in, -1 going out. */
+function computeLinkAnchor(mesh: HalfEdgeMesh, halfEdgeId: string, dir: 1 | -1, side: 1 | -1, halfSep: number): Vec2 {
+  const { edgeDir, edgeLen } = getEdgeFrame(mesh, halfEdgeId);
+  const offset = clamp(halfSep, LINK_SPREAD_FACTOR * edgeLen, STRAIGHT_CLAMP_FACTOR * edgeLen);
+  return add(mesh.getEdgeMidpoint(mesh.requireHalfEdge(halfEdgeId).edge), scale(edgeDir, side * dir * offset));
+}
+
+/** The thread from the end of `step`, at a linked edge, to the other edge of the link; null when `step` ends at no link. */
+export function buildLinkThread(
+  mesh: HalfEdgeMesh,
+  step: Pick<StrandStep, "targetHalfEdgeId" | "linkedHalfEdgeId" | "dir">,
+  params: RibbonParams,
+  widthScale: number = 1,
+): CubicBezier | null {
+  if (step.linkedHalfEdgeId === undefined) {
+    return null;
+  }
+  const halfSep = halfSeparation(params, widthScale);
+  return makeCubic(
+    computeLinkAnchor(mesh, step.targetHalfEdgeId, step.dir, -1, halfSep),
+    getEdgeFrame(mesh, step.targetHalfEdgeId).outNormal,
+    1,
+    computeLinkAnchor(mesh, step.linkedHalfEdgeId, step.dir, 1, halfSep),
+    getEdgeFrame(mesh, step.linkedHalfEdgeId).inNormal,
+    1,
+    params.tension,
+  );
 }
 
 function resolveVertexCornerStyle(
@@ -655,10 +692,12 @@ interface StrandAnchors {
   /** insetAnchors[i] is the unbowed anchor at the start of step i; anchors[i] adds "arc" bowing. */
   readonly insetAnchors: readonly Vec2[];
   readonly anchors: readonly Vec2[];
+  /** Where each step ends: the next step's anchor, except before a link, whose thread lies between the two. */
+  readonly stepEnds: readonly Vec2[];
   readonly bowed: readonly boolean[];
   /** Anchors on the edge itself or with a wall corner shape of their own, which no straight run leads up to. */
   readonly shaped: readonly boolean[];
-  readonly knots: AnchorKnots;
+  readonly widths: StrandWidths | null;
   /** Ribbon width scale at each anchor. */
   readonly scales: readonly number[];
 }
@@ -669,8 +708,8 @@ function computeStrandAnchors(mesh: HalfEdgeMesh, strand: Strand, params: Ribbon
   const anchorCount = closed ? n : n + 1;
   const walls = classifyWalls(mesh, strand, params);
   const { isWall, isBoundaryWall, isSharpBoundaryCorner } = walls;
-  const knots = getAnchorKnots(mesh, strand);
-  const scales = estimateAnchorScales(mesh, strand, knots);
+  const widths = getStrandWidths(mesh, strand);
+  const scales = estimatePassScales(mesh, strand, widths);
   const halfSepAt = (anchor: number): number => halfSeparation(params, scales[anchor]!);
   const insetAnchors: Vec2[] = new Array<Vec2>(anchorCount);
   const anchors: Vec2[] = new Array<Vec2>(anchorCount);
@@ -721,7 +760,12 @@ function computeStrandAnchors(mesh: HalfEdgeMesh, strand: Strand, params: Ribbon
     bowed[nextIdx] = true;
     shaped[nextIdx] = true;
   }
-  return { walls, insetAnchors, anchors, bowed, shaped, knots, scales };
+  const stepEnds = steps.map((step, i) =>
+    step.linkedHalfEdgeId !== undefined
+      ? computeLinkAnchor(mesh, step.targetHalfEdgeId, step.dir, -1, halfSepAt(closed ? (i + 1) % n : i + 1))
+      : anchors[closed ? (i + 1) % n : i + 1]!,
+  );
+  return { walls, insetAnchors, anchors, stepEnds, bowed, shaped, widths, scales };
 }
 
 const TRIM_LENGTH_STEPS = 48;
@@ -832,7 +876,7 @@ export function trimStrandCurveEnds(curve: StrandCurve, trimDist: number): Stran
 function buildCurveForStrand(
   mesh: HalfEdgeMesh,
   strand: Strand,
-  { walls, insetAnchors, anchors, bowed, shaped, knots, scales }: StrandAnchors,
+  { walls, insetAnchors, anchors, stepEnds, bowed, shaped, widths, scales }: StrandAnchors,
   adjustedPasses: ReadonlyMap<StrandStep, CrossingPass>,
   params: RibbonParams,
 ): StrandCurve {
@@ -863,17 +907,21 @@ function buildCurveForStrand(
   for (let i = 0; i < transLimit; i++) {
     const step = steps[i]!;
     const nextIdx = closed ? (i + 1) % n : i + 1;
-    const afterNextIdx = closed ? (i + 2) % n : i + 2;
+    const afterNext = stepEnds[nextIdx]!;
     let trans: TransitionTangents;
     if (step.transition === "cross") {
       trans = computeCrossTangents(mesh, step, adjustedPasses.get(step) ?? fixedPass);
+    } else if (step.linkedHalfEdgeId !== undefined) {
+      const tIn = getEdgeFrame(mesh, step.targetHalfEdgeId).outNormal;
+      const tOut = getEdgeFrame(mesh, step.linkedHalfEdgeId).inNormal;
+      trans = { tIn, tOut, inScale: 1, outScale: 1 };
     } else if (step.transition === "straight") {
-      trans = computeStraightTangents(mesh, step, anchors[i]!, anchors[nextIdx]!, anchors[afterNextIdx]!);
+      trans = computeStraightTangents(mesh, step, anchors[i]!, anchors[nextIdx]!, afterNext);
     } else {
       const inVertexCorner = isWall(i - 1) || isWall(i + 1);
       const edgeStyle = resolveWallCornerStyle(mesh, step.targetEdgeId, params);
       const style: CornerStyle = inVertexCorner || edgeStyle === "arc" ? "round" : edgeStyle;
-      trans = computeWallTangents(mesh, step, anchors[i]!, anchors[nextIdx]!, anchors[afterNextIdx]!, style);
+      trans = computeWallTangents(mesh, step, anchors[i]!, anchors[nextIdx]!, afterNext, style);
     }
     endTangents[i] = trans.tIn;
     endScales[i] = trans.inScale;
@@ -917,12 +965,13 @@ function buildCurveForStrand(
         ),
       );
     } else {
-      const chordLen = dist(anchors[i]!, anchors[nextIdx]!);
+      const end = stepEnds[i]!;
+      const chordLen = dist(anchors[i]!, end);
       const runs =
         params.strandStyle === "straight" && !shaped[i] && !shaped[nextIdx]
           ? makeStraightRuns(
               { point: anchors[i]!, tangent: startTangents[i]!, minRun: minRunAt(i - 1, i, chordLen) },
-              { point: anchors[nextIdx]!, tangent: endTangents[i]!, minRun: minRunAt(i, nextIdx, chordLen) },
+              { point: end, tangent: endTangents[i]!, minRun: minRunAt(i, nextIdx, chordLen) },
               mesh.getFaceVertices(steps[i]!.faceId),
             )
           : null;
@@ -932,13 +981,17 @@ function buildCurveForStrand(
             anchors[i]!,
             startTangents[i]!,
             startScales[i]!,
-            anchors[nextIdx]!,
+            end,
             endTangents[i]!,
             endScales[i]!,
             params.tension,
           ),
         ]),
       );
+    }
+    const thread = buildLinkThread(mesh, steps[i]!, params, scales[nextIdx]);
+    if (thread) {
+      segments.push(thread);
     }
     stepEndSegmentIndices[i] = segments.length - 1;
   }
@@ -966,7 +1019,7 @@ function buildCurveForStrand(
   return {
     strandId: strand.id,
     closed,
-    segments: taperSegments(segments, stepEndSegmentIndices, knots, closed),
+    segments: taperSegments(segments, strand, stepEndSegmentIndices, widths),
     stepEndSegmentIndices,
   };
 }

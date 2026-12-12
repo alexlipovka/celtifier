@@ -1295,4 +1295,16 @@ describe("mesh3d — open strands and endCaps", () => {
       expect(findOverlaps(strands.flatMap((s) => s.shells), 0.25)).toEqual([]);
     }
   });
+
+  test.each(["round", "sharp"] as const)("cut straight interlaced rails never share space at Fit Width: %s corners", (cornerStyle) => {
+    const mesh = generatePolarRingMesh({ rings: 2, sectors: 8, innerRadius: 40, outerRadius: 160 });
+    mesh.setEdgeCut(mesh.getEdges().find((e) => mesh.isBoundaryEdge(e.id))!.id, true);
+    const topology = solveKnot(mesh);
+    const style = { strandStyle: "straight", cornerStyle } as const;
+    const ribbonWidth = fitRibbonWidth(mesh, topology, style).ribbonWidth!;
+    const geometry = buildKnotGeometry(mesh, topology, { ...style, ribbonWidth });
+    const ribbonStroke = { ribbonStyle: "interlaced", doubleGapRatio: 0.4, cornerJoin: "miter" } as const;
+    const { strands } = buildKnotMesh3d(geometry, { profile: "flat", ribbonStroke, topology });
+    expect(findOverlaps(strands.flatMap((s) => s.shells), 0.25)).toEqual([]);
+  });
 });

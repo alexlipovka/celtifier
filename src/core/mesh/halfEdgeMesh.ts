@@ -346,6 +346,7 @@ export class HalfEdgeMesh {
         if (edge.state !== "wall" || edge.cornerStyle === "arc") {
           delete edge.cornerStyle;
         }
+        this.unlinkEdge(edge.id);
         delete edge.cut;
       } else {
         const heId = this.allocateId("he", this.halfEdges, () => this.nextHalfEdgeCounter++);
@@ -543,6 +544,7 @@ export class HalfEdgeMesh {
       }
       const twin = this.requireHalfEdge(he.twin);
       if (he.face === null && twin.face === null) {
+        this.unlinkEdge(he.edge);
         this.edges.delete(he.edge);
         this.halfEdges.delete(he.id);
         this.halfEdges.delete(twin.id);
@@ -737,6 +739,7 @@ export class HalfEdgeMesh {
   setEdgeCut(edgeId: string, cut: boolean): void {
     const edge = this.requireEdge(edgeId);
     if (!cut) {
+      this.unlinkEdge(edgeId);
       delete edge.cut;
       return;
     }
@@ -757,6 +760,58 @@ export class HalfEdgeMesh {
     const next = !this.isEdgeCut(edgeId);
     this.setEdgeCut(edgeId, next);
     return next;
+  }
+
+  /** The edge whose free ends are joined to those of cut edge `edgeId`, or null. */
+  getLinkedEdge(edgeId: string): string | null {
+    return this.requireEdge(edgeId).link ?? null;
+  }
+
+  /** Every pair of linked edges, once each. */
+  getLinks(): [string, string][] {
+    const links: [string, string][] = [];
+    const seen = new Set<string>();
+    for (const { id, link } of this.edges.values()) {
+      if (link !== undefined && !seen.has(link)) {
+        seen.add(id);
+        links.push([id, link]);
+      }
+    }
+    return links;
+  }
+
+  /** Cut two boundary edges and join both free ends of one to those of the other. */
+  linkEdges(edgeIdA: string, edgeIdB: string): void {
+    if (edgeIdA === edgeIdB) {
+      throw new Error(`Edge "${edgeIdA}" cannot be linked to itself`);
+    }
+    for (const id of [edgeIdA, edgeIdB]) {
+      if (!this.isBoundaryEdge(id)) {
+        throw new Error(`A strand link requires boundary edges; edge "${id}" is interior`);
+      }
+      if (this.getLinkedEdge(id) !== null) {
+        throw new Error(`Edge "${id}" is already linked`);
+      }
+    }
+    this.setEdgeCut(edgeIdA, true);
+    this.setEdgeCut(edgeIdB, true);
+    this.requireEdge(edgeIdA).link = edgeIdB;
+    this.requireEdge(edgeIdB).link = edgeIdA;
+  }
+
+  /** Remove the link at `edgeId`, if any; both edges stay cut. */
+  unlinkEdge(edgeId: string): void {
+    const edge = this.requireEdge(edgeId);
+    if (edge.link !== undefined) {
+      delete this.requireEdge(edge.link).link;
+      delete edge.link;
+    }
+  }
+
+  /** The half-edge of boundary edge `edgeId` that has a face. */
+  getInnerHalfEdge(edgeId: string): HalfEdge {
+    const he = this.requireHalfEdge(this.requireEdge(edgeId).halfEdge);
+    return he.face !== null ? he : this.requireHalfEdge(he.twin);
   }
 
   /** Mark or unmark an interior edge as a welded seam; marking a boundary edge throws. */

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   buildStrandCurves,
   evalCubicBezier,
+  findLinkOverlaps,
   generateMatrixMesh,
   getStrandPasses,
   setPassWidthScale,
@@ -123,5 +124,54 @@ describe("per-strand width scales", () => {
     const edgeId = mesh.getEdges()[0]!.id;
     expect(() => mesh.setEdgeWidthScales(edgeId, [1, 1, 1, 4])).toThrow(/width scale/i);
     expect(() => mesh.setEdgeWidthScales(edgeId, [1, 1, 1, Number.NaN])).toThrow(/width scale/i);
+  });
+});
+
+describe("widths along a strand link", () => {
+  /** A row of two cells whose outer ends are cut and linked around the outside. */
+  function linked() {
+    const mesh = matrix();
+    const top = mesh.getEdges().filter((e) => mesh.isBoundaryEdge(e.id) && mesh.getEdgeMidpoint(e.id).y === 0);
+    const [a, b] = [top[0]!, top.at(-1)!];
+    mesh.linkEdges(a.id, b.id);
+    const topology = solveKnot(mesh);
+    const strandIndex = topology.strands.findIndex((s) => s.steps.some((step) => step.linkedHalfEdgeId !== undefined));
+    const strand = topology.strands[strandIndex]!;
+    const stepIndex = strand.steps.findIndex((step) => step.linkedHalfEdgeId !== undefined);
+    return { mesh, topology, strandIndex, strand, stepIndex };
+  }
+
+  test("a painted link has that width from one edge to the other", () => {
+    const { mesh, topology, strandIndex, stepIndex } = linked();
+    paint(mesh, topology, strandIndex, stepIndex, 2);
+    const curve = buildStrandCurves(mesh, topology)[strandIndex]!;
+    const thread = curve.segments[curve.stepEndSegmentIndices![stepIndex]!]!;
+    for (const t of [0, 0.3, 0.7, 1]) expect(widthScaleAt(thread, t)).toBeCloseTo(2, 9);
+  });
+
+  test("an unpainted link passes the width of its neighbours on", () => {
+    const { mesh, topology, strandIndex, strand, stepIndex } = linked();
+    const n = strand.steps.length;
+    const crossingFrom = (start: number, travel: 1 | -1): number => {
+      let i = (start + n) % n;
+      while (strand.steps[i]!.transition !== "cross") i = (i + travel + n) % n;
+      return i;
+    };
+    paint(mesh, topology, strandIndex, crossingFrom(stepIndex - 1, -1), 2);
+    paint(mesh, topology, strandIndex, crossingFrom(stepIndex + 1, 1), 2);
+    const curve = buildStrandCurves(mesh, topology)[strandIndex]!;
+    expect(widthScaleAt(curve.segments[curve.stepEndSegmentIndices![stepIndex]!]!, 0.5)).toBeCloseTo(2, 9);
+  });
+
+  test("threads painted wide enough to touch count as an overlap", () => {
+    const { mesh, topology } = linked();
+    const ribbonWidth = 24;
+    expect(findLinkOverlaps(mesh, { ribbonWidth })).toEqual([]);
+    topology.strands.forEach((strand, strandIndex) =>
+      strand.steps.forEach((step, stepIndex) => {
+        if (step.linkedHalfEdgeId !== undefined) paint(mesh, topology, strandIndex, stepIndex, 3);
+      }),
+    );
+    expect(findLinkOverlaps(mesh, { ribbonWidth })).toHaveLength(1);
   });
 });

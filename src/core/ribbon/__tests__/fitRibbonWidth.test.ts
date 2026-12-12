@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  CORNER_STYLES,
   HalfEdgeMesh,
   MAX_RIBBON_WIDTH,
   buildStrandCurves,
@@ -211,4 +212,62 @@ describe("fitRibbonWidth", () => {
     expect(ribbonWidth!).toBeGreaterThan(10);
     expect(pinch).not.toBeNull();
   });
+
+  const cutMeshes: Record<string, () => HalfEdgeMesh> = {
+    "wide grid": () => generateMatrixMesh({ rows: 3, cols: 4, width: 400, height: 120 }),
+    "polar ring": () => generatePolarRingMesh({ rings: 2, sectors: 8, innerRadius: 40, outerRadius: 160 }),
+  };
+  const crossingAngles: Record<string, Partial<RibbonParams>> = {
+    "straight, automatic angles": { strandStyle: "straight" },
+    "straight, manual angles": { strandStyle: "straight", crossingAngleMode: "manual" },
+    "straight, smoothed angles": { strandStyle: "straight", crossingAngleMode: "manual", smoothing: 0.5 },
+    curved: {},
+    "curved, smoothed angles": { smoothing: 0.5 },
+  };
+  function cutEachBoundaryEdge(build: () => HalfEdgeMesh): HalfEdgeMesh[] {
+    const whole = build();
+    return whole
+      .getEdges()
+      .filter((edge) => whole.isBoundaryEdge(edge.id))
+      .map((edge) => {
+        const mesh = build();
+        mesh.setEdgeCut(edge.id, true);
+        return mesh;
+      });
+  }
+
+  for (const [meshName, build] of Object.entries(cutMeshes)) {
+    for (const [anglesName, angles] of Object.entries(crossingAngles)) {
+      test(`${meshName}, ${anglesName}: any one cut still gets a width`, () => {
+        cutEachBoundaryEdge(build).forEach((mesh, i) => {
+          const cornerStyle = CORNER_STYLES[i % CORNER_STYLES.length]!;
+          expect(fit(mesh, { ...angles, cornerStyle }).ribbonWidth).toBeGreaterThan(0);
+        });
+      }, 15_000);
+    }
+  }
+
+  for (const [anglesName, angles] of Object.entries(crossingAngles)) {
+    test(`open strands, ${anglesName}: no wider ribbon fits`, () => {
+      for (const mesh of cutEachBoundaryEdge(cutMeshes["wide grid"]!).slice(0, 4)) {
+        expectNoWiderRibbonFits(mesh, { ...angles, cornerStyle: "sharp" });
+      }
+    }, 15_000);
+  }
+
+  for (const strandStyle of ["straight", "curved"] as const) {
+    test(`mirror-image cuts get the same width: ${strandStyle} strands`, () => {
+      const widthByCut = new Map<string, number | null>();
+      for (const mesh of cutEachBoundaryEdge(cutMeshes["wide grid"]!)) {
+        const { x, y } = mesh.getEdgeMidpoint(mesh.getEdges().find((edge) => mesh.isEdgeCut(edge.id))!.id);
+        widthByCut.set(`${Math.round(x)},${Math.round(y)}`, fit(mesh, { strandStyle }).ribbonWidth);
+      }
+      // The grid spans 400 x 120 from the origin.
+      for (const [cut, width] of widthByCut) {
+        const [x, y] = cut.split(",").map(Number) as [number, number];
+        const mirrored = [`${400 - x},${y}`, `${x},${120 - y}`, `${400 - x},${120 - y}`];
+        expect({ cut, widths: mirrored.map((key) => widthByCut.get(key)) }).toEqual({ cut, widths: [width, width, width] });
+      }
+    });
+  }
 });

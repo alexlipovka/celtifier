@@ -120,6 +120,7 @@ export function withMergedVertices(project: ProjectData, merges: ReadonlyMap<str
     cornerOverrides: [],
     vertexCornerOverrides: [],
     widthOverrides: [],
+    links: [],
   });
 
   const touchesMerged = (e: { readonly vertices: VertexPair }) => merges.has(e.vertices[0]) || merges.has(e.vertices[1]);
@@ -144,6 +145,15 @@ export function withMergedVertices(project: ProjectData, merges: ReadonlyMap<str
     }
     if (entry.seam) {
       mesh.setEdgeSeam(edge.id, true);
+    }
+  }
+
+  for (const { edges } of project.links ?? []) {
+    const [a, b] = edges.map((pair) => mesh.findEdgeBetween(...remapPair(pair, merges))?.id);
+    const canLink = (id: string | undefined): id is string =>
+      id !== undefined && mesh.isEdgeCut(id) && mesh.getLinkedEdge(id) === null;
+    if (a !== b && canLink(a) && canLink(b)) {
+      mesh.linkEdges(a, b);
     }
   }
 
