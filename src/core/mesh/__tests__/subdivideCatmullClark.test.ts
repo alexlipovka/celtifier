@@ -159,6 +159,21 @@ describe("subdivideCatmullClark", () => {
     expect(out.getEffectiveEdgeState(edgeAt(out, 100, 75))).toBe("straight");
   });
 
+  test("split cross child edges inherit 'right' chirality while other edges stay 'left'", () => {
+    const mesh = generateMatrixMesh({ rows: 1, cols: 3, width: 300, height: 100, margin: 0 });
+    const flipped = mesh.findNearestEdge({ x: 100, y: 50 })!.edge.id;
+    mesh.setEdgeChirality(flipped, "right");
+
+    const out = subdivideCatmullClark(mesh);
+
+    expect(out.getEdgeChirality(edgeAt(out, 100, 25))).toBe("right");
+    expect(out.getEdgeChirality(edgeAt(out, 100, 75))).toBe("right");
+    expect(out.getEdgeChirality(edgeAt(out, 200, 25))).toBe("left");
+    expect(out.getEdgeChirality(edgeAt(out, 200, 75))).toBe("left");
+    // Newly created interior spoke edge defaults to "left"
+    expect(out.getEdgeChirality(edgeAt(out, 50, 25))).toBe("left");
+  });
+
   test("preserves vertex corner overrides on surviving boundary and interior wall->wall corners", () => {
     const mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 200, height: 200, margin: 0 });
     const vertAt = (m: HalfEdgeMesh, x: number, y: number) =>

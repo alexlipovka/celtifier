@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { isCrossingChirality as isCoreCrossingChirality } from "../../index.ts";
 import { signedArea } from "../../math/index.ts";
-import { HalfEdgeMesh } from "../index.ts";
+import { HalfEdgeMesh, isCrossingChirality } from "../index.ts";
+import type { CrossingChirality } from "../../index.ts";
 
 describe("HalfEdgeMesh vertices", () => {
   test("addVertex creates vertices, merges within tolerance, and rejects non-finite coords or conflicting ids", () => {
@@ -623,6 +625,85 @@ describe("HalfEdgeMesh edge states & findNearestEdge", () => {
     expect(mesh.getFaceCentroid(quad.id)).toEqual({ x: 3, y: 2 });
     expect(mesh.getFaceCentroid(tri.id)).toEqual({ x: 7, y: 2 });
     expect(() => mesh.getFaceCentroid("missing-face")).toThrow();
+  });
+});
+
+describe("HalfEdgeMesh crossing chirality", () => {
+  test("isCrossingChirality validates only 'left' and 'right', and interior cross edges default to 'left', set, and flip", () => {
+    expect(isCrossingChirality("left")).toBe(true);
+    expect(isCrossingChirality("right")).toBe(true);
+    expect(isCrossingChirality("up")).toBe(false);
+    expect(isCrossingChirality(null)).toBe(false);
+    expect(isCrossingChirality(undefined)).toBe(false);
+
+    const mesh = new HalfEdgeMesh();
+    const v0 = mesh.addVertex({ x: 0, y: 0 });
+    const v1 = mesh.addVertex({ x: 10, y: 0 });
+    const v2 = mesh.addVertex({ x: 10, y: 10 });
+    const v3 = mesh.addVertex({ x: 0, y: 10 });
+    const v4 = mesh.addVertex({ x: 20, y: 0 });
+    const v5 = mesh.addVertex({ x: 20, y: 10 });
+    mesh.addFace([v0.id, v1.id, v2.id, v3.id]);
+    mesh.addFace([v1.id, v4.id, v5.id, v2.id]);
+
+    const shared = mesh.findEdgeBetween(v1.id, v2.id)!;
+    expect(mesh.getEdgeChirality(shared.id)).toBe("left");
+    expect(shared.chirality).toBeUndefined();
+
+    mesh.setEdgeChirality(shared.id, "right");
+    expect(mesh.getEdgeChirality(shared.id)).toBe("right");
+    expect(shared.chirality).toBe("right");
+
+    mesh.setEdgeChirality(shared.id, "left");
+    expect(mesh.getEdgeChirality(shared.id)).toBe("left");
+    expect(shared.chirality).toBeUndefined();
+
+    expect(mesh.flipEdgeChirality(shared.id)).toBe("right");
+    expect(mesh.getEdgeChirality(shared.id)).toBe("right");
+    expect(mesh.flipEdgeChirality(shared.id)).toBe("left");
+    expect(mesh.getEdgeChirality(shared.id)).toBe("left");
+    expect(isCoreCrossingChirality("right")).toBe(true);
+  });
+
+  test("rejects chirality on boundary/non-cross/invalid inputs and clears chirality when leaving 'cross'", () => {
+    const mesh = new HalfEdgeMesh();
+    const v0 = mesh.addVertex({ x: 0, y: 0 });
+    const v1 = mesh.addVertex({ x: 10, y: 0 });
+    const v2 = mesh.addVertex({ x: 10, y: 10 });
+    const v3 = mesh.addVertex({ x: 0, y: 10 });
+    const v4 = mesh.addVertex({ x: 20, y: 0 });
+    const v5 = mesh.addVertex({ x: 20, y: 10 });
+    mesh.addFace([v0.id, v1.id, v2.id, v3.id]);
+    mesh.addFace([v1.id, v4.id, v5.id, v2.id]);
+
+    const shared = mesh.findEdgeBetween(v1.id, v2.id)!;
+    const boundary = mesh.findEdgeBetween(v0.id, v1.id)!;
+
+    expect(() => mesh.setEdgeChirality(shared.id, "bogus" as unknown as CrossingChirality)).toThrow();
+    expect(() => mesh.setEdgeChirality(boundary.id, "right")).toThrow();
+    expect(() => mesh.flipEdgeChirality(boundary.id)).toThrow();
+    expect(() => mesh.getEdgeChirality("missing")).toThrow();
+
+    mesh.setEdgeChirality(shared.id, "right");
+    expect(mesh.getEdgeChirality(shared.id)).toBe("right");
+
+    // Leaving "cross" -> "wall" clears chirality
+    mesh.setEdgeState(shared.id, "wall");
+    expect(mesh.getEdgeChirality(shared.id)).toBe("left");
+    expect(shared.chirality).toBeUndefined();
+    expect(() => mesh.setEdgeChirality(shared.id, "right")).toThrow();
+    expect(() => mesh.flipEdgeChirality(shared.id)).toThrow();
+
+    // Restoring to "cross" keeps cleared default "left"
+    mesh.setEdgeState(shared.id, "cross");
+    expect(mesh.getEdgeChirality(shared.id)).toBe("left");
+
+    // Leaving "cross" -> "straight" also clears chirality
+    mesh.setEdgeChirality(shared.id, "right");
+    mesh.setEdgeState(shared.id, "straight");
+    expect(mesh.getEdgeChirality(shared.id)).toBe("left");
+    expect(shared.chirality).toBeUndefined();
+    expect(() => mesh.setEdgeChirality(shared.id, "right")).toThrow();
   });
 });
 

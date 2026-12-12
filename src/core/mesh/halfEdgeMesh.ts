@@ -14,7 +14,8 @@ import {
 import type { Vec2 } from "../math/index.ts";
 import { isCornerStyle, isVertexCornerStyle } from "../curves/params.ts";
 import type { CornerStyle, VertexCornerStyle } from "../curves/types.ts";
-import type { Edge, EdgeState, Face, HalfEdge, Vertex } from "./types.ts";
+import { isCrossingChirality } from "./types.ts";
+import type { CrossingChirality, Edge, EdgeState, Face, HalfEdge, Vertex } from "./types.ts";
 
 const ANGLE_EPS = 1e-9;
 const TWO_PI = 2 * Math.PI;
@@ -671,6 +672,9 @@ export class HalfEdgeMesh {
       return;
     }
     edge.state = state;
+    if (state !== "cross") {
+      delete edge.chirality;
+    }
     if (state !== "wall") {
       delete edge.cornerStyle;
       const [a, b] = this.getEdgeEndpoints(edgeId);
@@ -685,6 +689,35 @@ export class HalfEdgeMesh {
     }
     this.setEdgeState(edgeId, edge.state === "cross" ? "wall" : "cross");
     return edge.state;
+  }
+
+  getEdgeChirality(edgeId: string): CrossingChirality {
+    return this.requireEdge(edgeId).chirality ?? "left";
+  }
+
+  /** Set crossing chirality on an interior `"cross"` edge (`"left"` omits the optional field). */
+  setEdgeChirality(edgeId: string, chirality: CrossingChirality): void {
+    const edge = this.requireEdge(edgeId);
+    if (!isCrossingChirality(chirality)) {
+      throw new Error(`Invalid crossing chirality "${String(chirality)}"`);
+    }
+    if (this.getEffectiveEdgeState(edgeId) !== "cross") {
+      throw new Error(
+        `Crossing chirality requires an interior "cross" edge; edge "${edgeId}" is "${this.getEffectiveEdgeState(edgeId)}"`,
+      );
+    }
+    if (chirality === "right") {
+      edge.chirality = "right";
+    } else {
+      delete edge.chirality;
+    }
+  }
+
+  /** Flip an interior `"cross"` edge between `"left"` and `"right"` and return the new chirality. */
+  flipEdgeChirality(edgeId: string): CrossingChirality {
+    const next: CrossingChirality = this.getEdgeChirality(edgeId) === "left" ? "right" : "left";
+    this.setEdgeChirality(edgeId, next);
+    return next;
   }
 
   getEdgeCornerStyle(edgeId: string): CornerStyle | undefined {
