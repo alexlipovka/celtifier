@@ -12,11 +12,13 @@ import {
 } from "../core/index.ts";
 import type {
   CatmullClarkOptions,
+  HalfEdgeMesh,
   KnotFabricationResult,
   ProjectData,
   ProjectStyle,
   RibbonParams,
   RibbonStrokeStyle,
+  SingleStrandOptions,
   SingleStrandResult,
 } from "../core/index.ts";
 import { FabricationOutlineCache } from "./fabricationCache.ts";
@@ -118,6 +120,18 @@ export function createDocumentStore(initialProject?: ProjectData): DocumentStore
           }
         };
 
+        const joinStrands = (
+          optionsFor: (mesh: HalfEdgeMesh) => SingleStrandOptions | undefined,
+        ): SingleStrandResult => {
+          const project = get().project;
+          const mesh = projectDataToMesh(project);
+          const result = solveSingleStrand(mesh, optionsFor(mesh));
+          if (result.flips.length > 0) {
+            get().setProject(withMesh(project, mesh));
+          }
+          return result;
+        };
+
         return {
           project: initial,
           inTransaction: false,
@@ -148,25 +162,11 @@ export function createDocumentStore(initialProject?: ProjectData): DocumentStore
               get().setProject({ ...project, cornerOverrides: [], vertexCornerOverrides: [] });
             }
           },
-          applySingleStrandSolver: (): SingleStrandResult => {
-            const project = get().project;
-            const mesh = projectDataToMesh(project);
-            const result = solveSingleStrand(mesh);
-            if (result.flips.length > 0) {
-              get().setProject(withMesh(project, mesh));
-            }
-            return result;
-          },
-          openSeamDoors: (): SingleStrandResult => {
-            const project = get().project;
-            const mesh = projectDataToMesh(project);
-            const candidateEdgeIds = new Set(mesh.getEdges().filter((e) => e.seam).map((e) => e.id));
-            const result = solveSingleStrand(mesh, { candidateEdgeIds });
-            if (result.flips.length > 0) {
-              get().setProject(withMesh(project, mesh));
-            }
-            return result;
-          },
+          applySingleStrandSolver: (): SingleStrandResult => joinStrands(() => undefined),
+          openSeamDoors: (): SingleStrandResult =>
+            joinStrands((mesh) => ({
+              candidateEdgeIds: new Set(mesh.getEdges().filter((e) => e.seam).map((e) => e.id)),
+            })),
           closeSeamDoors: (): void => {
             const project = get().project;
             const mesh = projectDataToMesh(project);
