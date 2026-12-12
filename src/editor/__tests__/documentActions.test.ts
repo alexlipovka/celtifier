@@ -28,6 +28,24 @@ describe("document style actions", () => {
     expect(store.getState().project.style.colorMode).toBe("single");
   });
 
+  test("undo and redo switch the crossing angle setting and the curves drawn with it", () => {
+    const store = createDocumentStore();
+    const strands = () => store.getState().getDerived().geometry.strands;
+    store.getState().setRibbonParams({ strandStyle: "straight", weaveAngleDeg: 30 });
+    const auto = strands();
+    store.getState().setRibbonParams({ crossingAngleMode: "manual" });
+    const manual = strands();
+    expect(manual).not.toEqual(auto);
+
+    store.getState().undo();
+    expect(store.getState().project.ribbon).toMatchObject({ strandStyle: "straight", crossingAngleMode: "auto" });
+    expect(strands()).toEqual(auto);
+
+    store.getState().redo();
+    expect(store.getState().project.ribbon.crossingAngleMode).toBe("manual");
+    expect(strands()).toEqual(manual);
+  });
+
   test("rejects an invalid style patch without touching history", () => {
     const store = createDocumentStore();
     expect(() => store.getState().setProjectStyle({ paletteId: "neon" as never })).toThrow();

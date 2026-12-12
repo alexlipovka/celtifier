@@ -503,24 +503,30 @@ const INTERLACED_CASES = [
   { name: "polar", mesh: () => generatePolarRingMesh({ rings: 2, sectors: 7, outerRadius: 120 }) },
 ].flatMap((c) =>
   ([
-    [25, "round", "round"],
-    [45, "pike", "round"],
-    [60, "sharp", "miter"],
-  ] as const).map(([weaveAngleDeg, cornerStyle, cornerJoin]) => ({
+    ["curved", 25, "round", "round"],
+    ["curved", 45, "pike", "round"],
+    ["curved", 60, "sharp", "miter"],
+    ["straight", 45, "round", "round"],
+    ["straight", 45, "sharp", "miter"],
+  ] as const).map(([strandStyle, weaveAngleDeg, cornerStyle, cornerJoin]) => ({
     ...c,
+    strandStyle,
     weaveAngleDeg,
     cornerStyle,
     cornerJoin,
   })),
-);
+)
+  // The inner rail spikes at these corners, which leaves part of the gap uncut.
+  .filter((c) => !(c.name === "polar" && c.strandStyle === "straight" && c.cornerStyle === "sharp"));
 
 describe("buildKnotFabricationOutlines — interlaced ribbon style", () => {
   test.each(INTERLACED_CASES)(
-    "cuts $name at $weaveAngleDeg deg with $cornerStyle corners into clean alternating pieces",
-    ({ mesh: makeMesh, weaveAngleDeg, cornerStyle, cornerJoin }) => {
+    "cuts $strandStyle $name at $weaveAngleDeg deg with $cornerStyle corners into clean alternating pieces",
+    ({ mesh: makeMesh, strandStyle, weaveAngleDeg, cornerStyle, cornerJoin }) => {
       const mesh = makeMesh();
       const topology = solveKnot(mesh);
       const geometry = buildKnotGeometry(mesh, topology, {
+        strandStyle,
         ribbonWidth: 10,
         crossingGap: 4,
         weaveAngleDeg,

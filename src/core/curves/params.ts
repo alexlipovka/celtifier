@@ -1,6 +1,8 @@
 import type {
   CornerStyle,
+  CrossingAngleMode,
   RibbonParams,
+  StrandStyle,
   VertexCornerSetting,
   VertexCornerStyle,
 } from "./types.ts";
@@ -13,6 +15,8 @@ export const DEFAULT_RIBBON_PARAMS: RibbonParams = {
   cornerStyle: "round",
   vertexCornerStyle: "inherit",
   smoothing: 0,
+  strandStyle: "curved",
+  crossingAngleMode: "auto",
 };
 
 export const MIN_RIBBON_WIDTH = 0.5;
@@ -26,6 +30,8 @@ export const VERTEX_CORNER_STYLES: readonly VertexCornerStyle[] = [
   "pinched",
   "bevel",
 ];
+export const STRAND_STYLES: readonly StrandStyle[] = ["curved", "straight"];
+export const CROSSING_ANGLE_MODES: readonly CrossingAngleMode[] = ["auto", "manual"];
 
 const VALID_CORNER_STYLES: ReadonlySet<CornerStyle> = new Set(CORNER_STYLES);
 const VALID_VERTEX_CORNER_STYLES: ReadonlySet<VertexCornerStyle> = new Set(VERTEX_CORNER_STYLES);
@@ -40,6 +46,19 @@ export function isVertexCornerStyle(value: unknown): value is VertexCornerStyle 
 
 export function isVertexCornerSetting(value: unknown): value is VertexCornerSetting {
   return value === "inherit" || isVertexCornerStyle(value);
+}
+
+export function isStrandStyle(value: unknown): value is StrandStyle {
+  return STRAND_STYLES.includes(value as StrandStyle);
+}
+
+export function isCrossingAngleMode(value: unknown): value is CrossingAngleMode {
+  return CROSSING_ANGLE_MODES.includes(value as CrossingAngleMode);
+}
+
+/** Whether crossing directions come from the mesh; `crossingAngleMode` has no effect on curved strands. */
+export function hasAutoCrossingAngles(params: RibbonParams): boolean {
+  return params.strandStyle === "straight" && params.crossingAngleMode === "auto";
 }
 
 function formatChoices(choices: readonly string[]): string {
@@ -61,6 +80,11 @@ export function resolveRibbonParams(params?: Partial<RibbonParams>): RibbonParam
         ? params.vertexCornerStyle
         : DEFAULT_RIBBON_PARAMS.vertexCornerStyle,
     smoothing: params?.smoothing !== undefined ? params.smoothing : DEFAULT_RIBBON_PARAMS.smoothing,
+    strandStyle: params?.strandStyle !== undefined ? params.strandStyle : DEFAULT_RIBBON_PARAMS.strandStyle,
+    crossingAngleMode:
+      params?.crossingAngleMode !== undefined
+        ? params.crossingAngleMode
+        : DEFAULT_RIBBON_PARAMS.crossingAngleMode,
   };
 
   if (typeof resolved.ribbonWidth !== "number" || !Number.isFinite(resolved.ribbonWidth) || resolved.ribbonWidth <= 0) {
@@ -102,6 +126,12 @@ export function resolveRibbonParams(params?: Partial<RibbonParams>): RibbonParam
     throw new Error(
       `vertexCornerStyle must be ${formatChoices(["inherit", ...VERTEX_CORNER_STYLES])}, received ${String(resolved.vertexCornerStyle)}`,
     );
+  }
+  if (!isStrandStyle(resolved.strandStyle)) {
+    throw new Error(`strandStyle must be "curved" or "straight", received ${String(resolved.strandStyle)}`);
+  }
+  if (!isCrossingAngleMode(resolved.crossingAngleMode)) {
+    throw new Error(`crossingAngleMode must be "auto" or "manual", received ${String(resolved.crossingAngleMode)}`);
   }
 
   return resolved;

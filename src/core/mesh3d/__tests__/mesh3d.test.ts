@@ -643,6 +643,14 @@ describe("mesh3d — ribbonStyle mapping (solid, outlined, double, interlaced)",
       cornerStyle: "pinched" as const,
       maxSinCross: 1,
     },
+    {
+      name: "straight strands that bend between crossings",
+      mesh: generatePolarRingMesh({ rings: 2, sectors: 8, innerRadius: 40, outerRadius: 160 }),
+      ribbonWidth: 10,
+      doubleGapRatio: 0.4,
+      strandStyle: "straight" as const,
+      maxSinCross: 1,
+    },
   ];
 
   for (const weave of interlacedWeaves) {
@@ -654,6 +662,7 @@ describe("mesh3d — ribbonStyle mapping (solid, outlined, double, interlaced)",
       const geometry = buildKnotGeometry(mesh, topology, {
         ribbonWidth,
         cornerStyle: weave.cornerStyle ?? "round",
+        strandStyle: weave.strandStyle ?? "curved",
       });
       const planar = buildInterlacedRailGeometry(geometry, { doubleGapRatio, topology });
       const sines = planar.rails.flatMap((r) => r.subCrossings.map((c) => c.sinCross));

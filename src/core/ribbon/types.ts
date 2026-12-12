@@ -8,6 +8,9 @@ export interface CrossingBridge {
   readonly underStrandId: string;
   readonly inSegment: CubicBezier;
   readonly outSegment: CubicBezier;
+  /** Runs before `inSegment` and after `outSegment`, when the bridge reaches past a bend in the over-strand. */
+  readonly leadSegment?: CubicBezier;
+  readonly trailSegment?: CubicBezier;
 }
 
 export interface KnotGeometry {

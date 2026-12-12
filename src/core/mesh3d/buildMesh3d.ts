@@ -79,6 +79,7 @@ export function buildKnotMesh3d(
         radialSegments,
         qualityCfg,
         railConfigs,
+        params.strandStyle === "straight",
       );
     for (const shell of shells) {
       knotBounds = mergeBounds3d(knotBounds, shell.bounds);
