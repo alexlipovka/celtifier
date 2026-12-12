@@ -18,6 +18,7 @@ import {
   generatePerspectiveMesh,
   generatePolarRingMesh,
   lerp,
+  scale,
   meshToProjectData,
   projectDataToMesh,
   solveKnot,
@@ -194,6 +195,33 @@ describe("Seam 1 E2E — straight strand style", () => {
   ] as const) {
     test(`${name}, automatic: wide ribbons that do not touch stay separate pieces`, () => {
       expectOnePiecePerUnderPass(mesh, { strandStyle: "straight", crossingAngleMode: "auto", ...ribbon });
+    });
+  }
+
+  for (const sectors of [7, 12]) {
+    test(`${sectors}-sector polar ring, automatic: 3D ribbons keep a full outer corner where they turn along a wall`, () => {
+      const mesh = generatePolarRingMesh({ rings: 3, sectors });
+      const topology = solveKnot(mesh);
+      const geometry = buildKnotGeometry(mesh, topology, { strandStyle: "straight", crossingAngleMode: "auto", ribbonWidth: 10 });
+      const shells = new Map(
+        buildKnotMesh3d(geometry, { topology, profile: "flat", quality: "standard" }).strands.map((s) => [s.strandId, s.shells[0]!]),
+      );
+      topology.strands.forEach(({ id, steps }, s) => {
+        const { segments, stepEndSegmentIndices: ends } = geometry.strands[s]!;
+        const shell = shells.get(id)!;
+        const vertices = Array.from({ length: shell.positions.length / 3 }, (_, v) => vertex(shell, v));
+        steps.forEach((step, i) => {
+          if (step.transition !== "wall") return;
+          const intoWall = segments[ends![i]! - 1]!;
+          const bend = intoWall.p3;
+          const before = cubicBezierTangent(intoWall, 1);
+          const after = cubicBezierTangent(segments[ends![i]!]!, 0);
+          const halfTurn = Math.acos(dot(before, after)) / 2;
+          const outward = scale(sub(before, after), 1 / (2 * Math.sin(halfTurn)));
+          const reach = Math.max(...vertices.filter((v) => dist(v, bend) < 8).map((v) => dot(sub(v, bend), outward)));
+          expect(reach).toBeGreaterThan(5 / Math.cos(halfTurn) - 0.01);
+        });
+      });
     });
   }
 

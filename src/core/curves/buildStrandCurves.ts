@@ -46,8 +46,11 @@ const MIN_BEND_SIN = 0.02;
 const MIN_RUN_RATIO = 0.05;
 /** Shortest run along a wall or uncrossed edge in automatic mode, relative to the ribbon's inset from it. */
 const MIN_TURN_RUN_RATIO = 0.2;
-/** Run along a wall, relative to the ribbon's inset, left to a strand that would otherwise meet the wall too late to turn. */
-const AIMED_TURN_RUN_RATIO = 0.3;
+/**
+ * Run along a wall, relative to the ribbon width, given to a strand that would meet the wall too late. Less tears the 3D
+ * ribbon at the bend, more crowds wide ribbons at the crossing.
+ */
+const AIMED_TURN_RUN_RATIO = 0.56;
 
 interface TransitionTangents {
   readonly tIn: Vec2;
@@ -150,16 +153,13 @@ function directionThroughNeighbours(mesh: HalfEdgeMesh, before: StrandStep, step
   return sub(middle(after), middle(before));
 }
 
-/** `direction`, unless it meets the wall line only past `target`; then the direction to `target`. */
-function aimShortOf(from: Vec2, direction: Vec2, target: Vec2, wallForward: Vec2): Vec2 {
-  const toTarget = sub(target, from);
+/** Whether a strand leaving `from` along `direction` meets the wall line early enough to run along it up to `wallAnchor`. */
+function meetsWallInTime(from: Vec2, direction: Vec2, wallAnchor: Vec2, wallForward: Vec2, halfSep: number): boolean {
+  const toLatestBend = sub(sub(wallAnchor, scale(wallForward, halfSep * MIN_TURN_RUN_RATIO)), from);
   const sinTurn = cross(direction, wallForward);
-  const reachesWall = cross(toTarget, wallForward) * sinTurn > 0;
-  const turnsInTime = cross(direction, toTarget) * sinTurn >= 0;
-  return reachesWall && turnsInTime ? direction : toTarget;
+  return cross(toLatestBend, wallForward) * sinTurn > 0 && cross(direction, toLatestBend) * sinTurn >= 0;
 }
 
-/** Beside one wall, the strand must reach it before its anchor to have room to turn along it. */
 function autoLean(
   mesh: HalfEdgeMesh,
   { steps }: Strand,
@@ -179,8 +179,12 @@ function autoLean(
     const travel = isWallAfter ? 1 : -1;
     const wall = isWallAfter ? after : before;
     const wallForward = scale(getEdgeFrame(mesh, wall.targetHalfEdgeId).edgeDir, wall.dir * travel);
-    const target = sub(anchors[wallIndex]!, scale(wallForward, halfSeparation(params) * AIMED_TURN_RUN_RATIO));
-    direction = scale(aimShortOf(anchors[(stepIndex + 1) % n]!, scale(direction, travel), target, wallForward), travel);
+    const crossing = anchors[(stepIndex + 1) % n]!;
+    const wallAnchor = anchors[wallIndex]!;
+    if (!meetsWallInTime(crossing, scale(direction, travel), wallAnchor, wallForward, halfSeparation(params))) {
+      const bend = sub(wallAnchor, scale(wallForward, params.ribbonWidth * AIMED_TURN_RUN_RATIO));
+      direction = scale(sub(bend, crossing), travel);
+    }
   }
   return blendedLeanAngle(mesh, step, direction, weaveAngleRad(params), 1);
 }
