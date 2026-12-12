@@ -161,7 +161,8 @@ function hasSameRibbon(a: RibbonParams, b: RibbonParams): boolean {
     a.weaveAngleDeg === b.weaveAngleDeg &&
     a.tension === b.tension &&
     a.cornerStyle === b.cornerStyle &&
-    a.vertexCornerStyle === b.vertexCornerStyle
+    a.vertexCornerStyle === b.vertexCornerStyle &&
+    a.smoothing === b.smoothing
   );
 }
 

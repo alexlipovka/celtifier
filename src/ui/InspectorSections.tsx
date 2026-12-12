@@ -39,7 +39,7 @@ interface SectionProps {
 }
 
 const RIBBON_SLIDERS: readonly {
-  readonly key: "ribbonWidth" | "crossingGap" | "weaveAngleDeg" | "tension";
+  readonly key: "ribbonWidth" | "crossingGap" | "weaveAngleDeg" | "tension" | "smoothing";
   readonly label: string;
   readonly min: number;
   readonly max: number;
@@ -51,6 +51,7 @@ const RIBBON_SLIDERS: readonly {
   { key: "crossingGap", label: "Gap", min: 0, max: 20, step: 0.5, unit: "px", decimals: 1 },
   { key: "weaveAngleDeg", label: "Weave Angle", min: 15, max: 75, step: 1, unit: "°", decimals: 0 },
   { key: "tension", label: "Tension", min: 0.1, max: 1.2, step: 0.05, decimals: 2 },
+  { key: "smoothing", label: "Smoothing", min: 0, max: 1, step: 0.05, decimals: 2 },
 ];
 
 const RIBBON_STYLE_OPTIONS: readonly { readonly id: RibbonStyle; readonly label: string }[] = [
