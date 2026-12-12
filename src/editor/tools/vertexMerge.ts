@@ -1,4 +1,4 @@
-import { dist, projectDataToMesh, vertexPairKey } from "../../core/index.ts";
+import { dist, mergeEdgeWidthScales, projectDataToMesh, reverseEdgeWidthScales, vertexPairKey } from "../../core/index.ts";
 import type { HalfEdgeMesh, ProjectData, Vec2, VertexPair } from "../../core/index.ts";
 import { withMesh } from "../projectEdits.ts";
 
@@ -119,6 +119,7 @@ export function withMergedVertices(project: ProjectData, merges: ReadonlyMap<str
     edgeStates: [],
     cornerOverrides: [],
     vertexCornerOverrides: [],
+    widthOverrides: [],
     links: [],
   });
 
@@ -170,6 +171,17 @@ export function withMergedVertices(project: ProjectData, merges: ReadonlyMap<str
     }
     seenCorners.add(key);
     mesh.setEdgeCornerStyle(edge.id, entry.cornerStyle);
+  }
+
+  for (const { vertices, scales } of keptFirst(project.widthOverrides ?? [], touchesMerged)) {
+    const [a, b] = remapPair(vertices, merges);
+    const edge = mesh.findEdgeBetween(a, b);
+    if (edge === null) {
+      continue;
+    }
+    const oriented = mesh.getEdgeEndpoints(edge.id)[0].id === a ? scales : reverseEdgeWidthScales(scales);
+    const own = mesh.getEdgeWidthScales(edge.id);
+    mesh.setEdgeWidthScales(edge.id, own ? mergeEdgeWidthScales(own, oriented) : oriented);
   }
 
   const seenVertices = new Set<string>();

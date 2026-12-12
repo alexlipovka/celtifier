@@ -7,10 +7,13 @@ import {
   evalCubicBezier,
   findLinkOverlaps,
   generateMatrixMesh,
+  getPassWidthScale,
+  getStrandPasses,
   meshToProjectData,
   pointToSegmentDistance,
   projectDataToMesh,
   refreshTaitGraphPositions,
+  reverseEdgeWidthScales,
   solveKnot,
   validateEdgeChirality,
 } from "../core/index.ts";
@@ -19,6 +22,7 @@ import type {
   CornerStyle,
   CrossingChirality,
   EdgeState,
+  EdgeWidthScales,
   HalfEdgeMesh,
   KnotGeometry,
   KnotInvariants,
@@ -31,6 +35,7 @@ import type {
   RibbonParams,
   ProjectVertexCornerOverride,
   StrandCurve,
+  StrandPass,
   Vec2,
   VertexCornerStyle,
   VertexPair,
@@ -181,12 +186,14 @@ function hasSameRibbon(a: RibbonParams, b: RibbonParams): boolean {
 
 /** A per-edge attribute the pipeline syncs from ProjectData onto the cached mesh. */
 interface EdgeAttribute<T> {
-  readonly collection: "edgeStates" | "cornerOverrides";
+  readonly collection: "edgeStates" | "cornerOverrides" | "widthOverrides";
   readonly appliesTo: (mesh: HalfEdgeMesh, edgeId: string) => boolean;
   /** The value the mesh should hold for `edgeId` given the project's entries. */
   readonly resolve: (desired: ReadonlyMap<string, T>, edgeId: string) => T | undefined;
   readonly read: (mesh: HalfEdgeMesh, edgeId: string) => T | undefined;
   readonly write: (mesh: HalfEdgeMesh, edgeId: string, value: T | undefined) => void;
+  /** `===` when omitted. */
+  readonly isSame?: (a: T | undefined, b: T | undefined) => boolean;
 }
 
 const EDGE_STATE_ATTRIBUTE: EdgeAttribute<EdgeState> = {
@@ -235,12 +242,21 @@ const CORNER_ATTRIBUTE: EdgeAttribute<CornerStyle> = {
   },
 };
 
+const WIDTH_ATTRIBUTE: EdgeAttribute<EdgeWidthScales> = {
+  collection: "widthOverrides",
+  appliesTo: () => true,
+  resolve: (desired, edgeId) => desired.get(edgeId),
+  read: (mesh, edgeId) => mesh.getEdgeWidthScales(edgeId),
+  write: (mesh, edgeId, scales) => mesh.setEdgeWidthScales(edgeId, scales),
+  isSame: (a, b) => a === b || (a !== undefined && b !== undefined && a.every((scale, i) => scale === b[i])),
+};
+
 /** Map each entry's vertex pair to its mesh edge id; `check` adds collection-specific validation. */
 function resolveDesired<T, E extends { readonly vertices: VertexPair }>(
   mesh: HalfEdgeMesh,
   attribute: EdgeAttribute<T>,
   entries: readonly E[],
-  value: (entry: E) => T,
+  value: (entry: E, edgeId: string) => T,
   check: (entry: E, index: number, edgeId: string) => void = () => {},
 ): Map<string, T> {
   const { collection } = attribute;
@@ -259,7 +275,7 @@ function resolveDesired<T, E extends { readonly vertices: VertexPair }>(
     if (desired.has(edge.id)) {
       throw new Error(`Duplicate ${collection} entry for vertex pair [${vA}, ${vB}]`);
     }
-    desired.set(edge.id, value(entry));
+    desired.set(edge.id, value(entry, edge.id));
   }
   return desired;
 }
@@ -305,9 +321,10 @@ function resolveDesiredEdgeStates(
 }
 
 function needsUpdate<T>(mesh: HalfEdgeMesh, attribute: EdgeAttribute<T>, desired: ReadonlyMap<string, T>): boolean {
+  const isSame = attribute.isSame ?? Object.is;
   return mesh
     .getEdges()
-    .some((e) => attribute.appliesTo(mesh, e.id) && attribute.read(mesh, e.id) !== attribute.resolve(desired, e.id));
+    .some((e) => attribute.appliesTo(mesh, e.id) && !isSame(attribute.read(mesh, e.id), attribute.resolve(desired, e.id)));
 }
 
 type EdgeSnapshot<T> = Array<{ readonly id: string; readonly value: T | undefined }>;
@@ -545,6 +562,15 @@ export class KnotPipeline {
       vertexCornersChanged = edgeStatesPruneOverrides || vertexCornersNeedUpdate(prev.mesh, desiredVertexCorners);
     }
 
+    let desiredWidths: Map<string, EdgeWidthScales> | null = null;
+    let widthsChanged = false;
+    if (project.widthOverrides !== prev.project.widthOverrides) {
+      desiredWidths = resolveDesired(prev.mesh, WIDTH_ATTRIBUTE, project.widthOverrides ?? [], ({ vertices, scales }, edgeId) =>
+        prev.mesh.getEdgeEndpoints(edgeId)[0].id === vertices[0] ? scales : reverseEdgeWidthScales(scales),
+      );
+      widthsChanged = needsUpdate(prev.mesh, WIDTH_ATTRIBUTE, desiredWidths);
+    }
+
     const ribbonChanged = !hasSameRibbon(prev.project.ribbon, project.ribbon);
 
     if (
@@ -555,6 +581,7 @@ export class KnotPipeline {
       !chiralityChanged &&
       !cornersChanged &&
       !vertexCornersChanged &&
+      !widthsChanged &&
       !ribbonChanged
     ) {
       if (desiredSeams !== null) {
@@ -573,6 +600,7 @@ export class KnotPipeline {
     const prevLinks = linksChanged ? prev.mesh.getLinks() : null;
     const prevChiralities = chiralityChanged ? snapshot(prev.mesh, CHIRALITY_ATTRIBUTE) : [];
     const prevCorners = cornersChanged ? snapshot(prev.mesh, CORNER_ATTRIBUTE) : [];
+    const prevWidths = widthsChanged ? snapshot(prev.mesh, WIDTH_ATTRIBUTE) : [];
     const prevVertexCorners = vertexCornersChanged ? snapshotVertexCorners(prev.mesh) : [];
     try {
       for (const u of coordUpdates) {
@@ -599,6 +627,10 @@ export class KnotPipeline {
 
       if (cornersChanged && desiredCorners !== null) {
         applyDesired(prev.mesh, CORNER_ATTRIBUTE, desiredCorners);
+      }
+
+      if (widthsChanged && desiredWidths !== null) {
+        applyDesired(prev.mesh, WIDTH_ATTRIBUTE, desiredWidths);
       }
 
       if (vertexCornersChanged && desiredVertexCorners !== null) {
@@ -658,6 +690,7 @@ export class KnotPipeline {
       }
       restore(prev.mesh, CHIRALITY_ATTRIBUTE, prevChiralities);
       restore(prev.mesh, CORNER_ATTRIBUTE, prevCorners);
+      restore(prev.mesh, WIDTH_ATTRIBUTE, prevWidths);
       writeVertexCorners(
         prev.mesh,
         prevVertexCorners.map(({ id, value }) => [id, value] as const),
@@ -665,6 +698,82 @@ export class KnotPipeline {
       throw err;
     }
   }
+}
+
+/** One pass of a strand, with the stretch of its centreline nearer to it than to the passes before and after. */
+export interface StrandPassSpot {
+  readonly id: string;
+  readonly strandIndex: number;
+  readonly pass: StrandPass;
+  readonly centerline: readonly Vec2[];
+}
+
+function strandPassSpots(
+  { mesh, topology, geometry, strandPolylines }: DerivedKnotState,
+  strandIndex: number,
+): StrandPassSpot[] {
+  const strand = topology.strands[strandIndex]!;
+  const { points } = strandPolylines[strandIndex]!;
+  const { stepEndSegmentIndices } = geometry.strands[strandIndex]!;
+  const anchorAt = (i: number): number => (i === 0 ? 0 : (stepEndSegmentIndices![i - 1]! + 1) * CURVE_SUBDIVISIONS);
+  const stepMiddle = (i: number): number => Math.round((anchorAt(i) + anchorAt(i + 1)) / 2);
+  const last = strand.steps.length - 1;
+  return getStrandPasses(mesh, strand).map((pass, i) => {
+    const wrapped = strand.closed ? points.slice(stepMiddle(last), -1) : [];
+    const before = i > 0 ? points.slice(stepMiddle(i - 1), anchorAt(i)) : wrapped;
+    const after = i <= last ? points.slice(anchorAt(i), stepMiddle(i) + 1) : points.slice(-1);
+    return { id: `${strandIndex}:${i}`, strandIndex, pass, centerline: [...before, ...after] };
+  });
+}
+
+const passSpotCache = new WeakMap<DerivedKnotState, readonly StrandPassSpot[]>();
+
+export function getPassSpots(derived: DerivedKnotState): readonly StrandPassSpot[] {
+  let spots = passSpotCache.get(derived);
+  if (!spots) {
+    spots = derived.topology.strands.flatMap((_, strandIndex) => strandPassSpots(derived, strandIndex));
+    passSpotCache.set(derived, spots);
+  }
+  return spots;
+}
+
+function distanceToPass({ centerline }: StrandPassSpot, point: Vec2): number {
+  let distance = Infinity;
+  for (let i = 0; i + 1 < centerline.length; i++) {
+    distance = Math.min(distance, pointToSegmentDistance(point, centerline[i]!, centerline[i + 1]!));
+  }
+  return distance;
+}
+
+/**
+ * The strand pass whose ribbon is at `point` or whose centreline is nearest within `maxDistance`; null when the other
+ * strand at the same edge is less than `minLead` farther away.
+ */
+export function findPassAt(
+  derived: DerivedKnotState,
+  point: Vec2,
+  maxDistance: number,
+  minLead: number = 0,
+): StrandPassSpot | null {
+  const halfWidth = derived.geometry.params.ribbonWidth / 2;
+  const spots = getPassSpots(derived);
+  let best: StrandPassSpot | null = null;
+  let bestDistance = Infinity;
+  for (const spot of spots) {
+    const reach = Math.max(maxDistance, halfWidth * getPassWidthScale(derived.mesh, spot.pass));
+    const distance = distanceToPass(spot, point);
+    if (distance <= reach && distance < bestDistance) {
+      best = spot;
+      bestDistance = distance;
+    }
+  }
+  const isContested = spots.some(
+    (spot) =>
+      spot !== best &&
+      spot.pass[0]!.edgeId === best?.pass[0]!.edgeId &&
+      distanceToPass(spot, point) < bestDistance + minLead,
+  );
+  return isContested ? null : best;
 }
 
 /** Hit-test flattened strand polylines against `point` within `maxDistance` world units. */

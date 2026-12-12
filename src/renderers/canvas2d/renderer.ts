@@ -1,4 +1,4 @@
-import { DEFAULT_MITER_LIMIT, resolveRibbonStrokeStyle } from "../../core/index.ts";
+import { DEFAULT_MITER_LIMIT, maxWidthScale, resolveRibbonStrokeStyle } from "../../core/index.ts";
 import type {
   BoundingBox,
   CornerJoin,
@@ -16,6 +16,7 @@ import type {
   VertexCornerStyle,
 } from "../../core/index.ts";
 import type { EditorContext } from "../../editor/index.ts";
+import { getPassSpots } from "../../editor/pipeline.ts";
 import type { DerivedKnotState } from "../../editor/pipeline.ts";
 import { getImagePlacement } from "../../editor/referenceImage.ts";
 import type { ReferenceImage } from "../../editor/referenceImage.ts";
@@ -188,14 +189,22 @@ function drawRibbonStrokes(
   ctx2d: CanvasRenderingContext2D,
   ops: readonly RibbonStrokeOp[],
   resolvePath: (op: RibbonStrokeOp) => Path2D | undefined,
+  resolveFill: (op: RibbonStrokeOp) => Path2D | null,
   cornerJoin: CornerJoin,
 ): void {
   ctx2d.setLineDash([]);
   ctx2d.lineJoin = cornerJoin;
   ctx2d.miterLimit = DEFAULT_MITER_LIMIT;
   for (const op of ops) {
+    const area = resolveFill(op);
+    if (area !== null) {
+      ctx2d.fillStyle = op.color;
+      ctx2d.globalAlpha = op.alpha;
+      ctx2d.fill(area);
+      continue;
+    }
     const path = resolvePath(op);
-    if (path === undefined) {
+    if (path === undefined || op.width <= 0) {
       continue;
     }
     ctx2d.lineCap = op.cap;
@@ -216,8 +225,12 @@ function drawStyledKnot(
   derived: DerivedKnotState,
   colors: ResolvedCanvasColors,
   highlightedStrandId: string | null,
+  /** Present when `paths` are those of `derived`, whose strands may change width. */
+  pathCache?: Canvas2DPathCache,
 ): void {
   const stroke = resolveRibbonStrokeStyle(derived.project.ribbonStroke);
+  const widestScale = pathCache ? maxWidthScale(derived.geometry) : 1;
+  const hasWidths = derived.geometry.strands.some((s) => s.segments.some((seg) => seg.taper));
   const { bridges } = interlaced ?? paths;
   const ops = planKnotRibbonStrokes({
     strands: paths.strands,
@@ -225,6 +238,7 @@ function drawStyledKnot(
     bridges,
     strandColors: resolveStrandColors(derived.project.style, paths.strands.length, colors),
     ribbonWidth: params.ribbonWidth,
+    maxWidthScale: widestScale,
     crossingGap: params.crossingGap,
     stroke,
     inkColor: colors.inkColor,
@@ -245,6 +259,14 @@ function drawStyledKnot(
       if (op.pass === "centerline") return paths.strands[op.index]?.path;
       if (op.pass === "rail") return interlaced?.rails[op.index]?.path;
       return bridges[op.index]?.path;
+    },
+    (op) => {
+      if (!pathCache || !hasWidths || op.pass === "centerline" || op.pass === "bridgeCenterline") {
+        return null;
+      }
+      const pass = op.pass === "halo" ? "bridge" : op.pass;
+      const role = op.pass === "halo" ? "halo" : op.role!;
+      return pathCache.getTaperedFill(derived, interlaced, stroke, { pass, index: op.index, role });
     },
     stroke.cornerJoin,
   );
@@ -278,6 +300,7 @@ function drawKnotRibbons(
     derived,
     colors,
     highlightedStrandId,
+    pathCache,
   );
 }
 
@@ -413,6 +436,31 @@ function drawVertexCornerHover(
   ctx2d.beginPath();
   ctx2d.arc(v.x, v.y, 9 / zoom, 0, Math.PI * 2);
   ctx2d.stroke();
+}
+
+/** Trace the stretch of strand that a click of the Width brush would change. */
+function drawPassHover(
+  ctx2d: CanvasRenderingContext2D,
+  derived: DerivedKnotState,
+  zoom: number,
+  ui: UiStoreState,
+  { hoveredPassId }: TransientStoreState,
+  palette: MeshOverlayPalette,
+): void {
+  if (ui.activeTool !== "breakline" || ui.breaklineMode !== "width" || hoveredPassId === null) {
+    return;
+  }
+  const spot = getPassSpots(derived).find(({ id }) => id === hoveredPassId);
+  if (spot === undefined) {
+    return;
+  }
+  ctx2d.setLineDash([]);
+  ctx2d.globalAlpha = 1;
+  ctx2d.lineCap = "round";
+  ctx2d.lineJoin = "round";
+  ctx2d.lineWidth = 3 / zoom;
+  ctx2d.strokeStyle = palette.cornerOverride;
+  drawPolyline(ctx2d, spot.centerline);
 }
 
 function drawSymmetryAxes(
@@ -1349,6 +1397,7 @@ export class Canvas2DRenderer {
       drawVertexCornerIndicators(ctx2d, derived.mesh, camera.zoom, overlayPalette, colors.backgroundColor);
     }
     drawVertexCornerHover(ctx2d, derived.mesh, camera.zoom, ui, transient, overlayPalette);
+    drawPassHover(ctx2d, derived, camera.zoom, ui, transient, overlayPalette);
 
     if (ui.showTaitGraph && coonsDraft === null) {
       drawTaitGraphOverlay(ctx2d, derived.invariants, camera.zoom, overlayPalette);

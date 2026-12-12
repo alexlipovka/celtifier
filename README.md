@@ -25,7 +25,7 @@ bun start    # serve in production mode
 | Select | `V` | Select and drag vertices; with symmetry on, move the symmetry gizmo |
 | Draw | `D` | Add faces, as quads or free polygons, snapped to existing vertices |
 | Sketch | `S` | Draw a planar graph with freehand or straight strokes, or erase them; each stroke is one crossing |
-| Breakline | `B` | Paint edge states: toggle, wall, cross, straight, or a per-edge corner style |
+| Breakline | `B` | Paint edge states: toggle, wall, cross, straight, a per-edge corner style, or the width of a strand |
 | Delete Face | `X` | Remove faces |
 | Extrude | `E` | Pull new faces out of boundary edges, optionally locked to the edge normal |
 | Vertex Corner | `C` | Override the corner style at a single vertex |
@@ -33,7 +33,9 @@ bun start    # serve in production mode
 
 Other shortcuts: `F` fit to view, `M` toggle mesh overlay, `G` toggle grid, `Ctrl/Cmd+Z` undo, `Ctrl/Cmd+Shift+Z` or `Ctrl/Cmd+Y` redo, `Enter` / `Esc` / `Backspace` to finish, cancel or step back while drawing.
 
-**Sketching**: The *Sketch* tool weaves a knot around a graph you draw, updating after every stroke. Strokes split where they cross, ends join nearby junctions and strokes, small overshoots are dropped, and clearly curved strokes keep their shape. Wall, Straight and Flip edits on sketched edges are kept as you go on: Wall disconnects a stroke's two ends, and Straight lets the strands run along it. The first stroke replaces a mesh that was not sketched, and so does the next stroke after you move vertices, change faces or subdivide; undo brings it back. `docs/adr/0001-planar-graph-sketch.md` explains how it works.
+**Sketching**: The *Sketch* tool weaves a knot around a graph you draw, updating after every stroke. Strokes split where they cross, ends join nearby junctions and strokes, small overshoots are dropped, and clearly curved strokes keep their shape. Wall, Straight, Flip and Width edits on sketched edges are kept as you go on: Wall disconnects a stroke's two ends, and Straight lets the strands run along it. The first stroke replaces a mesh that was not sketched, and so does the next stroke after you move vertices, change faces or subdivide; undo brings it back. `docs/adr/0001-planar-graph-sketch.md` explains how it works.
+
+**Strand widths**: The Breakline tool's *Width* mode paints how wide a strand is where it passes an edge, from 0.25 to 3 times the ribbon Width. The two strands at a crossing have separate widths, so a thick one can pass over a thin one, and each eases smoothly to its next crossing. Drag along a strand to paint a run of it, or `Shift`-click to paint all of it. Painting at 1× clears the width, and *Reset widths* in the inspector clears them all. Widths reach every export; in 3D the thickness stays the same.
 
 **Cuts and links**: Two more Breakline modes work on boundary edges. *Cut* severs the strand that bounces off an edge, leaving two free ends. *Link* joins two edges, on the same piece or on separate ones: click one, then the other, and both cuts are made and their free ends run across as two parallel ribbons. `Esc` drops the first pick, and clicking a linked edge unlinks it. A link that would run over a face or another link is refused; if a later change makes one overlap, the spot is ringed and the knot is not identified until it is clear.
 
@@ -44,12 +46,12 @@ Other shortcuts: `F` fit to view, `M` toggle mesh overlay, `G` toggle grid, `Ctr
 **Symmetry**: D1, D2, Cn and Dn modes. Edits are mirrored across the mesh.
 
 **Knot styling**
-- Ribbon width, gap and tension; Solid, Outlined, Double or Interlaced ribbons.
+- Ribbon width, gap and tension, with per-strand widths at each crossing; Solid, Outlined, Double or Interlaced ribbons.
 - Corner styles (Round, Sharp, Pike, Pinched, Arc, Bevel), set project-wide, per edge or per vertex, plus a stroke corner join.
 - Strand palettes, per-strand colors, ink and background colors, and light/dark/system theme.
 - **Make Single Strand** button: flips edges until the knot is one continuous strand.
 - **Open doors** / **Close doors** buttons, on projects with welded seams: join the pieces through their seams only, or wall the seams up again.
-- **Fit Width** button: sets the widest ribbon that clears mesh vertices and neighbouring strands, and rings the spot that limits it.
+- **Fit Width** button: sets the widest ribbon that clears mesh vertices and neighbouring strands, taking strand widths into account, and rings the spot that limits it.
 
 **3D view**: Extrudes the knot with Flat, Bevel, Dome or Tube profiles, a raised weave at crossings, and an optional baseplate (silhouette, rectangle or circle).
 
@@ -74,7 +76,7 @@ src/
     mesh/        half-edge mesh, corner overrides, Catmull-Clark subdivision
     generators/  matrix, polar ring, perspective, hexagonal, Coons patch, image dithering
     knot/        knot solving: strands and over/under from edge states
-    curves/      strand Bézier curves and corner styles
+    curves/      strand Bézier curves, corner styles and widths along a strand
     ribbon/      ribbon outlines and crossing bridges
     style/       palettes, layers, style params
     fabrication/ cut contours (Clipper2 offsetting)

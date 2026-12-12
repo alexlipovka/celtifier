@@ -14,8 +14,14 @@ import {
 import type { Vec2 } from "../math/index.ts";
 import { isCornerStyle, isVertexCornerStyle } from "../curves/params.ts";
 import type { CornerStyle, VertexCornerStyle } from "../curves/types.ts";
-import { isCrossingChirality } from "./types.ts";
-import type { CrossingChirality, Edge, EdgeState, Face, HalfEdge, Vertex } from "./types.ts";
+import {
+  isCrossingChirality,
+  isEdgeWidthScales,
+  MAX_WIDTH_SCALE,
+  MIN_WIDTH_SCALE,
+  reverseEdgeWidthScales,
+} from "./types.ts";
+import type { CrossingChirality, Edge, EdgeQuarter, EdgeState, EdgeWidthScales, Face, HalfEdge, Vertex } from "./types.ts";
 
 const ANGLE_EPS = 1e-9;
 const TWO_PI = 2 * Math.PI;
@@ -845,6 +851,39 @@ export class HalfEdgeMesh {
 
   clearEdgeCornerStyle(edgeId: string): void {
     delete this.requireEdge(edgeId).cornerStyle;
+  }
+
+  /** Scales in the order of `getEdgeEndpoints(edgeId)`. */
+  getEdgeWidthScales(edgeId: string): EdgeWidthScales | undefined {
+    return this.requireEdge(edgeId).widthScales;
+  }
+
+  /** Set the width scales of an edge, listed from its endpoint `fromVertexId`; `undefined` or all 1 clears them. */
+  setEdgeWidthScales(
+    edgeId: string,
+    scales: EdgeWidthScales | undefined,
+    fromVertexId: string = this.getEdgeEndpoints(edgeId)[0].id,
+  ): void {
+    const edge = this.requireEdge(edgeId);
+    if (scales !== undefined && !isEdgeWidthScales(scales)) {
+      throw new Error(
+        `Edge width scales must be four numbers in [${MIN_WIDTH_SCALE}, ${MAX_WIDTH_SCALE}], received ${String(scales)}`,
+      );
+    }
+    if (scales === undefined || scales.every((s) => s === 1)) {
+      delete edge.widthScales;
+    } else {
+      edge.widthScales = fromVertexId === this.getEdgeEndpoints(edgeId)[0].id ? scales : reverseEdgeWidthScales(scales);
+    }
+  }
+
+  /** The quarter of its edge on the side of `halfEdgeId`, near its destination (`dir` 1) or its origin (-1). */
+  getEdgeQuarter(halfEdgeId: string, dir: 1 | -1): EdgeQuarter {
+    const he = this.requireHalfEdge(halfEdgeId);
+    if (this.requireEdge(he.edge).halfEdge === he.id) {
+      return dir === 1 ? 1 : 0;
+    }
+    return dir === 1 ? 2 : 3;
   }
 
   /** True when `vertexId` participates in at least one face-local `wall -> wall` corner. */

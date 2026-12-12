@@ -1,10 +1,18 @@
-import { isCrossingChirality, meshToProjectData, projectDataToMesh, sameVertexPair } from "../core/index.ts";
+import {
+  isCrossingChirality,
+  meshToProjectData,
+  projectDataToMesh,
+  reverseEdgeWidthScales,
+  sameVertexPair,
+} from "../core/index.ts";
 import type {
   CornerStyle,
   CrossingChirality,
   EdgeState,
   HalfEdgeMesh,
+  PassQuarter,
   ProjectData,
+  StrandPass,
   VertexCornerStyle,
   VertexPair,
 } from "../core/index.ts";
@@ -217,6 +225,43 @@ export function withProjectCornerOverride(
   const cornerOverrides = project.cornerOverrides.slice();
   cornerOverrides[index] = { vertices: existing.vertices, cornerStyle };
   return { ...project, cornerOverrides };
+}
+
+/** Give one strand the width `scale` at `pass` of `mesh`, the mesh of `project`; 1 clears it. */
+export function withProjectPassWidth(
+  project: ProjectData,
+  mesh: HalfEdgeMesh,
+  pass: StrandPass,
+  scale: number,
+): ProjectData {
+  return pass.reduce((current, quarter) => withQuarterWidth(current, mesh, quarter, scale), project);
+}
+
+function withQuarterWidth(
+  project: ProjectData,
+  mesh: HalfEdgeMesh,
+  { edgeId, quarter }: PassQuarter,
+  scale: number,
+): ProjectData {
+  const [a, b] = mesh.getEdgeEndpoints(edgeId);
+  const overrides = project.widthOverrides ?? [];
+  const index = overrides.findIndex((o) => sameVertexPair(o.vertices, [a.id, b.id]));
+  const own = overrides[index];
+  const current = own && (own.vertices[0] === a.id ? own.scales : reverseEdgeWidthScales(own.scales));
+  const scales: [number, number, number, number] = current ? [...current] : [1, 1, 1, 1];
+  if (scales[quarter] === scale) {
+    return project;
+  }
+  scales[quarter] = scale;
+  const entry = scales.every((s) => s === 1) ? [] : [{ vertices: [a.id, b.id] as const, scales }];
+  const widthOverrides =
+    index < 0 ? [...overrides, ...entry] : [...overrides.slice(0, index), ...entry, ...overrides.slice(index + 1)];
+  return widthOverrides.length > 0 ? { ...project, widthOverrides } : withoutWidthOverrides(project);
+}
+
+export function withoutWidthOverrides(project: ProjectData): ProjectData {
+  const { widthOverrides, ...rest } = project;
+  return widthOverrides === undefined ? project : rest;
 }
 
 /** `project` rebuilt from an edited `mesh`, keeping its ribbon, generator and appearance. */

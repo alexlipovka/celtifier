@@ -20,6 +20,7 @@ import {
   scale,
   segmentSegmentIntersection,
   sub,
+  widthScaleAt,
 } from "../math/index.ts";
 import type { Vec2 } from "../math/index.ts";
 import { computeRailMetrics, DEFAULT_MITER_LIMIT, resolveRibbonStrokeStyle } from "../style/index.ts";
@@ -28,6 +29,8 @@ import { resolveBridgeSegmentIndices } from "./crossingLookup.ts";
 import { cutFolds } from "./cutFolds.ts";
 import { buildArcLengthLoop, sampleArcRange, wrapArcLen } from "./railSampling.ts";
 import type { ArcLengthLoop, ArcSample } from "./railSampling.ts";
+import { ribbonPoint } from "./ribbonPoint.ts";
+import type { RibbonPoint } from "./ribbonPoint.ts";
 import type { KnotGeometry } from "./types.ts";
 
 export type RailSide = 1 | -1;
@@ -58,7 +61,7 @@ export interface InterlacedRailBridge {
   readonly underStrandId: string;
   readonly underSide: RailSide;
   readonly crossingPoint: Vec2;
-  readonly points: readonly Vec2[];
+  readonly points: readonly RibbonPoint[];
 }
 
 export interface InterlacedKnotGeometry {
@@ -79,6 +82,7 @@ interface CenterSample {
   readonly pt: Vec2;
   readonly tan: Vec2;
   readonly norm: Vec2;
+  readonly widthScale?: number;
 }
 
 interface BuiltRailData extends ArcLengthLoop {
@@ -91,11 +95,16 @@ interface BuiltRailData extends ArcLengthLoop {
 
 interface SubCrossingOnRail extends InterlacedRailSubCrossing {
   readonly rail: BuiltRailData;
+  readonly widthScale: number;
+  /** Width scale of the rail it crosses. */
+  readonly otherWidthScale: number;
 }
 
 interface Passage {
   readonly junctionIdx: number;
   readonly sinCross: number;
+  /** The larger width scale of the two strands that cross here. */
+  readonly widthScale: number;
 }
 
 const MAX_FLATTEN_DEPTH = 14;
@@ -140,24 +149,26 @@ function flattenStrandSpans(strand: StrandCurve, chordTolerance: number): Center
       if (len(tan) > 1e-12) {
         lastValidTan = tan;
       }
-      return { pt: evalCubicBezier(seg, t), tan: lastValidTan, norm: perp(lastValidTan) };
+      const sample = { pt: evalCubicBezier(seg, t), tan: lastValidTan, norm: perp(lastValidTan) };
+      return seg.taper ? { ...sample, widthScale: widthScaleAt(seg, t) } : sample;
     });
   });
 }
 
 /** Points that fill the gap between the offsets on the outside of a corner: one miter tip or an arc. */
-function buildOuterCorner(
+export function buildOuterCorner(
   corner: Vec2,
-  before: CenterSample,
-  after: CenterSample,
+  before: Pick<CenterSample, "tan" | "norm">,
+  after: Pick<CenterSample, "tan" | "norm">,
   offset: number,
   cornerJoin: CornerJoin,
   chordTolerance: number,
+  miterLimit: number = DEFAULT_MITER_LIMIT,
 ): Vec2[] {
   const cosTheta = clamp(dot(before.tan, after.tan), -1, 1);
   const turnAngle = Math.acos(cosTheta);
   const miterFactor = cosTheta > -1 + 1e-9 ? 1 / Math.cos(turnAngle * 0.5) : Infinity;
-  if (cornerJoin === "miter" && miterFactor <= DEFAULT_MITER_LIMIT) {
+  if (cornerJoin === "miter" && miterFactor <= miterLimit) {
     return [add(corner, scale(add(before.norm, after.norm), offset / (1 + cosTheta)))];
   }
   const radius = Math.abs(offset);
@@ -193,18 +204,19 @@ function buildRailForStrandSide(
   cornerJoin: CornerJoin,
   chordTolerance: number,
 ): BuiltRailData {
-  const offset = side * railOffset;
-  const points: Vec2[] = [];
+  const offsetAt = ({ widthScale = 1 }: CenterSample): number => side * railOffset * widthScale;
+  const points: RibbonPoint[] = [];
   // The plain offset runs backward inside bends tighter than the offset, and across the inside of corners.
   const folds: boolean[] = [];
-  const pushPoint = (pt: Vec2, isFold = false): void => {
+  const pushPoint = (pt: RibbonPoint, isFold = false): void => {
     const last = points.length - 1;
     if (last >= 0 && isSamePoint(points[last]!, pt)) return;
     if (last >= 0) folds[last] = isFold;
     points.push(pt);
     folds.push(false);
   };
-  const offsetPoint = ({ pt, norm }: CenterSample): Vec2 => add(pt, scale(norm, offset));
+  const offsetPoint = (sample: CenterSample): RibbonPoint =>
+    ribbonPoint(add(sample.pt, scale(sample.norm, offsetAt(sample))), sample.widthScale);
 
   const corners = spans.map((span, j) => {
     if (j === 0 && !strand.closed) return null;
@@ -215,7 +227,11 @@ function buildRailForStrandSide(
     const isInner = isInnerSide(side, spanIn, span);
     return {
       isInner,
-      fill: isInner ? [] : buildOuterCorner(after.pt, before, after, offset, cornerJoin, chordTolerance),
+      fill: isInner
+        ? []
+        : buildOuterCorner(after.pt, before, after, offsetAt(after), cornerJoin, chordTolerance).map((pt) =>
+            ribbonPoint(pt, after.widthScale),
+          ),
     };
   });
   const junctionPoints = spans.map((span, j) => {
@@ -239,7 +255,8 @@ function buildRailForStrandSide(
     folds[folds.length - 1] = true;
   }
 
-  const cut = cutFolds({ points, folds, closed: strand.closed }, MAX_FOLD_REACH * railOffset);
+  const widest = points.reduce((max, { widthScale = 1 }) => Math.max(max, widthScale), 1);
+  const cut = cutFolds({ points, folds, closed: strand.closed }, MAX_FOLD_REACH * railOffset * widest);
   const loop = buildArcLengthLoop(cut.points, strand.closed);
   return {
     strandId: strand.strandId,
@@ -371,7 +388,7 @@ function buildPassageWindows(
       const count = sorted.length;
       sorted.forEach((curr, i) => {
         const sinC = Math.max(0.25, curr.sinCross);
-        const baseReach = Math.max((4 * railOffset) / sinC, 2 * ribbonWidth);
+        const baseReach = Math.max((4 * railOffset) / sinC, 2 * ribbonWidth) * curr.widthScale;
         let backReach: number;
         let fwdReach: number;
         if (rail.closed) {
@@ -402,7 +419,7 @@ function measureCutReach(
   railHalfWidth: number,
   haloHalfWidth: number,
 ): { prev: number; next: number } {
-  const span = 3 * haloHalfWidth;
+  const span = 3 * haloHalfWidth * Math.max(1, under.widthScale / over.widthScale);
   const overWindow = sampleArcRange(over.rail, over.arcLen - span, over.arcLen + span);
   const underWindow = sampleArcRange(under.rail, under.arcLen - span, under.arcLen + span);
   let prev = 0;
@@ -414,7 +431,7 @@ function measureCutReach(
     if (step === -1) outward.reverse();
     let from = under.point;
     for (const { pt } of outward) {
-      const edge = scale(perp(normalize(sub(pt, from))), railHalfWidth);
+      const edge = scale(perp(normalize(sub(pt, from))), railHalfWidth * (pt.widthScale ?? 1));
       from = pt;
       let inBand = false;
       for (const side of RAIL_SIDES) {
@@ -475,11 +492,9 @@ export function buildInterlacedRailGeometry(
     );
   }
 
-  const metrics = computeRailMetrics(
-    geometry.params.ribbonWidth,
-    stroke.doubleGapRatio,
-    geometry.params.crossingGap,
-  );
+  const metricsAt = (widthScale: number): RailMetrics =>
+    computeRailMetrics(geometry.params.ribbonWidth * widthScale, stroke.doubleGapRatio, geometry.params.crossingGap);
+  const metrics = metricsAt(1);
 
   const builtByStrandAndSide = new Map<string, [BuiltRailData, BuiltRailData]>();
   const builtRails: BuiltRailData[] = [];
@@ -525,16 +540,18 @@ export function buildInterlacedRailGeometry(
     readonly tB: Vec2;
     readonly nB: Vec2;
     readonly sinCross: number;
+    readonly overScale: number;
+    readonly underScale: number;
   }[] = [];
 
-  const registerPassage = (strandId: string, junctionIdx: number, sinCross: number): void => {
+  const registerPassage = (strandId: string, junctionIdx: number, sinCross: number, widthScale: number): void => {
     const key = passageKey(strandId, junctionIdx);
     if (seenPassages.has(key)) {
       return;
     }
     seenPassages.add(key);
     const list = passagesByStrand.get(strandId) ?? [];
-    list.push({ junctionIdx, sinCross });
+    list.push({ junctionIdx, sinCross, widthScale });
     passagesByStrand.set(strandId, list);
   };
 
@@ -555,8 +572,12 @@ export function buildInterlacedRailGeometry(
     const tB = cubicBezierTangent(underStrand.segments[underSegmentIndex]!, 1);
     const sinCross = Math.abs(cross(tA, tB));
 
-    registerPassage(overStrand.strandId, overJunctionIdx, sinCross);
-    registerPassage(underStrand.strandId, underJunctionIdx, sinCross);
+    const overScale = widthScaleAt(overStrand.segments[overSegmentIndex]!, 1);
+    const underScale = widthScaleAt(underStrand.segments[underSegmentIndex]!, 1);
+    const largerScale = Math.max(overScale, underScale);
+
+    registerPassage(overStrand.strandId, overJunctionIdx, sinCross, largerScale);
+    registerPassage(underStrand.strandId, underJunctionIdx, sinCross, largerScale);
 
     crossingMeta.push({
       edgeId: bridge.edgeId,
@@ -571,6 +592,8 @@ export function buildInterlacedRailGeometry(
       tB,
       nB: perp(tB),
       sinCross,
+      overScale,
+      underScale,
     });
   }
 
@@ -591,12 +614,12 @@ export function buildInterlacedRailGeometry(
     for (const sA of RAIL_SIDES) {
       const railA = sA === 1 ? pairA[0] : pairA[1];
       const winA = passageWindows.get(windowKey(railA, meta.overJunctionIdx))!;
-      const lineAPt = add(meta.crossingPoint, scale(meta.nA, sA * metrics.railOffset));
+      const lineAPt = add(meta.crossingPoint, scale(meta.nA, sA * metrics.railOffset * meta.overScale));
 
       for (const sB of RAIL_SIDES) {
         const railB = sB === 1 ? pairB[0] : pairB[1];
         const winB = passageWindows.get(windowKey(railB, meta.underJunctionIdx))!;
-        const lineBPt = add(meta.crossingPoint, scale(meta.nB, sB * metrics.railOffset));
+        const lineBPt = add(meta.crossingPoint, scale(meta.nB, sB * metrics.railOffset * meta.underScale));
         const analyticalPt =
           lineLineIntersection(lineAPt, add(lineAPt, meta.tA), lineBPt, add(lineBPt, meta.tB)) ??
           meta.crossingPoint;
@@ -616,12 +639,16 @@ export function buildInterlacedRailGeometry(
           arcLen: railA.closed ? wrapArcLen(hit.arcLenA, railA.loopLen) : clamp(hit.arcLenA, 0, railA.loopLen),
           parity: railAIsOver ? "over" : "under",
           rail: railA,
+          widthScale: meta.overScale,
+          otherWidthScale: meta.underScale,
         };
         const subB: SubCrossingOnRail = {
           ...shared,
           arcLen: railB.closed ? wrapArcLen(hit.arcLenB, railB.loopLen) : clamp(hit.arcLenB, 0, railB.loopLen),
           parity: railAIsOver ? "under" : "over",
           rail: railB,
+          widthScale: meta.underScale,
+          otherWidthScale: meta.overScale,
         };
         railA.subCrossings.push(subA);
         railB.subCrossings.push(subB);
@@ -645,12 +672,17 @@ export function buildInterlacedRailGeometry(
     const nextUnder = findAdjacentUnderSubCrossing(subs, overIndex, 1, overRail.closed);
 
     const sinC = Math.max(0.25, over.sinCross);
-    const minCover = metrics.railHalfWidth / sinC;
-    const haloHalfWidth = metrics.railHalfWidth + metrics.effectiveGap;
+    const minCover = (metrics.railHalfWidth * under.widthScale) / sinC;
+    const haloHalfWidthAt = (widthScale: number): number => {
+      const { railHalfWidth, effectiveGap } = metricsAt(widthScale);
+      return railHalfWidth + effectiveGap;
+    };
+    const haloHalfWidth = haloHalfWidthAt(over.widthScale);
     const cutReach = measureCutReach(over, under, metrics.railHalfWidth, haloHalfWidth);
-    const safeReach = (d: number, neighborSinCross: number, cut: number): number => {
-      const desiredReach = Math.max(haloHalfWidth / sinC, cut);
-      const neighborHalo = haloHalfWidth / Math.max(0.25, neighborSinCross);
+    const coverReach = Math.max(haloHalfWidth, haloHalfWidthAt(under.widthScale)) / sinC;
+    const safeReach = (d: number, neighbor: SubCrossingOnRail, cut: number): number => {
+      const desiredReach = Math.max(coverReach, cut);
+      const neighborHalo = haloHalfWidthAt(neighbor.otherWidthScale) / Math.max(0.25, neighbor.sinCross);
       const clearBeforeNeighborHalo = d - neighborHalo;
       const safeMax =
         clearBeforeNeighborHalo > minCover
@@ -660,11 +692,11 @@ export function buildInterlacedRailGeometry(
     };
 
     const reachPrev = prevUnder
-      ? safeReach(arcAhead(overRail, prevUnder.arcLen, over.arcLen), prevUnder.sinCross, cutReach.prev)
-      : Math.min(Math.max(haloHalfWidth / sinC, cutReach.prev), over.arcLen);
+      ? safeReach(arcAhead(overRail, prevUnder.arcLen, over.arcLen), prevUnder, cutReach.prev)
+      : Math.min(Math.max(coverReach, cutReach.prev), over.arcLen);
     const reachNext = nextUnder
-      ? safeReach(arcAhead(overRail, over.arcLen, nextUnder.arcLen), nextUnder.sinCross, cutReach.next)
-      : Math.min(Math.max(haloHalfWidth / sinC, cutReach.next), overRail.loopLen - over.arcLen);
+      ? safeReach(arcAhead(overRail, over.arcLen, nextUnder.arcLen), nextUnder, cutReach.next)
+      : Math.min(Math.max(coverReach, cutReach.next), overRail.loopLen - over.arcLen);
     const bridgeSamples = sampleArcRange(
       overRail,
       over.arcLen - reachPrev,
@@ -685,7 +717,9 @@ export function buildInterlacedRailGeometry(
 
   const rails: InterlacedRailCurve[] = builtRails.map(({ junctionRailArcLens: _, ...rail }) => ({
     ...rail,
-    subCrossings: rail.subCrossings.map(({ rail: _rail, ...subCrossing }) => subCrossing),
+    subCrossings: rail.subCrossings.map(
+      ({ rail: _rail, widthScale: _scale, otherWidthScale: _otherScale, ...subCrossing }) => subCrossing,
+    ),
   }));
 
   const railsByStrand = new Map<string, readonly [InterlacedRailCurve, InterlacedRailCurve]>();

@@ -1,6 +1,8 @@
 import type { StrandCurve } from "../curves/index.ts";
-import { cubicBezierMaxDeviationSq, splitCubicBezier } from "../math/index.ts";
+import { isFlatCubicBezier, splitCubicBezier } from "../math/index.ts";
 import type { CubicBezier, Vec2 } from "../math/index.ts";
+import { ribbonPoint } from "../ribbon/index.ts";
+import type { RibbonPoint } from "../ribbon/index.ts";
 import { DEFAULT_FABRICATION_CHORD_TOLERANCE } from "./params.ts";
 
 const MAX_FLATTEN_DEPTH = 14;
@@ -31,7 +33,7 @@ function validateChordTolerance(chordTolerance: number): void {
   }
 }
 
-function appendPointDeduplicated(out: Vec2[], pt: Vec2): void {
+function appendPointDeduplicated(out: RibbonPoint[], pt: RibbonPoint): void {
   const prev = out[out.length - 1];
   if (prev) {
     const dx = pt.x - prev.x;
@@ -47,10 +49,10 @@ function flattenBezierRecursive(
   b: CubicBezier,
   tolSq: number,
   depth: number,
-  out: Vec2[],
+  out: RibbonPoint[],
 ): void {
-  if (depth >= MAX_FLATTEN_DEPTH || cubicBezierMaxDeviationSq(b) <= tolSq) {
-    appendPointDeduplicated(out, b.p3);
+  if (depth >= MAX_FLATTEN_DEPTH || isFlatCubicBezier(b, tolSq)) {
+    appendPointDeduplicated(out, ribbonPoint(b.p3, b.taper?.[3]));
     return;
   }
   const { left, right } = splitCubicBezier(b, 0.5);
@@ -73,21 +75,21 @@ export function flattenCubicBezier(
   return out;
 }
 
-/** Adaptively flatten a sequence of connected cubic Bezier segments into a polyline. */
+/** Adaptively flatten a sequence of connected cubic Bezier segments into a polyline that keeps their width scales. */
 export function flattenBezierSegments(
   segments: readonly CubicBezier[],
   chordTolerance: number = DEFAULT_FABRICATION_CHORD_TOLERANCE,
   closed = false,
-): Vec2[] {
+): RibbonPoint[] {
   validateChordTolerance(chordTolerance);
   if (segments.length === 0) {
     return [];
   }
   const tolSq = chordTolerance * chordTolerance;
-  const out: Vec2[] = [];
+  const out: RibbonPoint[] = [];
   const first = segments[0]!;
   assertFiniteBezier(first);
-  out.push(first.p0);
+  out.push(ribbonPoint(first.p0, first.taper?.[0]));
 
   for (let i = 0; i < segments.length; i++) {
     const seg = segments[i]!;
@@ -112,6 +114,6 @@ export function flattenBezierSegments(
 export function flattenStrandCurve(
   strand: StrandCurve,
   chordTolerance: number = DEFAULT_FABRICATION_CHORD_TOLERANCE,
-): Vec2[] {
+): RibbonPoint[] {
   return flattenBezierSegments(strand.segments, chordTolerance, strand.closed);
 }

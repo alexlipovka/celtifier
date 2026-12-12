@@ -1,8 +1,8 @@
 import { resolveRibbonParams, trimStrandCurveEnds } from "../curves/index.ts";
 import { cubicBezierBounds } from "../math/index.ts";
 import type { BoundingBox, CubicBezier, Vec2 } from "../math/index.ts";
-import { bridgeSegments, buildInterlacedRailGeometry } from "../ribbon/index.ts";
-import type { KnotGeometry } from "../ribbon/index.ts";
+import { bridgeSegments, buildInterlacedRailGeometry, buildLayerOutline, maxWidthScale } from "../ribbon/index.ts";
+import type { KnotGeometry, LayerPath } from "../ribbon/index.ts";
 import {
   DEFAULT_MITER_LIMIT,
   planKnotPaint,
@@ -10,7 +10,7 @@ import {
   resolveStrandColor,
   THEME_INK,
 } from "../style/index.ts";
-import type { CornerJoin, ProjectStyle, ResolvedTheme, RibbonStrokeStyle } from "../style/index.ts";
+import type { CornerJoin, ProjectStyle, ResolvedTheme, RibbonLayerRole, RibbonStrokeStyle } from "../style/index.ts";
 
 export interface SvgExportOptions {
   /** Ink color; overrides `style.inkColor` and the theme ink. */
@@ -42,6 +42,12 @@ function strokePath(
       ? `stroke-linejoin="miter" stroke-miterlimit="${formatSvgNumber(DEFAULT_MITER_LIMIT)}"`
       : `stroke-linejoin="round"`;
   return `<path ${classAttr}d="${d}" fill="none" stroke="${escapeXmlAttr(layer.color)}" stroke-width="${formatSvgNumber(layer.width)}" stroke-linecap="${linecap}" ${join} />`;
+}
+
+function fillPath(cls: string | null, rings: readonly (readonly Vec2[])[], color: string): string {
+  const classAttr = cls !== null ? `class="${cls}" ` : "";
+  const d = rings.map((ring) => polylinePath(ring, true)).join(" ");
+  return `<path ${classAttr}d="${d}" fill="${escapeXmlAttr(color)}" fill-rule="nonzero" stroke="none" />`;
 }
 
 function assertFiniteBezier(b: CubicBezier): void {
@@ -131,7 +137,8 @@ export function exportToSvg(geometry: KnotGeometry, options?: SvgExportOptions):
       : DEFAULT_HALO_COLOR;
 
   const bounds = computeGeometryBounds(geometry);
-  const margin = padding + params.ribbonWidth * 0.5 + params.crossingGap;
+  const widestScale = maxWidthScale(geometry);
+  const margin = padding + params.ribbonWidth * widestScale * 0.5 + params.crossingGap;
   const vbMinX = bounds ? bounds.minX - margin : 0;
   const vbMinY = bounds ? bounds.minY - margin : 0;
   const vbWidth = bounds ? bounds.maxX - bounds.minX + 2 * margin : 2 * padding;
@@ -166,48 +173,72 @@ export function exportToSvg(geometry: KnotGeometry, options?: SvgExportOptions):
     bridgeOverStrandIds: (interlaced ?? geometry).bridges.map((b) => b.overStrandId),
     strandColors,
     ribbonWidth: params.ribbonWidth,
+    maxWidthScale: widestScale,
     crossingGap: params.crossingGap,
     stroke,
     inkColor: defaultStroke,
     haloColor,
   });
 
+  /** One layer of a path, or null where the ribbon is too narrow for it. */
+  const paintLayer = (
+    cls: string | null,
+    path: LayerPath,
+    closed: boolean,
+    layer: { readonly role: RibbonLayerRole | "halo"; readonly color: string; readonly width: number },
+    linecap: "round" | "butt",
+  ): string | null => {
+    const rings = buildLayerOutline(path, closed, layer.role, { params, stroke }, linecap === "round");
+    if (rings !== null) {
+      return fillPath(cls, rings, layer.color);
+    }
+    if (layer.width <= 0) {
+      return null;
+    }
+    const d = "points" in path ? polylinePath(path.points, closed) : `${bezierPath(path.segments)}${closed ? " Z" : ""}`;
+    return strokePath(cls, d, layer, linecap, stroke.cornerJoin);
+  };
+
   const openCap: "round" | "butt" = stroke.endCap === "flat" ? "butt" : "round";
   lines.push('  <g class="strands">');
   geometry.strands.forEach((strand, i) => {
     lines.push(`    <g id="${escapeXmlAttr(strand.strandId)}">`);
     const linecap = strand.closed ? "round" : openCap;
-    const paths = interlaced
-      ? interlaced.railsByStrand.get(strand.strandId)!.map((rail) => polylinePath(rail.points, rail.closed))
-      : [strand.segments.length > 0 ? `${bezierPath(strand.segments)}${strand.closed ? " Z" : ""}` : ""];
-    for (const d of paths.filter((path) => path !== "")) {
+    const paths: LayerPath[] = interlaced ? [...interlaced.railsByStrand.get(strand.strandId)!] : [strand];
+    for (const path of paths.filter((p) => ("points" in p ? p.points : p.segments).length > 0)) {
       for (const layer of plan.strands[i]!) {
-        let layerD = d;
+        let layerPath = path;
         if (!interlaced && !strand.closed && layer.role === "fill" && stroke.endCap === "flat") {
           const trimmed = trimStrandCurveEnds(strand, stroke.outlineWidth);
           if (!trimmed || trimmed.segments.length === 0) {
             continue;
           }
-          layerD = bezierPath(trimmed.segments);
+          layerPath = trimmed;
         }
         const cls = layer.role === "stroke" ? null : `ribbon-${layer.role}`;
-        lines.push(`      ${strokePath(cls, layerD, layer, linecap, stroke.cornerJoin)}`);
+        const painted = paintLayer(cls, layerPath, strand.closed, layer, linecap);
+        if (painted !== null) {
+          lines.push(`      ${painted}`);
+        }
       }
     }
     lines.push("    </g>");
   });
   lines.push("  </g>");
 
-  const bridgePaths = interlaced
-    ? interlaced.bridges.map((bridge) => polylinePath(bridge.points, false))
-    : geometry.bridges.map((bridge) => bezierPath(bridgeSegments(bridge)));
+  const bridgePaths: LayerPath[] = interlaced
+    ? [...interlaced.bridges]
+    : geometry.bridges.map((bridge) => ({ segments: bridgeSegments(bridge) }));
   lines.push('  <g class="bridges">');
-  for (const d of bridgePaths) {
-    lines.push(`    ${strokePath("bridge-halo", d, plan.halo, "butt", stroke.cornerJoin)}`);
+  for (const path of bridgePaths) {
+    lines.push(`    ${paintLayer("bridge-halo", path, false, { ...plan.halo, role: "halo" }, "butt")}`);
   }
-  bridgePaths.forEach((d, i) => {
+  bridgePaths.forEach((path, i) => {
     for (const layer of plan.bridges[i]!) {
-      lines.push(`    ${strokePath(`bridge-${layer.role}`, d, layer, "butt", stroke.cornerJoin)}`);
+      const painted = paintLayer(`bridge-${layer.role}`, path, false, layer, "butt");
+      if (painted !== null) {
+        lines.push(`    ${painted}`);
+      }
     }
   });
   lines.push("  </g>");

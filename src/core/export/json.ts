@@ -1,7 +1,7 @@
 import { isCornerStyle, isVertexCornerStyle, resolveRibbonParams } from "../curves/index.ts";
 import type { CornerStyle, RibbonParams, VertexCornerStyle } from "../curves/index.ts";
-import { HalfEdgeMesh, validateEdgeChirality } from "../mesh/index.ts";
-import type { CrossingChirality, EdgeState } from "../mesh/index.ts";
+import { HalfEdgeMesh, MAX_WIDTH_SCALE, MIN_WIDTH_SCALE, isEdgeWidthScales, validateEdgeChirality } from "../mesh/index.ts";
+import type { CrossingChirality, EdgeState, EdgeWidthScales } from "../mesh/index.ts";
 import { resolveProjectStyle, resolveRibbonStrokeStyle } from "../style/index.ts";
 import type { ProjectStyle, RibbonStrokeStyle } from "../style/index.ts";
 
@@ -51,6 +51,12 @@ export interface ProjectVertexCornerOverride {
   readonly cornerStyle: VertexCornerStyle;
 }
 
+export interface ProjectWidthOverride {
+  readonly vertices: VertexPair;
+  /** Ribbon width scales around the edge, listed for the direction of `vertices`. */
+  readonly scales: EdgeWidthScales;
+}
+
 /** Two cut boundary edges whose free strand ends are joined. */
 export interface ProjectLink {
   readonly edges: readonly [VertexPair, VertexPair];
@@ -73,6 +79,8 @@ export interface ProjectData {
   readonly edgeStates: readonly ProjectEdgeState[];
   readonly cornerOverrides: readonly ProjectCornerOverride[];
   readonly vertexCornerOverrides?: readonly ProjectVertexCornerOverride[];
+  /** Omitted when every strand has the global width. */
+  readonly widthOverrides?: readonly ProjectWidthOverride[];
   /** Absent when there are none. */
   readonly links?: readonly ProjectLink[];
   readonly ribbon: RibbonParams;
@@ -241,6 +249,24 @@ function validateVertexCornerOverrides(
   return overrides;
 }
 
+function validateWidthOverrides(raw: unknown, vertexIds: ReadonlySet<string>): ProjectWidthOverride[] {
+  if (!Array.isArray(raw)) {
+    throw new Error("widthOverrides must be an array");
+  }
+  const seenPairs = new Set<string>();
+  return raw.map((item: unknown, i) => {
+    const label = `widthOverrides[${i}]`;
+    if (!isPlainObject(item)) {
+      throw new Error(`${label} must be an object`);
+    }
+    const vertices = validateVertexPair(item.vertices, label, "widthOverrides", vertexIds, seenPairs);
+    if (!isEdgeWidthScales(item.scales)) {
+      throw new Error(`${label}.scales must be four numbers in [${MIN_WIDTH_SCALE}, ${MAX_WIDTH_SCALE}]`);
+    }
+    return { vertices, scales: item.scales };
+  });
+}
+
 function validateLinks(
   raw: unknown,
   vertexIds: ReadonlySet<string>,
@@ -386,6 +412,8 @@ function validateProjectStructure(raw: unknown): ProjectData {
     isV1 || raw.vertexCornerOverrides === undefined
       ? []
       : validateVertexCornerOverrides(raw.vertexCornerOverrides, vertexIds);
+  const widthOverrides =
+    isV1 || raw.widthOverrides === undefined ? [] : validateWidthOverrides(raw.widthOverrides, vertexIds);
   const links = isV1 || raw.links === undefined ? [] : validateLinks(raw.links, vertexIds, edgeStates);
   const ribbonStroke = isV1
     ? resolveRibbonStrokeStyle()
@@ -401,6 +429,7 @@ function validateProjectStructure(raw: unknown): ProjectData {
       edgeStates,
       cornerOverrides,
       vertexCornerOverrides,
+      ...(widthOverrides.length > 0 ? { widthOverrides } : {}),
       ...(links.length > 0 ? { links } : {}),
       ribbon,
       ribbonStroke,
@@ -430,10 +459,14 @@ export function meshToProjectData(
 
   const edgeStates: ProjectEdgeState[] = [];
   const cornerOverrides: ProjectCornerOverride[] = [];
+  const widthOverrides: ProjectWidthOverride[] = [];
   for (const edge of mesh.getEdges()) {
     const [v0, v1] = mesh.getEdgeEndpoints(edge.id);
     if (edge.cornerStyle !== undefined) {
       cornerOverrides.push({ vertices: [v0.id, v1.id], cornerStyle: edge.cornerStyle });
+    }
+    if (edge.widthScales) {
+      widthOverrides.push({ vertices: [v0.id, v1.id], scales: edge.widthScales });
     }
     if (mesh.isBoundaryEdge(edge.id)) {
       if (edge.cut) {
@@ -476,6 +509,7 @@ export function meshToProjectData(
       edgeStates,
       cornerOverrides,
       vertexCornerOverrides,
+      ...(widthOverrides.length > 0 ? { widthOverrides } : {}),
       ...(links.length > 0 ? { links } : {}),
       ribbon: resolveRibbonParams(ribbon),
       ribbonStroke: resolveRibbonStrokeStyle(appearance?.ribbonStroke),
@@ -536,6 +570,13 @@ function buildMeshFromValidatedProject(validated: ProjectData): HalfEdgeMesh {
   }
   for (const entry of validated.vertexCornerOverrides ?? []) {
     mesh.setVertexCornerStyle(entry.vertexId, entry.cornerStyle);
+  }
+  for (const { vertices, scales } of validated.widthOverrides ?? []) {
+    const edge = mesh.findEdgeBetween(vertices[0], vertices[1]);
+    if (!edge) {
+      throw new Error(`widthOverrides entry references non-existent mesh edge [${vertices[0]}, ${vertices[1]}]`);
+    }
+    mesh.setEdgeWidthScales(edge.id, scales, vertices[0]);
   }
   for (const { edges } of validated.links ?? []) {
     const [a, b] = edges.map(([v0, v1]) => mesh.findEdgeBetween(v0, v1)!.id);

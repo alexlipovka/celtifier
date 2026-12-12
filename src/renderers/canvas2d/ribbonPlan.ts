@@ -12,6 +12,8 @@ export interface KnotRibbonPlanInput {
   /** Resolved color of each strand, by strand index. */
   readonly strandColors: readonly string[];
   readonly ribbonWidth: number;
+  /** Largest width scale on any strand; 1 when omitted. */
+  readonly maxWidthScale?: number;
   readonly crossingGap: number;
   readonly stroke: RibbonStrokeStyle;
   readonly inkColor: string;
@@ -48,6 +50,7 @@ export function planKnotRibbonStrokes(input: KnotRibbonPlanInput): RibbonStrokeO
     bridgeOverStrandIds: bridges.map((b) => b.overStrandId),
     strandColors: input.strandColors,
     ribbonWidth,
+    maxWidthScale: input.maxWidthScale,
     crossingGap: input.crossingGap,
     stroke: input.stroke,
     inkColor,

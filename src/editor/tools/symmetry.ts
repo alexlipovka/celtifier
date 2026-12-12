@@ -1,5 +1,5 @@
 import { cosSinDeg, dist, meshToProjectData, projectDataToMesh } from "../../core/index.ts";
-import type { HalfEdgeMesh, Vec2, Vertex } from "../../core/index.ts";
+import type { EdgeQuarter, HalfEdgeMesh, PassQuarter, StrandPass, Vec2, Vertex } from "../../core/index.ts";
 import { validateCandidateFace } from "./validateFace.ts";
 import type { CandidateFacePoint } from "./validateFace.ts";
 
@@ -327,6 +327,36 @@ export function findSymmetricEdgePairs(
     }
   }
   return result;
+}
+
+function findQuarterImage(
+  mesh: HalfEdgeMesh,
+  { edgeId, quarter }: PassQuarter,
+  transform: SymmetryTransform,
+  tolerance: number,
+): PassQuarter | null {
+  const image = findEdgeImage(mesh, edgeId, transform, tolerance);
+  if (image === null) {
+    return null;
+  }
+  const [a] = mesh.getEdgeEndpoints(edgeId);
+  const isTurned = findVertexNear(mesh, transform.apply(a), tolerance)!.id !== mesh.getEdgeEndpoints(image)[0].id;
+  // Turning an edge round swaps both its ends and its sides (0-3, 1-2); a reflection swaps the sides alone (0-2, 1-3).
+  const swaps = (isTurned ? 3 : 0) ^ (transform.kind === "reflection" ? 2 : 0);
+  return { edgeId: image, quarter: (quarter ^ swaps) as EdgeQuarter };
+}
+
+/** `pass` and the matching strand's pass under every symmetry; those missing an edge are skipped. */
+export function findSymmetricPasses(
+  mesh: HalfEdgeMesh,
+  pass: StrandPass,
+  config: SymmetryConfig,
+  tolerance: number,
+): StrandPass[] {
+  return getSymmetryTransforms(config).flatMap((transform) => {
+    const image = pass.map((part) => findQuarterImage(mesh, part, transform, tolerance));
+    return image.every((part) => part !== null) ? [image] : [];
+  });
 }
 
 /**
