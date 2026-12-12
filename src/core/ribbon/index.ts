@@ -1,6 +1,7 @@
 export { buildCrossingBridges } from "./buildCrossingBridges.ts";
 export { buildKnotGeometry } from "./buildKnotGeometry.ts";
 export {
+  bridgeSegments,
   findBestJunctionSegmentIndex,
   resolveBridgeSegmentIndices,
 } from "./crossingLookup.ts";

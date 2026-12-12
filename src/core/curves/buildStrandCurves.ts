@@ -40,6 +40,11 @@ const MIN_ARC_HALF_COS_SQ = 0.25;
 /** Smoothing may not make two strands cross at a shallower angle than this. */
 const MIN_CROSSING_ANGLE_RAD = Math.PI / 6;
 
+/** Runs turning less than about a degree are near parallel and stay a curve. */
+const MIN_BEND_SIN = 0.02;
+/** Shortest straight run, relative to the step's chord. */
+const MIN_RUN_RATIO = 0.05;
+
 interface TransitionTangents {
   readonly tIn: Vec2;
   readonly tOut: Vec2;
@@ -312,6 +317,36 @@ function makeBevel(p0: Vec2, t0: Vec2 | null, p3: Vec2, t3: Vec2 | null): CubicB
 }
 
 /**
+ * Two straight runs along the tangents at `p0` and `p3`, meeting where those lines cross. Null when the lines are near
+ * parallel, or cross behind an anchor, within a sliver of one, farther than the chord, or outside `face`.
+ */
+function makeStraightRuns(
+  p0: Vec2,
+  t0: Vec2,
+  p3: Vec2,
+  t3: Vec2,
+  face: readonly Vec2[],
+): readonly [CubicBezier, CubicBezier] | null {
+  const sinTurn = cross(t0, t3);
+  if (Math.abs(sinTurn) < MIN_BEND_SIN) {
+    return null;
+  }
+  const chord = sub(p3, p0);
+  const chordLen = len(chord);
+  const runIn = cross(chord, t3) / sinTurn;
+  const runOut = cross(t0, chord) / sinTurn;
+  const minRun = chordLen * MIN_RUN_RATIO;
+  if (Math.min(runIn, runOut) < minRun || Math.max(runIn, runOut) > chordLen) {
+    return null;
+  }
+  const bend = add(p0, scale(t0, runIn));
+  if (!isStrictlyInsidePolygon(bend, face, chordLen * CORNER_MARGIN_RATIO)) {
+    return null;
+  }
+  return [makeBevel(p0, null, bend, null), makeBevel(bend, null, p3, null)];
+}
+
+/**
  * Cubic approximation of the circular arc from `p0` to `p3` whose travel tangent at one end is
  * `tangent` (at `p0` when `tangentAtStart`, else at `p3`).
  */
@@ -548,6 +583,8 @@ function buildCurveForStrand(
   const endTangents: Vec2[] = new Array<Vec2>(n);
   const startScales: number[] = new Array<number>(n);
   const endScales: number[] = new Array<number>(n);
+  /** Anchors at a wall corner with its own shape, whose approach curves are part of that shape. */
+  const shapedAnchors: boolean[] = bowed.slice();
 
   for (let i = 0; i < n; i++) {
     const step = steps[i]!;
@@ -563,6 +600,7 @@ function buildCurveForStrand(
       const edgeStyle = resolveWallCornerStyle(mesh, step.targetEdgeId, params);
       const style: CornerStyle = inVertexCorner || edgeStyle === "arc" ? "round" : edgeStyle;
       trans = computeWallTangents(mesh, step, anchors[i]!, anchors[nextIdx]!, anchors[afterNextIdx]!, style);
+      shapedAnchors[nextIdx] ||= style !== "round";
     }
     endTangents[i] = trans.tIn;
     endScales[i] = trans.inScale;
@@ -600,16 +638,28 @@ function buildCurveForStrand(
         ),
       );
     } else {
+      const runs =
+        params.strandStyle === "straight" && !shapedAnchors[i] && !shapedAnchors[nextIdx]
+          ? makeStraightRuns(
+              anchors[i]!,
+              startTangents[i]!,
+              anchors[nextIdx]!,
+              endTangents[i]!,
+              mesh.getFaceVertices(steps[i]!.faceId),
+            )
+          : null;
       segments.push(
-        makeCubic(
-          anchors[i]!,
-          startTangents[i]!,
-          startScales[i]!,
-          anchors[nextIdx]!,
-          endTangents[i]!,
-          endScales[i]!,
-          params.tension,
-        ),
+        ...(runs ?? [
+          makeCubic(
+            anchors[i]!,
+            startTangents[i]!,
+            startScales[i]!,
+            anchors[nextIdx]!,
+            endTangents[i]!,
+            endScales[i]!,
+            params.tension,
+          ),
+        ]),
       );
     }
     stepEndSegmentIndices[i] = segments.length - 1;

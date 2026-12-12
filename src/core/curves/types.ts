@@ -3,6 +3,7 @@ import type { CubicBezier } from "../math/index.ts";
 export type CornerStyle = "round" | "sharp" | "pike" | "pinched" | "arc";
 export type VertexCornerStyle = "round" | "sharp" | "pike" | "pinched" | "bevel";
 export type VertexCornerSetting = "inherit" | VertexCornerStyle;
+export type StrandStyle = "curved" | "straight";
 
 export interface RibbonParams {
   readonly ribbonWidth: number;
@@ -13,6 +14,8 @@ export interface RibbonParams {
   readonly vertexCornerStyle: VertexCornerSetting;
   /** How far crossing tangents bend from the fixed weave angle toward the strand's own flow, in [0, 1]. */
   readonly smoothing: number;
+  /** "straight" runs strands straight between anchors, with one bend where the direction changes. */
+  readonly strandStyle: StrandStyle;
 }
 
 export interface StrandCurve {

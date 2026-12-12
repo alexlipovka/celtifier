@@ -1,6 +1,7 @@
 import type { StrandCurve } from "../curves/index.ts";
 import type { KnotTopology } from "../knot/index.ts";
 import {
+  approxCubicBezierLength,
   cubicBezierMaxDeviationSq,
   cubicBezierTangent,
   evalCubicBezier,
@@ -122,7 +123,7 @@ export function computeTriangleMeshSignedVolume(mesh: TriangleMesh): number {
 
 /**
  * Resolve junction Z elevations per strand.
- * `zTargets[i]` is the Z height at `strand.segments[i].p0` (end of step `(i - 1 + n) % n`).
+ * `zTargets[i]` is the Z height at `strand.segments[i].p0` where a strand step starts there, and 0 inside a step.
  */
 export function resolveStrandZTargets(
   geometry: KnotGeometry,
@@ -175,10 +176,40 @@ function collectAdaptiveT(
   collectAdaptiveT(right, tMid, t1, tolSq, depth + 1, outT);
 }
 
+/** The part `u0`..`u1` of one step's eased climb from `z0` to `z1` that a span covers. */
+interface SpanRamp {
+  readonly z0: number;
+  readonly z1: number;
+  readonly u0: number;
+  readonly u1: number;
+}
+
+/** Ramps per segment: each strand step climbs once, so a bent step shares its climb between its runs by length. */
+function buildSpanRamps(strand: StrandCurve, zTargets: readonly number[]): SpanRamp[] {
+  const { segments } = strand;
+  const n = segments.length;
+  const ends = strand.stepEndSegmentIndices ?? segments.map((_, i) => i);
+  const ramps: SpanRamp[] = [];
+  let start = 0;
+  for (const end of ends) {
+    const z0 = zTargets[start]!;
+    const z1 = zTargets[(end + 1) % n]!;
+    const lengths = segments.slice(start, end + 1).map((seg) => approxCubicBezierLength(seg));
+    const total = lengths.reduce((sum, l) => sum + l, 0);
+    let covered = 0;
+    lengths.forEach((l, k) => {
+      const u0 = k === 0 ? 0 : covered / total;
+      covered += l;
+      ramps.push({ z0, z1, u0, u1: k === lengths.length - 1 ? 1 : covered / total });
+    });
+    start = end + 1;
+  }
+  return ramps;
+}
+
 function sampleSpan3d(
   seg: CubicBezier,
-  z0: number,
-  z1: number,
+  { z0, z1, u0, u1 }: SpanRamp,
   chordTolerance: number,
   minSamples: number,
 ): SpanSample[] {
@@ -207,20 +238,22 @@ function sampleSpan3d(
   for (let i = 0; i < tValues.length; i++) {
     const t = tValues[i]!;
     const xy = evalCubicBezier(seg, t);
-    const s = 0.5 * (1 - Math.cos(Math.PI * t));
+    const u = u0 + (u1 - u0) * t;
+    const s = 0.5 * (1 - Math.cos(Math.PI * u));
     const z = z0 + (z1 - z0) * s;
 
     let tx: number;
     let ty: number;
     let tz: number;
-    if (t <= 1e-9 || t >= 1 - 1e-9) {
+    const isLevel = u <= 1e-9 || u >= 1 - 1e-9 || z0 === z1;
+    if ((t <= 1e-9 || t >= 1 - 1e-9) && isLevel) {
       const tan2 = cubicBezierTangent(seg, t);
       tx = tan2.x;
       ty = tan2.y;
       tz = 0;
     } else {
       const dxy = evalCubicBezierDerivative(seg, t);
-      const dz = (z1 - z0) * 0.5 * Math.PI * Math.sin(Math.PI * t);
+      const dz = (z1 - z0) * (u1 - u0) * 0.5 * Math.PI * Math.sin(Math.PI * u);
       const mag = Math.hypot(dxy.x, dxy.y, dz);
       if (mag > 1e-12) {
         tx = dxy.x / mag;
@@ -360,18 +393,17 @@ function buildSweepRingsForStrand(
   strand: StrandCurve,
   zTargets: readonly number[],
   ribbonWidth: number,
+  halfThickness: number,
   quality: MeshQualityConfig,
 ): SweepRing[] {
   const n = strand.segments.length;
   const chordTol = Math.max(1e-6, ribbonWidth * quality.chordRatio);
+  const ramps = buildSpanRamps(strand, zTargets);
   const rawSpans: SpanSample[][] = new Array<SpanSample[]>(n);
   for (let i = 0; i < n; i++) {
-    const z0 = zTargets[i]!;
-    const z1 = zTargets[(i + 1) % n]!;
     rawSpans[i] = sampleSpan3d(
       strand.segments[i]!,
-      z0,
-      z1,
+      ramps[i]!,
       chordTol,
       quality.minSamplesPerSpan,
     );
@@ -474,13 +506,18 @@ function buildSweepRingsForStrand(
       // Remove samples near corner whose lateral envelope crosses the miter plane
       const { bisectX, bisectY, cornerX, cornerY } = corner;
       const planeEps = 1e-4 * ribbonWidth;
+      // Only a bend inside a step can sit on a slope, where rings lean toward the miter plane.
+      const leanReach = ramps[j]!.u0 > 0 ? halfThickness : 0;
+      const ringReach = (frame: SweepRing): number =>
+        maxLateralReach * Math.abs(frame.nx * bisectX + frame.ny * bisectY) +
+        leanReach * Math.abs(frame.bx * bisectX + frame.by * bisectY);
 
       const prevSpan = trimmedSpans[prevIdx]!;
       while (prevSpan.length > 1) {
         const pt = prevSpan[prevSpan.length - 1]!;
         const frame = makeFrameFromTangent(pt);
         const signed = (pt.x - cornerX) * bisectX + (pt.y - cornerY) * bisectY;
-        const reach = maxLateralReach * Math.abs(frame.nx * bisectX + frame.ny * bisectY);
+        const reach = ringReach(frame);
         if (signed + reach >= -planeEps) {
           prevSpan.pop();
         } else {
@@ -494,7 +531,7 @@ function buildSweepRingsForStrand(
         const pt = nextSpan[headDrop]!;
         const frame = makeFrameFromTangent(pt);
         const signed = (pt.x - cornerX) * bisectX + (pt.y - cornerY) * bisectY;
-        const reach = maxLateralReach * Math.abs(frame.nx * bisectX + frame.ny * bisectY);
+        const reach = ringReach(frame);
         if (signed - reach <= planeEps) {
           headDrop++;
         } else {
@@ -662,11 +699,11 @@ export function sweepStrandMeshes(
   quality: MeshQualityConfig,
   railConfigs: readonly { readonly halfWidth: number; readonly uOffset: number }[],
 ): TriangleMesh[] {
-  const rings = buildSweepRingsForStrand(strand, zTargets, ribbonWidth, quality);
+  const halfThickness = thickness * 0.5;
+  const rings = buildSweepRingsForStrand(strand, zTargets, ribbonWidth, halfThickness, quality);
   if (rings.length < 3) {
     return [];
   }
-  const halfThickness = thickness * 0.5;
   return railConfigs.map((rail) => {
     const prof = buildCrossSectionProfile(profile, rail.halfWidth, halfThickness, radialSegments);
     return sweepRingsWithProfile(rings, prof, rail.uOffset);

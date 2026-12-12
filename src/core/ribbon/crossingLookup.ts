@@ -1,7 +1,7 @@
 import type { StrandCurve } from "../curves/index.ts";
 import type { KnotTopology } from "../knot/index.ts";
 import { cubicBezierTangent, dist, dot } from "../math/index.ts";
-import type { Vec2 } from "../math/index.ts";
+import type { CubicBezier, Vec2 } from "../math/index.ts";
 import type { CrossingBridge, KnotGeometry } from "./types.ts";
 
 export interface BridgeSegmentIndices {
@@ -15,6 +15,24 @@ export interface BridgeSegmentIndices {
 /** Index of the segment in `strand` that ends where strand step `stepIndex` ends. */
 export function stepEndSegmentIndex(strand: StrandCurve, stepIndex: number): number {
   return strand.stepEndSegmentIndices?.[stepIndex] ?? stepIndex;
+}
+
+/** Segments of `strand` that make up strand step `stepIndex`, in travel order. */
+export function stepSegments(strand: StrandCurve, stepIndex: number): readonly CubicBezier[] {
+  const end = stepEndSegmentIndex(strand, stepIndex);
+  const start = stepIndex === 0 ? 0 : stepEndSegmentIndex(strand, stepIndex - 1) + 1;
+  return strand.segments.slice(start, end + 1);
+}
+
+/** The whole path of `bridge`, in travel order of the over-strand. */
+export function bridgeSegments(bridge: CrossingBridge): readonly CubicBezier[] {
+  const { leadSegment, inSegment, outSegment, trailSegment } = bridge;
+  return [
+    ...(leadSegment ? [leadSegment] : []),
+    inSegment,
+    outSegment,
+    ...(trailSegment ? [trailSegment] : []),
+  ];
 }
 
 /**
