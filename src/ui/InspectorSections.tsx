@@ -10,6 +10,7 @@ import type {
   RibbonParams,
   RibbonStyle,
   StrandPaletteId,
+  StrandStyle,
   SubdivisionBoundaryMode,
 } from "../core/index.ts";
 import {
@@ -56,6 +57,11 @@ const RIBBON_SLIDERS: readonly {
   { key: "smoothing", label: "Smoothing", min: 0, max: 1, step: 0.05, decimals: 2 },
 ];
 
+const STRAND_STYLE_OPTIONS: readonly { readonly id: StrandStyle; readonly label: string }[] = [
+  { id: "curved", label: "Curved" },
+  { id: "straight", label: "Straight" },
+];
+
 const RIBBON_STYLE_OPTIONS: readonly { readonly id: RibbonStyle; readonly label: string }[] = [
   { id: "solid", label: "Solid" },
   { id: "outlined", label: "Outlined" },
@@ -93,6 +99,13 @@ export function RibbonSection({ ctx }: SectionProps) {
             onChange={(value) => setRibbonValue(key, value)}
           />
         ))}
+
+        <Segmented
+          label="Strand Style"
+          options={STRAND_STYLE_OPTIONS}
+          value={ribbon.strandStyle}
+          onChange={(strandStyle) => ctx.doc.getState().setRibbonParams({ strandStyle })}
+        />
 
         <Segmented
           label="Corner Style"

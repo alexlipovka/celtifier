@@ -16,7 +16,7 @@ import {
   sub,
 } from "../math/index.ts";
 import type { CubicBezier, Vec2 } from "../math/index.ts";
-import { stepEndSegmentIndex } from "./crossingLookup.ts";
+import { stepEndSegmentIndex, stepSegments } from "./crossingLookup.ts";
 import type { CrossingBridge } from "./types.ts";
 
 const MIN_BRIDGE_FRACTION = 1e-3;
@@ -24,6 +24,8 @@ const MAX_BRIDGE_FRACTION = 0.45;
 const FALLBACK_BRIDGE_FRACTION = 0.35;
 const CLEARING_STEPS = 16;
 const UNDER_SAMPLES = 32;
+/** A cut this close past a bend, relative to the run before it, is made at the bend. */
+const BEND_SNAP_RATIO = 1e-6;
 
 function clampFraction(value: number): number {
   return Math.min(MAX_BRIDGE_FRACTION, Math.max(MIN_BRIDGE_FRACTION, value));
@@ -42,6 +44,45 @@ function reverseCubic({ p0, p1, p2, p3 }: CubicBezier): CubicBezier {
   return { p0: p3, p1: p2, p2: p1, p3: p0 };
 }
 
+/** A strand step's segments; more than one when the step bends. */
+type StepPath = readonly CubicBezier[];
+
+function reversePath(path: StepPath): StepPath {
+  return path.map(reverseCubic).reverse();
+}
+
+function pathLength(path: StepPath): number {
+  return path.reduce((total, segment) => total + approxCubicBezierLength(segment), 0);
+}
+
+/** Segment and parameter at `fraction` of `path`: by parameter along a single segment, by length across a bend. */
+function locateOnPath(path: StepPath, fraction: number): { index: number; t: number } {
+  const last = path.length - 1;
+  if (last === 0) {
+    return { index: 0, t: fraction };
+  }
+  let remaining = fraction * pathLength(path);
+  for (let index = 0; index < last; index++) {
+    const segmentLength = approxCubicBezierLength(path[index]!);
+    if (remaining <= segmentLength * (1 + BEND_SNAP_RATIO)) {
+      return { index, t: Math.min(1, remaining / segmentLength) };
+    }
+    remaining -= segmentLength;
+  }
+  return { index: last, t: Math.min(1, remaining / approxCubicBezierLength(path[last]!)) };
+}
+
+function takePathStart(path: StepPath, fraction: number): StepPath {
+  const { index, t } = locateOnPath(path, fraction);
+  return [...path.slice(0, index), splitCubicBezier(path[index]!, t).left];
+}
+
+function takePathEnd(path: StepPath, fraction: number): StepPath {
+  const fromEnd = locateOnPath(reversePath(path), fraction);
+  const index = path.length - 1 - fromEnd.index;
+  return [splitCubicBezier(path[index]!, 1 - fromEnd.t).right, ...path.slice(index + 1)];
+}
+
 function segmentsWithin(a0: Vec2, a1: Vec2, b0: Vec2, b1: Vec2, distance: number): boolean {
   return (
     pointToSegmentDistance(a0, b0, b1) < distance ||
@@ -52,20 +93,23 @@ function segmentsWithin(a0: Vec2, a1: Vec2, b0: Vec2, b1: Vec2, distance: number
   );
 }
 
-/** Share of `over`, at least `minFraction`, whose square-cut halo end is off the under-ribbon; both curves start at the crossing. */
+/** Share of `over`, at least `minFraction`, whose square-cut halo end is off the under-ribbon; both paths start at the crossing. */
 function clearingFraction(
-  over: CubicBezier,
-  under: CubicBezier,
+  over: StepPath,
+  under: StepPath,
   minFraction: number,
   params: RibbonParams,
 ): number {
   const underHalfWidth = params.ribbonWidth / 2;
   const haloHalfWidth = underHalfWidth + params.crossingGap;
-  const underPoints = Array.from({ length: UNDER_SAMPLES + 1 }, (_, k) => evalCubicBezier(under, k / UNDER_SAMPLES));
+  const underPoints = under.flatMap((segment) =>
+    Array.from({ length: UNDER_SAMPLES + 1 }, (_, k) => evalCubicBezier(segment, k / UNDER_SAMPLES)),
+  );
   for (let k = 0; k < CLEARING_STEPS; k++) {
     const fraction = minFraction + ((MAX_BRIDGE_FRACTION - minFraction) * k) / CLEARING_STEPS;
-    const end = evalCubicBezier(over, fraction);
-    const toCorner = scale(perp(cubicBezierTangent(over, fraction)), haloHalfWidth);
+    const { index, t } = locateOnPath(over, fraction);
+    const end = evalCubicBezier(over[index]!, t);
+    const toCorner = scale(perp(cubicBezierTangent(over[index]!, t)), haloHalfWidth);
     const cornerA = add(end, toCorner);
     const cornerB = sub(end, toCorner);
     const overlaps = underPoints.some((p, i) => {
@@ -80,9 +124,15 @@ function clearingFraction(
   return MAX_BRIDGE_FRACTION;
 }
 
+/** The steps of `strand` that end and start at the crossing closing step `stepIndex`. */
+function stepsAround(strand: StrandCurve, stepIndex: number): readonly [StepPath, StepPath] {
+  const stepCount = strand.stepEndSegmentIndices?.length ?? strand.segments.length;
+  return [stepSegments(strand, stepIndex), stepSegments(strand, (stepIndex + 1) % stepCount)];
+}
+
 /**
  * Extract one short over-pass bridge (`inSegment` + `outSegment`) per crossing
- * by splitting the over-strand's incoming and outgoing cubic Beziers via de Casteljau.
+ * by splitting the over-strand's incoming and outgoing steps via de Casteljau.
  */
 export function buildCrossingBridges(
   topology: KnotTopology,
@@ -116,42 +166,42 @@ export function buildCrossingBridges(
       );
     }
 
-    const segIn = overCurve.segments[segIdx]!;
-    const segOut = overCurve.segments[(segIdx + 1) % segCount]!;
-
-    const inLen = approxCubicBezierLength(segIn);
-    const outLen = approxCubicBezierLength(segOut);
+    const [overIn, overOut] = stepsAround(overCurve, crossing.overStepIndex);
+    const inLen = pathLength(overIn);
+    const outLen = pathLength(overOut);
 
     let fracIn =
       inLen > 1e-12 ? clampFraction(desiredHalfLen / inLen) : FALLBACK_BRIDGE_FRACTION;
     let fracOut =
       outLen > 1e-12 ? clampFraction(desiredHalfLen / outLen) : FALLBACK_BRIDGE_FRACTION;
 
-    // Smoothing can make a crossing shallower than the weave angle these lengths assume.
-    if (resolved.smoothing > 0) {
+    // Smoothing can make a crossing shallower than the weave angle these lengths assume, and straight strands
+    // do not curve away from each other.
+    if (resolved.smoothing > 0 || resolved.strandStyle === "straight") {
       const underCurve = curveById.get(crossing.underStrandId);
       const underIdx = underCurve ? stepEndSegmentIndex(underCurve, crossing.underStepIndex) : -1;
-      const underSegIn = underCurve?.segments[underIdx];
-      if (underCurve && underSegIn) {
-        const underIn = reverseCubic(underSegIn);
-        const underOut = underCurve.segments[(underIdx + 1) % underCurve.segments.length]!;
-        const runsAlong = dot(cubicBezierTangent(segOut, 0), cubicBezierTangent(underOut, 0)) >= 0;
+      if (underCurve?.segments[underIdx]) {
+        const [underInTravelling, underOut] = stepsAround(underCurve, crossing.underStepIndex);
+        const underIn = reversePath(underInTravelling);
+        const runsAlong = dot(cubicBezierTangent(overOut[0]!, 0), cubicBezierTangent(underOut[0]!, 0)) >= 0;
         const [besideIn, besideOut] = runsAlong ? [underIn, underOut] : [underOut, underIn];
-        fracIn = clearingFraction(reverseCubic(segIn), besideIn, fracIn, resolved);
-        fracOut = clearingFraction(segOut, besideOut, fracOut, resolved);
+        fracIn = clearingFraction(reversePath(overIn), besideIn, fracIn, resolved);
+        fracOut = clearingFraction(overOut, besideOut, fracOut, resolved);
       }
     }
 
-    const inSegment = splitCubicBezier(segIn, 1 - fracIn).right;
-    const outSegment = splitCubicBezier(segOut, fracOut).left;
+    const [inSegment, leadSegment] = takePathEnd(overIn, fracIn).toReversed();
+    const [outSegment, trailSegment] = takePathStart(overOut, fracOut);
 
     bridges.push({
       edgeId: crossing.edgeId,
       crossingPoint: crossing.midpoint,
       overStrandId: crossing.overStrandId,
       underStrandId: crossing.underStrandId,
-      inSegment,
-      outSegment,
+      inSegment: inSegment!,
+      outSegment: outSegment!,
+      ...(leadSegment ? { leadSegment } : {}),
+      ...(trailSegment ? { trailSegment } : {}),
     });
   }
 

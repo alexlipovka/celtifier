@@ -1,6 +1,7 @@
 import type {
   CornerStyle,
   RibbonParams,
+  StrandStyle,
   VertexCornerSetting,
   VertexCornerStyle,
 } from "./types.ts";
@@ -13,6 +14,7 @@ export const DEFAULT_RIBBON_PARAMS: RibbonParams = {
   cornerStyle: "round",
   vertexCornerStyle: "inherit",
   smoothing: 0,
+  strandStyle: "curved",
 };
 
 export const CORNER_STYLES: readonly CornerStyle[] = ["round", "sharp", "pike", "pinched", "arc"];
@@ -23,6 +25,7 @@ export const VERTEX_CORNER_STYLES: readonly VertexCornerStyle[] = [
   "pinched",
   "bevel",
 ];
+export const STRAND_STYLES: readonly StrandStyle[] = ["curved", "straight"];
 
 const VALID_CORNER_STYLES: ReadonlySet<CornerStyle> = new Set(CORNER_STYLES);
 const VALID_VERTEX_CORNER_STYLES: ReadonlySet<VertexCornerStyle> = new Set(VERTEX_CORNER_STYLES);
@@ -37,6 +40,10 @@ export function isVertexCornerStyle(value: unknown): value is VertexCornerStyle 
 
 export function isVertexCornerSetting(value: unknown): value is VertexCornerSetting {
   return value === "inherit" || isVertexCornerStyle(value);
+}
+
+export function isStrandStyle(value: unknown): value is StrandStyle {
+  return STRAND_STYLES.includes(value as StrandStyle);
 }
 
 function formatChoices(choices: readonly string[]): string {
@@ -58,6 +65,7 @@ export function resolveRibbonParams(params?: Partial<RibbonParams>): RibbonParam
         ? params.vertexCornerStyle
         : DEFAULT_RIBBON_PARAMS.vertexCornerStyle,
     smoothing: params?.smoothing !== undefined ? params.smoothing : DEFAULT_RIBBON_PARAMS.smoothing,
+    strandStyle: params?.strandStyle !== undefined ? params.strandStyle : DEFAULT_RIBBON_PARAMS.strandStyle,
   };
 
   if (typeof resolved.ribbonWidth !== "number" || !Number.isFinite(resolved.ribbonWidth) || resolved.ribbonWidth <= 0) {
@@ -99,6 +107,9 @@ export function resolveRibbonParams(params?: Partial<RibbonParams>): RibbonParam
     throw new Error(
       `vertexCornerStyle must be ${formatChoices(["inherit", ...VERTEX_CORNER_STYLES])}, received ${String(resolved.vertexCornerStyle)}`,
     );
+  }
+  if (!isStrandStyle(resolved.strandStyle)) {
+    throw new Error(`strandStyle must be "curved" or "straight", received ${String(resolved.strandStyle)}`);
   }
 
   return resolved;

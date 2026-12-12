@@ -1,6 +1,7 @@
 import { resolveRibbonParams } from "../curves/index.ts";
 import { cubicBezierBounds } from "../math/index.ts";
 import type { BoundingBox, CubicBezier } from "../math/index.ts";
+import { bridgeSegments } from "../ribbon/index.ts";
 import type { KnotGeometry } from "../ribbon/index.ts";
 import {
   DEFAULT_MITER_LIMIT,
@@ -75,14 +76,13 @@ function computeGeometryBounds(geometry: KnotGeometry): BoundingBox | null {
     }
   }
   for (const bridge of geometry.bridges) {
-    includeBezier(bridge.inSegment);
-    includeBezier(bridge.outSegment);
+    bridgeSegments(bridge).forEach(includeBezier);
   }
 
   return hasCurve ? { minX, minY, maxX, maxY } : null;
 }
 
-function closedBezierLoopPath(segments: readonly CubicBezier[]): string {
+function bezierPath(segments: readonly CubicBezier[]): string {
   const first = segments[0];
   if (!first) {
     return "";
@@ -93,16 +93,7 @@ function closedBezierLoopPath(segments: readonly CubicBezier[]): string {
       `C ${formatSvgNumber(seg.p1.x)} ${formatSvgNumber(seg.p1.y)} ${formatSvgNumber(seg.p2.x)} ${formatSvgNumber(seg.p2.y)} ${formatSvgNumber(seg.p3.x)} ${formatSvgNumber(seg.p3.y)}`,
     );
   }
-  parts.push("Z");
   return parts.join(" ");
-}
-
-function openBridgePath(inSeg: CubicBezier, outSeg: CubicBezier): string {
-  return [
-    `M ${formatSvgNumber(inSeg.p0.x)} ${formatSvgNumber(inSeg.p0.y)}`,
-    `C ${formatSvgNumber(inSeg.p1.x)} ${formatSvgNumber(inSeg.p1.y)} ${formatSvgNumber(inSeg.p2.x)} ${formatSvgNumber(inSeg.p2.y)} ${formatSvgNumber(inSeg.p3.x)} ${formatSvgNumber(inSeg.p3.y)}`,
-    `C ${formatSvgNumber(outSeg.p1.x)} ${formatSvgNumber(outSeg.p1.y)} ${formatSvgNumber(outSeg.p2.x)} ${formatSvgNumber(outSeg.p2.y)} ${formatSvgNumber(outSeg.p3.x)} ${formatSvgNumber(outSeg.p3.y)}`,
-  ].join(" ");
 }
 
 /**
@@ -159,7 +150,7 @@ export function exportToSvg(geometry: KnotGeometry, options?: SvgExportOptions):
   geometry.strands.forEach((strand, i) => {
     lines.push(`    <g id="${escapeXmlAttr(strand.strandId)}">`);
     if (strand.segments.length > 0) {
-      const d = closedBezierLoopPath(strand.segments);
+      const d = `${bezierPath(strand.segments)} Z`;
       for (const layer of plan.strands[i]!) {
         const cls = layer.role === "stroke" ? null : `ribbon-${layer.role}`;
         lines.push(`      ${strokePath(cls, d, layer, "round", stroke.cornerJoin)}`);
@@ -169,7 +160,7 @@ export function exportToSvg(geometry: KnotGeometry, options?: SvgExportOptions):
   });
   lines.push("  </g>");
 
-  const bridgePaths = geometry.bridges.map((bridge) => openBridgePath(bridge.inSegment, bridge.outSegment));
+  const bridgePaths = geometry.bridges.map((bridge) => bezierPath(bridgeSegments(bridge)));
   lines.push('  <g class="bridges">');
   for (const d of bridgePaths) {
     lines.push(`    ${strokePath("bridge-halo", d, plan.halo, "butt", stroke.cornerJoin)}`);
