@@ -19,8 +19,9 @@ import type { SymmetryConfig } from "./tools/symmetry.ts";
 
 export type ViewMode = "2d" | "3d";
 export type ExportTabId = "visual" | "fabrication" | "mesh3d";
-export type EditorTool = "select" | "draw" | "breakline" | "deleteFace" | "extrude" | "vertexCorner" | "pan";
+export type EditorTool = "select" | "draw" | "sketch" | "breakline" | "deleteFace" | "extrude" | "vertexCorner" | "pan";
 export type DrawMode = "quad" | "polygon";
+export type SketchMode = "freehand" | "line" | "erase";
 /** Edge-state modes, plus `"corner"` (wall corner overrides), `"flip"` (crossing chirality), and `"cut"` (boundary cuts). */
 export type BreaklineMode = "toggle" | "wall" | "cross" | "straight" | "corner" | "flip" | "cut";
 /** Corner brush style; `"default"` clears the override so the edge follows the global corner style. */
@@ -91,6 +92,7 @@ export interface UiStoreState extends UiPreferences {
   readonly viewMode: ViewMode;
   readonly activeTool: EditorTool;
   readonly drawMode: DrawMode;
+  readonly sketchMode: SketchMode;
   readonly breaklineMode: BreaklineMode;
   readonly cornerBrushStyle: CornerBrushStyle;
   readonly vertexCornerBrushStyle: VertexCornerBrushStyle;
@@ -105,6 +107,7 @@ export interface UiStoreState extends UiPreferences {
   setViewMode: (mode: ViewMode) => void;
   setActiveTool: (tool: EditorTool) => void;
   setDrawMode: (mode: DrawMode) => void;
+  setSketchMode: (mode: SketchMode) => void;
   setBreaklineMode: (mode: BreaklineMode) => void;
   setCornerBrushStyle: (style: CornerBrushStyle) => void;
   setVertexCornerBrushStyle: (style: VertexCornerBrushStyle) => void;
@@ -216,6 +219,7 @@ export function createUiStore() {
     viewMode: "2d",
     activeTool: "select",
     drawMode: "quad",
+    sketchMode: "freehand",
     breaklineMode: "toggle",
     cornerBrushStyle: "default",
     vertexCornerBrushStyle: "default",
@@ -245,6 +249,7 @@ export function createUiStore() {
     setViewMode: (viewMode) => set({ viewMode }),
     setActiveTool: (activeTool) => set({ activeTool }),
     setDrawMode: (drawMode) => set({ drawMode }),
+    setSketchMode: (sketchMode) => set({ sketchMode }),
     setBreaklineMode: (breaklineMode) => set({ breaklineMode }),
     setCornerBrushStyle: (cornerBrushStyle) => set({ cornerBrushStyle }),
     setVertexCornerBrushStyle: (vertexCornerBrushStyle) => set({ vertexCornerBrushStyle }),

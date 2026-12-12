@@ -8,6 +8,7 @@ import type {
   HalfEdgeMesh,
   KnotGeometry,
   KnotInvariants,
+  ProjectData,
   ReidemeisterMove,
   RibbonParams,
   TaitVertex,
@@ -16,9 +17,18 @@ import type {
 } from "../../core/index.ts";
 import { getSymmetryAxes, getSymmetryTransforms } from "../../editor/tools/symmetry.ts";
 import type { SymmetryConfig } from "../../editor/tools/symmetry.ts";
-import type { CameraState, CoonsDraftState, ExtrudeDraftState, PointerKind } from "../../editor/transientStore.ts";
+import type {
+  CameraState,
+  CoonsDraftState,
+  ExtrudeDraftState,
+  PointerKind,
+  TransientStoreState,
+} from "../../editor/transientStore.ts";
+import { isDirectInput } from "../../editor/transientStore.ts";
 import type { UiStoreState } from "../../editor/uiStore.ts";
 import { getExtrudeQuad } from "../../editor/tools/extrude.ts";
+import { readProjectSketch } from "../../editor/sketchProject.ts";
+import { findErasedStrokes, SKETCH_ERASE_RADIUS_PX } from "../../editor/tools/sketchTool.ts";
 
 export interface SnapMarkerSize {
   readonly ringRadiusPx: number;
@@ -264,4 +274,33 @@ export function getRedundantCrossingMarkers(
     });
   }
   return markers;
+}
+
+export interface SketchOverlayModel {
+  readonly strokes: readonly (readonly Vec2[])[];
+  readonly junctions: readonly Vec2[];
+  /** The stroke being drawn and its symmetric copies. */
+  readonly drafts: readonly (readonly Vec2[])[];
+  /** Indices of the strokes a press at the pointer would erase; none for touch and pen, which do not hover. */
+  readonly erased: ReadonlySet<number>;
+}
+
+export function getSketchOverlayModel(
+  project: ProjectData,
+  ui: Pick<UiStoreState, "sketchMode" | "symmetry">,
+  transient: Pick<TransientStoreState, "sketchDraft" | "pointerWorld" | "lastPointerType" | "camera">,
+): SketchOverlayModel {
+  const sketch = readProjectSketch(project) ?? [];
+  const strokes = sketch.map(({ points }) => points);
+  const ends = strokes.flatMap((points) => [points[0]!, points.at(-1)!]);
+  const draft = transient.sketchDraft?.points;
+  return {
+    strokes,
+    junctions: [...new Map(ends.map((p) => [`${p.x},${p.y}`, p])).values()],
+    drafts: draft ? getSymmetryTransforms(ui.symmetry).map((t) => draft.map(t.apply)) : [],
+    erased:
+      ui.sketchMode === "erase" && !isDirectInput(transient.lastPointerType) && transient.pointerWorld !== null
+        ? findErasedStrokes(sketch, transient.pointerWorld, ui.symmetry, SKETCH_ERASE_RADIUS_PX / transient.camera.zoom)
+        : new Set(),
+  };
 }
