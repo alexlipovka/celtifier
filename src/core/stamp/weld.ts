@@ -169,7 +169,7 @@ function weld(target: ProjectData, stamp: ProjectData, placement: StampPlacement
     .filter((pair) => targetEdges.has(vertexPairKey(pair)));
   const seamKeys = new Set(seams.map(vertexPairKey));
 
-  // Spreading the entries carries over optional fields this module does not know.
+  // Spread, so that optional fields such as `seam` carry over.
   const remapEntry = <T extends { readonly vertices: VertexPair }>(entry: T): T => ({
     ...entry,
     vertices: remap(entry.vertices),

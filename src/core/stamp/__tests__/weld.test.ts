@@ -225,22 +225,21 @@ describe("weldStamp rejections", () => {
 });
 
 describe("weldStamp carry-over", () => {
-  test("keeps edge states and chirality of both projects, and fields it does not know", () => {
+  test("keeps edge states and chirality of both projects, and the seams already inside the stamp", () => {
     const target = gridMesh(1, 2);
     target.setEdgeState(edgeAt(target, 100, 50), "straight");
     const stamp = gridMesh(1, 3);
     stamp.setEdgeChirality(edgeAt(stamp, 100, 50), "right");
     stamp.setEdgeState(edgeAt(stamp, 200, 50), "wall");
-    const data = meshToProjectData(stamp);
-    const marked = { ...data, edgeStates: data.edgeStates.map((e) => ({ ...e, note: "kept" })) };
+    stamp.setEdgeSeam(edgeAt(stamp, 200, 50), true);
 
-    const { project } = weld(meshToProjectData(target), marked, at(350, 50));
+    const { project } = weld(meshToProjectData(target), meshToProjectData(stamp), at(350, 50));
     const mesh = projectDataToMesh(project);
 
     expect(mesh.getEdge(edgeAt(mesh, 100, 50))!.state).toBe("straight");
     expect(mesh.getEdgeChirality(edgeAt(mesh, 300, 50))).toBe("right");
     expect(mesh.getEdge(edgeAt(mesh, 400, 50))!.state).toBe("wall");
-    expect(project.edgeStates.filter((e) => "note" in e)).toHaveLength(2);
+    expect(midpoints(project, project.edgeStates.filter((e) => e.seam).map((e) => e.vertices))).toEqual(["400,50"]);
   });
 
   test("keeps corner overrides, dropping arcs on seams and preferring the target's", () => {
