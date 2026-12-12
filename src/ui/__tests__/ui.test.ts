@@ -22,6 +22,7 @@ import {
   withProjectCornerOverride,
   withProjectVertexCornerOverride,
 } from "../../editor/index.ts";
+import type { EditorContext } from "../../editor/index.ts";
 import { createInitialProject } from "../../editor/pipeline.ts";
 import {
   EXPORT_TABS,
@@ -802,6 +803,18 @@ describe("Inspector RibbonSection", () => {
     expect(group).toContain('aria-pressed="true">Bevel</button>');
   });
 
+  test("offers Fit Width, disabled while there is no knot to fit", () => {
+    const fitButton = (ctx: EditorContext): string => {
+      const html = renderWithLiveState(ctx, createElement(RibbonSection, { ctx }));
+      const end = html.indexOf(">Fit Width</button>");
+      expect(end).toBeGreaterThanOrEqual(0);
+      return html.slice(html.lastIndexOf("<button", end), end);
+    };
+    const project = createInitialProject();
+    expect(fitButton(createEditorContext(project))).not.toContain("disabled");
+    expect(fitButton(createEditorContext(meshToProjectData(new HalfEdgeMesh(), project.ribbon)))).toContain("disabled");
+  });
+
   test("offers a Smoothing slider bound to the ribbon, off by default", () => {
     const ctx = createEditorContext(createInitialProject());
     const smoothingRow = (): string => {
@@ -833,6 +846,25 @@ describe("Inspector RibbonSection", () => {
     ctx.doc.getState().setRibbonStroke({ cornerJoin: "miter" });
     group = segmentedGroup(renderWithLiveState(ctx, createElement(RibbonSection, { ctx })), "Corner Join");
     expect(group).toContain('aria-pressed="true">Miter</button>');
+  });
+
+  test("offers Interlaced in a 2-column Ribbon Style control and reveals Inner Gap Ratio", () => {
+    const ctx = createEditorContext(createInitialProject());
+    const initialHtml = renderWithLiveState(ctx, createElement(RibbonSection, { ctx }));
+    expect(initialHtml).toMatch(/grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)[^>]*aria-label="Ribbon Style"/);
+    let group = segmentedGroup(initialHtml, "Ribbon Style");
+    for (const label of ["Solid", "Outlined", "Double", "Interlaced"]) {
+      expect(group).toContain(`>${label}</button>`);
+    }
+    expect(group).toContain('aria-pressed="true">Solid</button>');
+    expect(initialHtml).not.toContain("Inner Gap Ratio");
+
+    ctx.doc.getState().setRibbonStroke({ ribbonStyle: "interlaced", doubleGapRatio: 0.35 });
+    const interlacedHtml = renderWithLiveState(ctx, createElement(RibbonSection, { ctx }));
+    group = segmentedGroup(interlacedHtml, "Ribbon Style");
+    expect(group).toContain('aria-pressed="true">Interlaced</button>');
+    expect(interlacedHtml).toContain("Inner Gap Ratio");
+    expect(interlacedHtml).toContain('value="0.35"');
   });
 
   test("Reset all corners counts edge and vertex overrides", () => {

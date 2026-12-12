@@ -996,6 +996,39 @@ describe("Canvas2DRenderer", () => {
     }
   });
 
+  test("rings the Fit Width pinch until the knot changes, and not while staging a Coons Patch", () => {
+    const origRaf = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = (() => 1) as unknown as typeof requestAnimationFrame;
+    try {
+      const ctx = createEditorContext(createInitialProject());
+      const { canvas, calls } = createMockCanvas(800, 600);
+      const renderer = new Canvas2DRenderer(canvas, ctx);
+      const point = { x: 12.5, y: -7.25 };
+      const ringDrawn = (): boolean => {
+        calls.length = 0;
+        renderer.renderNow();
+        return calls.some((c) => c.op === "arc" && c.args[0] === point.x && c.args[1] === point.y);
+      };
+      expect(ringDrawn()).toBe(false);
+
+      ctx.transient.getState().setWidthPinch({
+        pinch: { kind: "strands", point, between: [{ x: 5, y: -7.25 }, { x: 20, y: -7.25 }] },
+        geometryVersion: ctx.doc.getState().getDerived().geometryVersion,
+      });
+      expect(ringDrawn()).toBe(true);
+
+      ctx.transient.getState().setCoonsDraft(createCoonsDraft("rectangle", 2, 2));
+      expect(ringDrawn()).toBe(false);
+      ctx.transient.getState().setCoonsDraft(null);
+
+      ctx.doc.getState().setRibbonParams({ ribbonWidth: 12 });
+      expect(ringDrawn()).toBe(false);
+      renderer.dispose();
+    } finally {
+      globalThis.requestAnimationFrame = origRaf;
+    }
+  });
+
   test("draws redundant crossing markers (R1 vs R2) only when showRedundantCrossings is enabled", () => {
     const origRaf = globalThis.requestAnimationFrame;
     globalThis.requestAnimationFrame = (() => 1) as unknown as typeof requestAnimationFrame;

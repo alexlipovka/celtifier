@@ -96,6 +96,43 @@ describe("Seam 2 Phase 3 — styling, corners and caching", () => {
     expect(versions(ctx)).toEqual(before);
   });
 
+  test("interlaced ribbonStyle and doubleGapRatio skip geometry rebuilds, persist via autosave, and undo/redo cleanly", () => {
+    const { ctx } = makeGridContext({ x: -100, y: -100 });
+    const before = versions(ctx);
+    const derivedBefore = ctx.doc.getState().getDerived();
+    const storage = new MemoryStorage();
+    const autosave = createAutosaveController(ctx, storage, { debounceMs: 0 });
+
+    ctx.doc.getState().setRibbonStroke({ ribbonStyle: "interlaced", doubleGapRatio: 0.35, cornerJoin: "miter" });
+    expect(versions(ctx)).toEqual(before);
+    expect(ctx.doc.getState().getDerived().geometry).toBe(derivedBefore.geometry);
+
+    ctx.doc.getState().setRibbonStroke({ doubleGapRatio: 0.45 });
+    expect(versions(ctx)).toEqual(before);
+    expect(undoDepth(ctx)).toBe(2);
+
+    autosave.flush();
+    autosave.dispose();
+    const loaded = loadWorkspace(storage);
+    expect(loaded.warning).toBeNull();
+    expect(loaded.project.ribbonStroke).toMatchObject({
+      ribbonStyle: "interlaced",
+      doubleGapRatio: 0.45,
+      cornerJoin: "miter",
+    });
+
+    ctx.doc.getState().undo();
+    expect(ctx.doc.getState().project.ribbonStroke.ribbonStyle).toBe("interlaced");
+    expect(ctx.doc.getState().project.ribbonStroke.doubleGapRatio).toBe(0.35);
+
+    ctx.doc.getState().undo();
+    expect(ctx.doc.getState().project.ribbonStroke).toEqual(DEFAULT_RIBBON_STROKE_STYLE);
+
+    ctx.doc.getState().redo();
+    expect(ctx.doc.getState().project.ribbonStroke.ribbonStyle).toBe("interlaced");
+    expect(ctx.doc.getState().project.ribbonStroke.doubleGapRatio).toBe(0.35);
+  });
+
   test("corner painting re-curves without re-solving topology, inherits on interior walls, and clears when the wall goes away", () => {
     const { ctx, controller } = makeGridContext({ x: -100, y: -100 });
     const ui = ctx.ui.getState();

@@ -1,3 +1,4 @@
+import { midpoint } from "../../core/index.ts";
 import type { Vec2 } from "../../core/index.ts";
 import type { EditorContext } from "../../editor/index.ts";
 import { screenToWorld } from "../../editor/tools/coords.ts";
@@ -30,10 +31,6 @@ function normalizeWheelDeltaY(e: WheelEvent): number {
     return e.deltaY * PAGE_SCROLL_PX;
   }
   return e.deltaY;
-}
-
-function midpoint(a: Vec2, b: Vec2): Vec2 {
-  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
 }
 
 function pairDistance(a: Vec2, b: Vec2): number {

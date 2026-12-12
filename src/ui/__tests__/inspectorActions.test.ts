@@ -1,12 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { generateMatrixMesh, meshToProjectData } from "../../core/index.ts";
-import { createEditorContext } from "../../editor/index.ts";
+import { HalfEdgeMesh, generateMatrixMesh, meshToProjectData } from "../../core/index.ts";
+import { EditorToolController, createEditorContext, getVisibleWidthPinch } from "../../editor/index.ts";
 import { createInitialProject } from "../../editor/pipeline.ts";
 import {
   canMakeSingleStrand,
   centerSymmetryOnMesh,
   countCornerOverrides,
   findStrandIndex,
+  fitRibbonWidthToMesh,
   makeSingleStrand,
   subdivideMesh,
 } from "../inspectorActions.ts";
@@ -98,5 +99,76 @@ describe("inspector actions", () => {
     };
     expect(countCornerOverrides(styled)).toBe(3);
     expect(countCornerOverrides({ ...styled, vertexCornerOverrides: undefined })).toBe(1);
+  });
+});
+
+describe("Fit Width", () => {
+  function matrixContext(cell: number) {
+    const mesh = generateMatrixMesh({ rows: 3, cols: 4, width: 4 * cell, height: 3 * cell, margin: 0 });
+    const ctx = createEditorContext(createInitialProject());
+    ctx.doc.getState().replaceProjectAndClearHistory(meshToProjectData(mesh, createInitialProject().ribbon));
+    const width = () => ctx.doc.getState().project.ribbon.ribbonWidth;
+    const steps = () => ctx.doc.temporal.getState().pastStates.length;
+    const visiblePinch = () => getVisibleWidthPinch(ctx.transient.getState(), ctx.doc.getState().getDerived());
+    return { ctx, width, steps, visiblePinch };
+  }
+
+  test("widens the ribbon as one undo step and marks the pinch until the knot changes", () => {
+    const { ctx, width, steps, visiblePinch } = matrixContext(40);
+    fitRibbonWidthToMesh(ctx);
+
+    expect(width()).toBeGreaterThan(20);
+    expect(width()).toBeLessThan(36);
+    expect(steps()).toBe(1);
+    expect(visiblePinch()).not.toBeNull();
+
+    ctx.doc.getState().setProjectStyle({ inkColor: "#112233" });
+    expect(visiblePinch()).not.toBeNull();
+    ctx.doc.getState().undo();
+
+    ctx.doc.getState().undo();
+    expect(width()).toBe(10);
+    expect(visiblePinch()).toBeNull();
+  });
+
+  test("Escape dismisses the mark and keeps the width", () => {
+    const { ctx, width, visiblePinch } = matrixContext(40);
+    fitRibbonWidthToMesh(ctx);
+    const fitted = width();
+    new EditorToolController(ctx).onKeyDown("Escape");
+    expect(visiblePinch()).toBeNull();
+    expect(width()).toBe(fitted);
+  });
+
+  test("fitting a ribbon that already fits adds no undo step", () => {
+    const { ctx, steps, visiblePinch } = matrixContext(40);
+    fitRibbonWidthToMesh(ctx);
+    fitRibbonWidthToMesh(ctx);
+    expect(steps()).toBe(1);
+    expect(visiblePinch()).not.toBeNull();
+  });
+
+  test("a roomy mesh goes to the widest ribbon with no pinch", () => {
+    const { ctx, width, visiblePinch } = matrixContext(400);
+    fitRibbonWidthToMesh(ctx);
+    expect(width()).toBe(36);
+    expect(visiblePinch()).toBeNull();
+  });
+
+  test("a mesh too small for any ribbon keeps its width, with a warning and the pinch", () => {
+    const { ctx, width, steps, visiblePinch } = matrixContext(0.5);
+    fitRibbonWidthToMesh(ctx);
+    expect(width()).toBe(10);
+    expect(steps()).toBe(0);
+    expect(ctx.ui.getState().warningMessage).toContain("narrowest");
+    expect(visiblePinch()).not.toBeNull();
+  });
+
+  test("does nothing without strands", () => {
+    const { ctx, steps } = matrixContext(40);
+    ctx.doc.getState().replaceProjectAndClearHistory(meshToProjectData(new HalfEdgeMesh(), createInitialProject().ribbon));
+    fitRibbonWidthToMesh(ctx);
+    expect(steps()).toBe(0);
+    expect(ctx.ui.getState().warningMessage).toBeNull();
   });
 });
