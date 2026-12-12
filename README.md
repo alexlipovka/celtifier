@@ -71,7 +71,7 @@ src/
     mesh3d/      sweep profiles, weave, baseplate, triangulation
     stamp/       placing, snapping and welding one project into another
     export/      SVG, fabrication SVG, STL, JSON (schema v2)
-  editor/      stores (document / UI / transient), derived pipeline, tools, persistence
+  editor/      stores (document / UI / transient / capsules), derived pipeline, tools, persistence
   renderers/   canvas2d (2D studio), three3d (3D viewport and GLB export)
   ui/          React studio chrome: tool rail, inspector, action bar, export popover
 ```
