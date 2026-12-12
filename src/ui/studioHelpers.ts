@@ -1,3 +1,5 @@
+import type { KnotClassification, KnotInvariants } from "../core/index.ts";
+import { formatRolfsenUnicode } from "./KnotMath.tsx";
 import {
   isDirectInput,
   type BreaklineMode,
@@ -76,6 +78,28 @@ export function formatStrandCount(loopCount: number): string {
   return loopCount === 1 ? "1 strand" : `${loopCount} strands`;
 }
 
+/** Format a Rolfsen table classification as `"Name (3₁)"`, or just `"6₂"` when identical. */
+export function formatClassificationLabel(classification: KnotClassification): string {
+  const rolfsen = formatRolfsenUnicode(classification.rolfsen);
+  return classification.name === classification.rolfsen
+    ? rolfsen
+    : `${classification.name} (${rolfsen})`;
+}
+
+/** Format compact knot/link badge for the status pill, or `null` when empty. */
+export function formatKnotBadge(invariants: KnotInvariants): string | null {
+  if (invariants.strandCount === 0) {
+    return null;
+  }
+  const { classification } = invariants;
+  if (classification !== null) {
+    return formatClassificationLabel(classification);
+  }
+  const kind = invariants.strandCount === 1 ? "Knot" : `${invariants.strandCount}-link`;
+  const unit = invariants.reducedCrossingCount === 1 ? "crossing" : "crossings";
+  return `${kind} · ${invariants.reducedCrossingCount} ${unit}`;
+}
+
 /** Format camera zoom scalar as an integer percentage string (e.g. `100%`). */
 export function formatZoomPercent(zoom: number): string {
   if (!Number.isFinite(zoom) || zoom <= 0) {
@@ -129,6 +153,9 @@ function toolHintWording(ctx: ToolHintContext): Wording {
 function breaklineHintRest(mode: BreaklineMode): string {
   if (mode === "corner") {
     return "or brush wall edges to paint corner styles";
+  }
+  if (mode === "flip") {
+    return "or brush crossings to flip over/under";
   }
   return mode === "toggle"
     ? "or brush interior edges to toggle wall/cross"

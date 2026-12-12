@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { useStore } from "zustand";
-import { STRAND_PALETTES, STRAND_PALETTE_IDS } from "../core/index.ts";
+import { MAX_JONES_REDUCED_CROSSINGS, STRAND_PALETTES, STRAND_PALETTE_IDS } from "../core/index.ts";
 import type {
   BaseplateMode,
   CoonsPatchPreset,
   ExtrusionProfile,
+  KnotInvariants,
   MeshQuality,
   RibbonParams,
   RibbonStyle,
@@ -33,6 +34,7 @@ import {
   useLiveEditCommitter,
   useSliderTransaction,
 } from "./inspectorControls.tsx";
+import { ClassificationLabel, JonesPolynomial, formatSignedInteger } from "./KnotMath.tsx";
 
 interface SectionProps {
   readonly ctx: EditorContext;
@@ -315,12 +317,91 @@ const BOUNDARY_OPTIONS: readonly { readonly id: SubdivisionBoundaryMode; readonl
   { id: "smooth", label: "Smooth" },
 ];
 
+function renderTopologyClassification(invariants: KnotInvariants) {
+  if (invariants.strandCount === 0) {
+    return "Empty";
+  }
+  if (invariants.classification !== null) {
+    return <ClassificationLabel classification={invariants.classification} showMirror />;
+  }
+  return invariants.exactWithinBudget ? "Unidentified" : `Skipped (> ${MAX_JONES_REDUCED_CROSSINGS} reduced)`;
+}
+
 export function TopologySection({ ctx }: SectionProps) {
   const [boundaryMode, setBoundaryMode] = useState<SubdivisionBoundaryMode>("pinCorners");
+  const invariants = useStore(ctx.doc, (s) => s.getDerived().invariants);
+  const showTaitGraph = useStore(ctx.ui, (s) => s.showTaitGraph);
+  const showRedundantCrossings = useStore(ctx.ui, (s) => s.showRedundantCrossings);
+
+  const redundantCount = invariants.redundantCrossings.length;
+  const crossingsText =
+    invariants.reducedCrossingCount !== invariants.crossingCount
+      ? `${invariants.crossingCount} (${invariants.reducedCrossingCount} reduced)`
+      : String(invariants.crossingCount);
+  const strandsText =
+    invariants.strandCount === 0
+      ? "0"
+      : `${invariants.strandCount} · ${invariants.isAlternating ? "Alternating" : "Non-alternating"}`;
+
   return (
     <section className="studio-section">
       <div className="studio-section-heading">Topology</div>
       <div className="studio-section-content">
+        <div className="studio-topology-readout" data-testid="topology-readout">
+          <div className="studio-topology-row">
+            <span className="studio-field-label">Knot / Link</span>
+            <span>{renderTopologyClassification(invariants)}</span>
+          </div>
+          <div className="studio-topology-row">
+            <span className="studio-field-label">Strands</span>
+            <span>{strandsText}</span>
+          </div>
+          <div className="studio-topology-row">
+            <span className="studio-field-label">Crossings</span>
+            <span>{crossingsText}</span>
+          </div>
+          <div className="studio-topology-row">
+            <span className="studio-field-label">
+              Writhe <var className="studio-math">w</var>
+            </span>
+            <span className="studio-mono">{formatSignedInteger(invariants.writhe)}</span>
+          </div>
+          {invariants.strandCount > 0 && (
+            <div className="studio-topology-row studio-topology-row-poly">
+              <span className="studio-field-label studio-math">
+                <var>V</var>(<var>t</var>)
+              </span>
+              {invariants.exactWithinBudget && invariants.jonesPolynomial !== null ? (
+                <JonesPolynomial poly={invariants.jonesPolynomial} />
+              ) : (
+                <span className="studio-field-label">{`Skipped (> ${MAX_JONES_REDUCED_CROSSINGS} reduced crossings)`}</span>
+              )}
+            </div>
+          )}
+        </div>
+
+        <label className="studio-switch-row">
+          <span>Tait Graph</span>
+          <input
+            type="checkbox"
+            checked={showTaitGraph}
+            onChange={(e) => ctx.ui.getState().setShowTaitGraph(e.target.checked)}
+          />
+        </label>
+
+        <label className="studio-switch-row">
+          <span>
+            {redundantCount > 0
+              ? `Highlight Redundant Crossings (${redundantCount})`
+              : "Highlight Redundant Crossings"}
+          </span>
+          <input
+            type="checkbox"
+            checked={showRedundantCrossings}
+            onChange={(e) => ctx.ui.getState().setShowRedundantCrossings(e.target.checked)}
+          />
+        </label>
+
         <Segmented label="Boundary" options={BOUNDARY_OPTIONS} value={boundaryMode} onChange={setBoundaryMode} />
         <button
           type="button"

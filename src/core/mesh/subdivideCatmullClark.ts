@@ -168,6 +168,9 @@ export function subdivideCatmullClark(
         continue;
       }
       out.setEdgeState(child.id, edge.state);
+      if (edge.chirality === "right" && out.getEffectiveEdgeState(child.id) === "cross") {
+        out.setEdgeChirality(child.id, "right");
+      }
       if (edge.cornerStyle !== undefined && out.getEffectiveEdgeState(child.id) === "wall") {
         out.setEdgeCornerStyle(child.id, edge.cornerStyle);
       }

@@ -2,6 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
+  DEFAULT_RIBBON_PARAMS,
+  HalfEdgeMesh,
+  analyzeKnotInvariants,
+  generateMatrixMesh,
+  meshToProjectData,
+} from "../../core/index.ts";
+import {
   EditorToolController,
   createEditorContext,
   startCoonsStaging,
@@ -17,10 +24,20 @@ import {
   resolveTargetWidthOnUnitChange,
 } from "../ExportPopover.tsx";
 import { resolveCanvasCursor } from "../CanvasViewport.tsx";
-import { RibbonSection } from "../InspectorSections.tsx";
+import { RibbonSection, TopologySection } from "../InspectorSections.tsx";
+import {
+  JonesPolynomial,
+  MINUS_SIGN,
+  RolfsenNotation,
+  formatRolfsenUnicode,
+  formatSignedInteger,
+} from "../KnotMath.tsx";
+import { StatusPill } from "../StatusPill.tsx";
 import { ToolRail } from "../ToolRail.tsx";
 import {
   cycleThemePreference,
+  formatClassificationLabel,
+  formatKnotBadge,
   formatStrandCount,
   formatZoomPercent,
   getThemeLabel,
@@ -402,6 +419,25 @@ describe("studioHelpers", () => {
 
     expect(
       getToolHint({
+        activeTool: "breakline",
+        drawMode: "quad",
+        breaklineMode: "flip",
+        pinnedStrandId: null,
+      }),
+    ).toBe("Click or brush crossings to flip over/under");
+
+    expect(
+      getToolHint({
+        activeTool: "breakline",
+        drawMode: "quad",
+        breaklineMode: "flip",
+        pinnedStrandId: null,
+        input: "touch",
+      }),
+    ).toBe("Tap or brush crossings to flip over/under");
+
+    expect(
+      getToolHint({
         activeTool: "deleteFace",
         drawMode: "quad",
         breaklineMode: "toggle",
@@ -417,6 +453,104 @@ describe("studioHelpers", () => {
         pinnedStrandId: null,
       }),
     ).toContain("pan");
+  });
+
+  test("formatRolfsenUnicode and formatSignedInteger format math typography", () => {
+    expect(formatRolfsenUnicode("0_1")).toBe("0\u2081");
+    expect(formatRolfsenUnicode("3_1")).toBe("3\u2081");
+    expect(formatRolfsenUnicode("4^2_1")).toBe("4\u00b2\u2081");
+    expect(formatRolfsenUnicode("10^3_12")).toBe("10\u00b3\u2081\u2082");
+    expect(formatSignedInteger(-3)).toBe(`${MINUS_SIGN}3`);
+    expect(formatSignedInteger(0)).toBe("0");
+    expect(formatSignedInteger(5)).toBe("5");
+  });
+
+  test("RolfsenNotation and JonesPolynomial typeset subscripts, stacked link scripts, real minus signs, and exponents", () => {
+    const knotHtml = renderToStaticMarkup(createElement(RolfsenNotation, { rolfsen: "3_1" }));
+    expect(knotHtml).toContain("3<sub>1</sub>");
+
+    const linkHtml = renderToStaticMarkup(createElement(RolfsenNotation, { rolfsen: "4^2_1" }));
+    expect(linkHtml).toContain("studio-rolfsen-scripts");
+    expect(linkHtml).toContain("<sup>2</sup><sub>1</sub>");
+
+    const jonesTrefoil = renderToStaticMarkup(
+      createElement(JonesPolynomial, {
+        poly: new Map([
+          [-8, -1],
+          [-6, 1],
+          [-2, 1],
+        ]),
+      }),
+    );
+    expect(jonesTrefoil).toContain(`${MINUS_SIGN}<var>t</var><sup>${MINUS_SIGN}4</sup>`);
+    expect(jonesTrefoil).toContain(` + <var>t</var><sup>${MINUS_SIGN}3</sup>`);
+    expect(jonesTrefoil).toContain(` + <var>t</var><sup>${MINUS_SIGN}1</sup>`);
+
+    const jonesHalf = renderToStaticMarkup(
+      createElement(JonesPolynomial, {
+        poly: new Map([
+          [1, -1],
+          [2, 2],
+          [5, -1],
+        ]),
+      }),
+    );
+    expect(jonesHalf).toContain(`${MINUS_SIGN}<var>t</var><sup>1/2</sup>`);
+    expect(jonesHalf).toContain(" + 2<var>t</var>");
+    expect(jonesHalf).not.toContain("<var>t</var><sup>1</sup>");
+    expect(jonesHalf).toContain(` ${MINUS_SIGN} <var>t</var><sup>5/2</sup>`);
+  });
+
+  test("formatClassificationLabel formats named vs rolfsen-only classifications", () => {
+    expect(
+      formatClassificationLabel({
+        rolfsen: "3_1",
+        name: "Trefoil",
+        components: 1,
+        isMirror: false,
+        amphichiral: false,
+      }),
+    ).toBe("Trefoil (3\u2081)");
+    expect(
+      formatClassificationLabel({
+        rolfsen: "6_2",
+        name: "6_2",
+        components: 1,
+        isMirror: false,
+        amphichiral: false,
+      }),
+    ).toBe("6\u2082");
+  });
+
+  test("formatKnotBadge formats empty, classified, same-name, and unclassified knot/link badges", () => {
+    const emptyInv = analyzeKnotInvariants(new HalfEdgeMesh());
+    expect(formatKnotBadge(emptyInv)).toBeNull();
+
+    const trefoilMesh = generateMatrixMesh({ rows: 2, cols: 2, width: 100, height: 100 });
+    const tInt = trefoilMesh.getEdges().filter((e) => !trefoilMesh.isBoundaryEdge(e.id));
+    trefoilMesh.setEdgeState(tInt[0]!.id, "straight");
+    expect(formatKnotBadge(analyzeKnotInvariants(trefoilMesh))).toBe("Trefoil (3\u2081)");
+
+    // Same name and rolfsen (e.g. "6_2") returns just "6₂"
+    const baseInv = analyzeKnotInvariants(trefoilMesh);
+    expect(
+      formatKnotBadge({
+        ...baseInv,
+        classification: { rolfsen: "6_2", name: "6_2", components: 1, isMirror: false, amphichiral: false },
+      }),
+    ).toBe("6\u2082");
+
+    // Unclassified 1-strand (3x4 matrix over budget) and multi-strand link
+    const matrix3x4 = analyzeKnotInvariants(generateMatrixMesh({ rows: 3, cols: 4, width: 400, height: 300 }));
+    expect(formatKnotBadge(matrix3x4)).toBe("Knot · 17 crossings");
+    expect(
+      formatKnotBadge({
+        ...baseInv,
+        strandCount: 3,
+        reducedCrossingCount: 1,
+        classification: null,
+      }),
+    ).toBe("3-link · 1 crossing");
   });
 
   test("resolveStatusReadout gates strand readout to select tool and surfaces live draw preview errors", () => {
@@ -629,6 +763,15 @@ describe("ToolRail", () => {
     expect(pill).toContain(">Arc</button>");
     expect(pill).not.toContain(">Bevel</button>");
   });
+
+  test("the Breakline tool offers the Flip sub-mode", () => {
+    const ctx = createEditorContext(createInitialProject());
+    ctx.ui.getState().setActiveTool("breakline");
+    ctx.ui.getState().setBreaklineMode("flip");
+    const html = renderToolRail(ctx);
+    const pill = html.slice(html.indexOf('aria-label="Breakline mode"'));
+    expect(pill).toContain('aria-pressed="true">Flip</button>');
+  });
 });
 
 describe("Inspector RibbonSection", () => {
@@ -698,5 +841,88 @@ describe("Inspector RibbonSection", () => {
       withProjectCornerOverride(withProjectVertexCornerOverride(initial, corner, "sharp"), boundary, "round"),
     );
     expect(renderWithLiveState(both, createElement(RibbonSection, { ctx: both }))).toContain("Reset all corners (2)");
+  });
+});
+
+describe("StatusPill", () => {
+  test("renders compact knot badge when non-empty and omits it when empty", () => {
+    const defaultCtx = createEditorContext(createInitialProject());
+    const defaultHtml = renderWithLiveState(defaultCtx, createElement(StatusPill, { ctx: defaultCtx }));
+    expect(defaultHtml).toContain('data-testid="status-knot-badge"');
+    expect(defaultHtml).toContain("Knot · 17 crossings");
+
+    const trefoilMesh = generateMatrixMesh({ rows: 2, cols: 2, width: 100, height: 100 });
+    const tInt = trefoilMesh.getEdges().filter((e) => !trefoilMesh.isBoundaryEdge(e.id));
+    trefoilMesh.setEdgeState(tInt[0]!.id, "straight");
+    const trefoilCtx = createEditorContext(meshToProjectData(trefoilMesh, DEFAULT_RIBBON_PARAMS));
+    const trefoilHtml = renderWithLiveState(trefoilCtx, createElement(StatusPill, { ctx: trefoilCtx }));
+    expect(trefoilHtml).toContain("Trefoil (");
+    expect(trefoilHtml).toContain("3<sub>1</sub>");
+
+    const emptyCtx = createEditorContext(meshToProjectData(new HalfEdgeMesh(), DEFAULT_RIBBON_PARAMS));
+    const emptyHtml = renderWithLiveState(emptyCtx, createElement(StatusPill, { ctx: emptyCtx }));
+    expect(emptyHtml).not.toContain('data-testid="status-knot-badge"');
+  });
+});
+
+describe("Inspector TopologySection", () => {
+  test("renders knot classification, strands/alternating, crossings/reduced, writhe, Jones polynomial, and overlay toggles", () => {
+    // 1. Trefoil (3_1)
+    const trefoilMesh = generateMatrixMesh({ rows: 2, cols: 2, width: 100, height: 100 });
+    const tInt = trefoilMesh.getEdges().filter((e) => !trefoilMesh.isBoundaryEdge(e.id));
+    trefoilMesh.setEdgeState(tInt[0]!.id, "straight");
+    const trefoilCtx = createEditorContext(meshToProjectData(trefoilMesh, DEFAULT_RIBBON_PARAMS));
+    trefoilCtx.ui.getState().setShowTaitGraph(true);
+
+    const trefoilHtml = renderWithLiveState(trefoilCtx, createElement(TopologySection, { ctx: trefoilCtx }));
+    const trefoilInv = trefoilCtx.doc.getState().getDerived().invariants;
+    expect(trefoilHtml).toContain('data-testid="topology-readout"');
+    expect(trefoilHtml).toContain("Trefoil (");
+    expect(trefoilHtml).toContain("3<sub>1</sub>");
+    expect(trefoilHtml).toContain("(mirror)");
+    expect(trefoilHtml).toContain("1 · Alternating");
+    expect(trefoilHtml).toContain(`>${formatSignedInteger(trefoilInv.writhe)}<`);
+    expect(trefoilHtml).toContain("<var>V</var>(<var>t</var>)");
+    expect(trefoilHtml).toContain(`${MINUS_SIGN}<var>t</var><sup>${MINUS_SIGN}4</sup>`);
+    expect(trefoilHtml).toContain("studio-math");
+    expect(trefoilHtml).toContain("Tait Graph");
+    expect(trefoilHtml).toContain("Highlight Redundant Crossings");
+    expect(trefoilHtml).toContain("Boundary");
+    expect(trefoilHtml).toContain("Subdivide (Catmull-Clark)");
+
+    // 2. Reduced crossings + non-alternating + Unknot (0_1) + V(t)=1 + redundant crossing count
+    const unknotMesh = generateMatrixMesh({ rows: 2, cols: 2, width: 100, height: 100 });
+    const uInt = unknotMesh.getEdges().filter((e) => !unknotMesh.isBoundaryEdge(e.id));
+    unknotMesh.setEdgeState(uInt[0]!.id, "straight");
+    unknotMesh.setEdgeChirality(uInt[1]!.id, "right");
+    const unknotCtx = createEditorContext(meshToProjectData(unknotMesh, DEFAULT_RIBBON_PARAMS));
+    unknotCtx.ui.getState().setShowRedundantCrossings(true);
+
+    const unknotHtml = renderWithLiveState(unknotCtx, createElement(TopologySection, { ctx: unknotCtx }));
+    expect(unknotHtml).toContain("Unknot (");
+    expect(unknotHtml).toContain("0<sub>1</sub>");
+    expect(unknotHtml).not.toContain("(mirror)");
+    expect(unknotHtml).toContain("1 · Non-alternating");
+    expect(unknotHtml).toContain("3 (0 reduced)");
+    expect(unknotHtml).toContain('<span class="studio-math studio-topology-poly"><span class="studio-math-term">1</span></span>');
+    expect(unknotHtml).toContain("Highlight Redundant Crossings (");
+
+    // 3. Budget-skipped 3x4 Matrix (> 16 reduced crossings)
+    const matrixCtx = createEditorContext(createInitialProject());
+    const matrixHtml = renderWithLiveState(matrixCtx, createElement(TopologySection, { ctx: matrixCtx }));
+    expect(matrixHtml).toContain("Skipped (&gt; 16 reduced)");
+    expect(matrixHtml).toContain("Skipped (&gt; 16 reduced crossings)");
+
+    // 4. Unidentified knot within budget (3x3 all-cross matrix -> 12 crossings)
+    const grid3x3 = createEditorContext(
+      meshToProjectData(generateMatrixMesh({ rows: 3, cols: 3, width: 150, height: 150 }), DEFAULT_RIBBON_PARAMS),
+    );
+    const grid3x3Html = renderWithLiveState(grid3x3, createElement(TopologySection, { ctx: grid3x3 }));
+    expect(grid3x3Html).toContain("Unidentified");
+
+    // 5. Empty mesh
+    const emptyCtx = createEditorContext(meshToProjectData(new HalfEdgeMesh(), DEFAULT_RIBBON_PARAMS));
+    const emptyHtml = renderWithLiveState(emptyCtx, createElement(TopologySection, { ctx: emptyCtx }));
+    expect(emptyHtml).toContain("Empty");
   });
 });

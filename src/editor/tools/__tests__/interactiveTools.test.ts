@@ -262,3 +262,158 @@ describe("symmetry replication in brushes", () => {
     expect(ctx.doc.getState().project.faces).toHaveLength(3);
   });
 });
+
+describe("Breakline Flip brush", () => {
+  test("flips cross edges between left and right in 1 undo step and ignores wall, straight, and boundary edges", () => {
+    const { ctx, controller } = makeGridContext();
+    const ui = ctx.ui.getState();
+    ui.setActiveTool("breakline");
+
+    // Set one interior edge to wall and one to straight
+    ui.setBreaklineMode("wall");
+    click(controller, { x: 100, y: 50 }); // (100,0)-(100,100) -> wall
+    ui.setBreaklineMode("straight");
+    click(controller, { x: 100, y: 150 }); // (100,100)-(100,200) -> straight
+
+    const undoBefore = ctx.doc.temporal.getState().pastStates.length;
+    ui.setBreaklineMode("flip");
+
+    // Hovering boundary, wall, and straight edges yields null; hovering cross edge yields its id
+    controller.onPointerMove({ x: 50, y: 0 }); // boundary
+    expect(ctx.transient.getState().hoveredEdgeId).toBeNull();
+    controller.onPointerMove({ x: 100, y: 50 }); // wall
+    expect(ctx.transient.getState().hoveredEdgeId).toBeNull();
+    controller.onPointerMove({ x: 100, y: 150 }); // straight
+    expect(ctx.transient.getState().hoveredEdgeId).toBeNull();
+    controller.onPointerMove({ x: 50, y: 100 }); // cross (0,100)-(100,100)
+    const meshBefore = ctx.doc.getState().getDerived().mesh;
+    const crossLeft = edgeAt(meshBefore, { x: 0, y: 100 }, { x: 100, y: 100 });
+    expect(ctx.transient.getState().hoveredEdgeId).toBe(crossLeft);
+
+    // Click to flip crossLeft left -> right
+    click(controller, { x: 50, y: 100 });
+    expect(ctx.doc.getState().getDerived().mesh.getEdgeChirality(crossLeft)).toBe("right");
+    expect(ctx.doc.temporal.getState().pastStates.length).toBe(undoBefore + 1);
+
+    // Click again to flip right -> left
+    click(controller, { x: 50, y: 100 });
+    expect(ctx.doc.getState().getDerived().mesh.getEdgeChirality(crossLeft)).toBe("left");
+    expect(ctx.doc.temporal.getState().pastStates.length).toBe(undoBefore + 2);
+
+    // Clicking boundary / wall / straight does not create undo entries
+    click(controller, { x: 50, y: 0 });
+    click(controller, { x: 100, y: 50 });
+    click(controller, { x: 100, y: 150 });
+    expect(ctx.doc.temporal.getState().pastStates.length).toBe(undoBefore + 2);
+
+    ctx.doc.getState().undo();
+    expect(ctx.doc.getState().getDerived().mesh.getEdgeChirality(crossLeft)).toBe("right");
+    ctx.doc.getState().undo();
+    expect(ctx.doc.getState().getDerived().mesh.getEdgeChirality(crossLeft)).toBe("left");
+  });
+
+  test("latches target chirality across a brush drag stroke and commits in 1 undo step", () => {
+    const { ctx, controller } = makeGridContext();
+    const ui = ctx.ui.getState();
+    ui.setActiveTool("breakline");
+    ui.setBreaklineMode("flip");
+
+    const mesh0 = ctx.doc.getState().getDerived().mesh;
+    const eWest = edgeAt(mesh0, { x: 0, y: 100 }, { x: 100, y: 100 });
+    const eEast = edgeAt(mesh0, { x: 100, y: 100 }, { x: 200, y: 100 });
+    const eNorth = edgeAt(mesh0, { x: 100, y: 0 }, { x: 100, y: 100 });
+
+    // Pre-flip eEast to "right"
+    click(controller, { x: 150, y: 100 });
+    expect(ctx.doc.getState().getDerived().mesh.getEdgeChirality(eEast)).toBe("right");
+
+    const undoBefore = ctx.doc.temporal.getState().pastStates.length;
+
+    // Brush starts on eWest ("left" -> latches "right"), sweeps over eEast (already "right" -> stays "right") and eNorth ("left" -> becomes "right")
+    controller.onPointerDown({ x: 50, y: 100 });
+    expect(ctx.transient.getState().brushStroke?.latchedChirality).toBe("right");
+    controller.onPointerMove({ x: 150, y: 100 });
+    controller.onPointerMove({ x: 100, y: 50 });
+    controller.onPointerUp({ x: 100, y: 50 });
+
+    const mesh1 = ctx.doc.getState().getDerived().mesh;
+    expect(mesh1.getEdgeChirality(eWest)).toBe("right");
+    expect(mesh1.getEdgeChirality(eEast)).toBe("right");
+    expect(mesh1.getEdgeChirality(eNorth)).toBe("right");
+    expect(ctx.doc.temporal.getState().pastStates.length).toBe(undoBefore + 1);
+
+    // Undo reverts the entire stroke in 1 step
+    ctx.doc.getState().undo();
+    const meshUndone = ctx.doc.getState().getDerived().mesh;
+    expect(meshUndone.getEdgeChirality(eWest)).toBe("left");
+    expect(meshUndone.getEdgeChirality(eEast)).toBe("right");
+    expect(meshUndone.getEdgeChirality(eNorth)).toBe("left");
+  });
+
+  test("preserves flipped chirality across symmetry partners under D1, D2, Cn, Dn (including on-axis edges)", () => {
+    // D1 across x = 0: off-axis edge flips partner; on-axis edge flips itself
+    {
+      const { ctx, controller } = makeGridContext({ x: -100, y: -100 });
+      ctx.ui.getState().setSymmetry({ mode: "d1", angleDeg: 90 });
+      ctx.ui.getState().setActiveTool("breakline");
+      ctx.ui.getState().setBreaklineMode("flip");
+
+      const mesh0 = ctx.doc.getState().getDerived().mesh;
+      const west = edgeAt(mesh0, { x: -100, y: 0 }, { x: 0, y: 0 });
+      const east = edgeAt(mesh0, { x: 0, y: 0 }, { x: 100, y: 0 });
+      const onAxis = edgeAt(mesh0, { x: 0, y: -100 }, { x: 0, y: 0 });
+
+      click(controller, { x: -50, y: 0 });
+      const mesh1 = ctx.doc.getState().getDerived().mesh;
+      expect(mesh1.getEdgeChirality(west)).toBe("right");
+      expect(mesh1.getEdgeChirality(east)).toBe("right");
+      expect(mesh1.getEdgeChirality(onAxis)).toBe("left");
+
+      click(controller, { x: 0, y: -50 });
+      expect(ctx.doc.getState().getDerived().mesh.getEdgeChirality(onAxis)).toBe("right");
+
+      ctx.doc.getState().undo();
+      expect(ctx.doc.getState().getDerived().mesh.getEdgeChirality(onAxis)).toBe("left");
+      ctx.doc.getState().undo();
+      expect(ctx.doc.getState().getDerived().mesh.getEdgeChirality(west)).toBe("left");
+      expect(ctx.doc.getState().getDerived().mesh.getEdgeChirality(east)).toBe("left");
+    }
+
+    // D2, C4, and D4
+    for (const symConfig of [
+      { mode: "d2" as const },
+      { mode: "cn" as const, order: 4 },
+      { mode: "dn" as const, order: 4 },
+    ]) {
+      const { ctx, controller } = makeGridContext({ x: -100, y: -100 });
+      ctx.ui.getState().setSymmetry(symConfig);
+      ctx.ui.getState().setActiveTool("breakline");
+      ctx.ui.getState().setBreaklineMode("flip");
+
+      const mesh0 = ctx.doc.getState().getDerived().mesh;
+      const west = edgeAt(mesh0, { x: -100, y: 0 }, { x: 0, y: 0 });
+      const east = edgeAt(mesh0, { x: 0, y: 0 }, { x: 100, y: 0 });
+      const north = edgeAt(mesh0, { x: 0, y: -100 }, { x: 0, y: 0 });
+      const south = edgeAt(mesh0, { x: 0, y: 0 }, { x: 0, y: 100 });
+
+      click(controller, { x: -50, y: 0 });
+      const mesh1 = ctx.doc.getState().getDerived().mesh;
+      expect(mesh1.getEdgeChirality(west)).toBe("right");
+      expect(mesh1.getEdgeChirality(east)).toBe("right");
+      if (symConfig.mode === "d2") {
+        expect(mesh1.getEdgeChirality(north)).toBe("left");
+        expect(mesh1.getEdgeChirality(south)).toBe("left");
+      } else {
+        expect(mesh1.getEdgeChirality(north)).toBe("right");
+        expect(mesh1.getEdgeChirality(south)).toBe("right");
+      }
+
+      ctx.doc.getState().undo();
+      const meshUndone = ctx.doc.getState().getDerived().mesh;
+      expect(meshUndone.getEdgeChirality(west)).toBe("left");
+      expect(meshUndone.getEdgeChirality(east)).toBe("left");
+      expect(meshUndone.getEdgeChirality(north)).toBe("left");
+      expect(meshUndone.getEdgeChirality(south)).toBe("left");
+    }
+  });
+});
