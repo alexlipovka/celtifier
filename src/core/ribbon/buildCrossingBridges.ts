@@ -33,16 +33,36 @@ function clampFraction(value: number): number {
   return Math.min(MAX_BRIDGE_FRACTION, Math.max(MIN_BRIDGE_FRACTION, value));
 }
 
-function computeBridgeHalfLength(params: RibbonParams): number {
+interface BridgePolicy {
+  /** Bridge length on each side of a crossing, before any clearing. */
+  readonly halfLength: number;
+  readonly clearsUnder: boolean;
+  readonly maxClearingFraction: number;
+  /** Clear the under-strand on both sides of the crossing, not only on the side each half runs along. */
+  readonly clearsBothSides: boolean;
+}
+
+function resolveBridgePolicy(params: RibbonParams): BridgePolicy {
+  const squareHalfLength = params.ribbonWidth + params.crossingGap;
   if (hasAutoCrossingAngles(params)) {
-    return params.ribbonWidth + params.crossingGap;
+    return {
+      halfLength: squareHalfLength,
+      clearsUnder: true,
+      maxClearingFraction: MAX_AUTO_BRIDGE_FRACTION,
+      // An automatic direction can turn the curve to a wall back across the crossing, beside either half.
+      clearsBothSides: true,
+    };
   }
   const thetaRad = (params.weaveAngleDeg * Math.PI) / 180;
   const sinCross = Math.max(0.25, Math.abs(Math.sin(2 * thetaRad)));
-  return Math.max(
-    params.ribbonWidth + params.crossingGap,
-    (params.ribbonWidth * 0.5) / sinCross + params.crossingGap,
-  );
+  return {
+    halfLength: Math.max(squareHalfLength, (params.ribbonWidth * 0.5) / sinCross + params.crossingGap),
+    // Smoothing can make a crossing shallower than the weave angle the half length assumes, and straight strands
+    // do not curve away from each other.
+    clearsUnder: params.smoothing > 0 || params.strandStyle === "straight",
+    maxClearingFraction: MAX_BRIDGE_FRACTION,
+    clearsBothSides: false,
+  };
 }
 
 function reverseCubic({ p0, p1, p2, p3 }: CubicBezier): CubicBezier {
@@ -103,11 +123,11 @@ function clearingFraction(
   over: StepPath,
   under: StepPath,
   minFraction: number,
+  maxFraction: number,
   params: RibbonParams,
 ): number {
   const underHalfWidth = params.ribbonWidth / 2;
   const haloHalfWidth = underHalfWidth + params.crossingGap;
-  const maxFraction = hasAutoCrossingAngles(params) ? MAX_AUTO_BRIDGE_FRACTION : MAX_BRIDGE_FRACTION;
   const underPoints = under.flatMap((segment) =>
     Array.from({ length: UNDER_SAMPLES + 1 }, (_, k) => evalCubicBezier(segment, k / UNDER_SAMPLES)),
   );
@@ -154,7 +174,7 @@ export function buildCrossingBridges(
     curveById.set(curve.strandId, curve);
   }
 
-  const desiredHalfLen = computeBridgeHalfLength(resolved);
+  const policy = resolveBridgePolicy(resolved);
   const bridges: CrossingBridge[] = [];
 
   for (const crossing of topology.crossings) {
@@ -176,27 +196,24 @@ export function buildCrossingBridges(
     const outLen = pathLength(overOut);
 
     let fracIn =
-      inLen > 1e-12 ? clampFraction(desiredHalfLen / inLen) : FALLBACK_BRIDGE_FRACTION;
+      inLen > 1e-12 ? clampFraction(policy.halfLength / inLen) : FALLBACK_BRIDGE_FRACTION;
     let fracOut =
-      outLen > 1e-12 ? clampFraction(desiredHalfLen / outLen) : FALLBACK_BRIDGE_FRACTION;
+      outLen > 1e-12 ? clampFraction(policy.halfLength / outLen) : FALLBACK_BRIDGE_FRACTION;
 
-    // Smoothing can make a crossing shallower than the weave angle these lengths assume, and straight strands
-    // do not curve away from each other.
-    if (resolved.smoothing > 0 || resolved.strandStyle === "straight") {
+    if (policy.clearsUnder) {
       const underCurve = curveById.get(crossing.underStrandId);
       const underIdx = underCurve ? stepEndSegmentIndex(underCurve, crossing.underStepIndex) : -1;
       if (underCurve?.segments[underIdx]) {
         const [underInTravelling, underOut] = stepsAround(underCurve, crossing.underStepIndex);
         const underIn = reversePath(underInTravelling);
         const runsAlong = dot(cubicBezierTangent(overOut[0]!, 0), cubicBezierTangent(underOut[0]!, 0)) >= 0;
-        // An automatic direction can turn the curve to a wall back across the crossing, beside either half.
-        const [besideIn, besideOut] = hasAutoCrossingAngles(resolved)
+        const [besideIn, besideOut] = policy.clearsBothSides
           ? [[...underIn, ...underOut], [...underOut, ...underIn]]
           : runsAlong
             ? [underIn, underOut]
             : [underOut, underIn];
-        fracIn = clearingFraction(reversePath(overIn), besideIn, fracIn, resolved);
-        fracOut = clearingFraction(overOut, besideOut, fracOut, resolved);
+        fracIn = clearingFraction(reversePath(overIn), besideIn, fracIn, policy.maxClearingFraction, resolved);
+        fracOut = clearingFraction(overOut, besideOut, fracOut, policy.maxClearingFraction, resolved);
       }
     }
 
