@@ -420,6 +420,11 @@ function bendCos({ tangentIn, tangentOut }: Pick<Bend, "tangentIn" | "tangentOut
   return clamp(tangentIn.x * tangentOut.x + tangentIn.y * tangentOut.y, -1, 1);
 }
 
+function isStraight(span: readonly SpanSample[]): boolean {
+  const { tx, ty } = span[0]!;
+  return span.every((s) => Math.abs(s.tx * ty - s.ty * tx) < 1e-6);
+}
+
 /** Sections for every bend of a strand planned together, so that runs shorter than the ribbon is wide stay clean. */
 function planStrandBends(
   bends: readonly (Bend | null)[],
@@ -535,7 +540,8 @@ function buildSweepRingsForStrand(
         for (let k = travel === 1 ? j : prevIdx, left = n; left > 0; k = (k + travel + n) % n, left--) {
           const span = trimmedSpans[k]!;
           const farCorner = corners[travel === 1 ? (k + 1) % n : k]!;
-          const minKept = planBends && farCorner.type !== "fillet" ? 0 : 1;
+          // Sections of a curved span can cross the plane well away from the corner, so it always keeps one.
+          const minKept = planBends && farCorner.type !== "fillet" && isStraight(rawSpans[k]!) ? 0 : 1;
           while (span.length > minKept && !isClear(travel === 1 ? span[0]! : span[span.length - 1]!, travel)) {
             if (travel === 1) span.shift();
             else span.pop();
