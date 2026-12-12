@@ -20,6 +20,7 @@ export type {
   ProjectEdgeState,
   ProjectFace,
   ProjectGeneratorMetadata,
+  ProjectLink,
   ProjectVertex,
   ProjectVertexCornerOverride,
   VertexPair,

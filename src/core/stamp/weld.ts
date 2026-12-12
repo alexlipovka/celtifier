@@ -1,5 +1,5 @@
 import { projectDataToMesh, vertexPairKey } from "../export/index.ts";
-import type { ProjectData, VertexPair } from "../export/index.ts";
+import type { ProjectData, ProjectLink, VertexPair } from "../export/index.ts";
 import { convexPolygonsOverlap, pointToSegmentDistance } from "../math/index.ts";
 import type { Vec2 } from "../math/index.ts";
 import { boundaryOutline, coincidenceTolerance } from "./outline.ts";
@@ -198,14 +198,19 @@ function weld(target: ProjectData, stamp: ProjectData, placement: StampPlacement
     ...entry,
     vertices: remap(entry.vertices),
   });
+  const remapLink = ({ edges: [a, b] }: ProjectLink): ProjectLink => ({ edges: [remap(a), remap(b)] });
   // Strip any boundary cut entries on edges that just became interior seams.
   const notSeam = (entry: { readonly vertices: VertexPair }): boolean =>
     !seamKeys.has(vertexPairKey(entry.vertices));
   // "arc" is boundary-only, so it cannot stay on an edge that became interior.
   const staysValid = (o: ProjectData["cornerOverrides"][number]): boolean =>
     o.cornerStyle !== "arc" || !seamKeys.has(vertexPairKey(o.vertices));
+  const links = [...(target.links ?? []), ...(placed.links ?? []).map(remapLink)].filter(({ edges }) =>
+    edges.every((pair) => !seamKeys.has(vertexPairKey(pair))),
+  );
+  const { links: _targetLinks, ...targetRest } = target;
   const project: ProjectData = {
-    ...target,
+    ...targetRest,
     vertices,
     faces: [...target.faces, ...stampFaces],
     edgeStates: [
@@ -223,6 +228,7 @@ function weld(target: ProjectData, stamp: ProjectData, placement: StampPlacement
       (placed.vertexCornerOverrides ?? []).map((o) => ({ ...o, vertexId: vertexIds.get(o.vertexId)! })),
       (o) => o.vertexId,
     ),
+    ...(links.length > 0 ? { links } : {}),
   };
   projectDataToMesh(project);
   return { ok: true, project, seams };

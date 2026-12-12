@@ -23,6 +23,8 @@ export interface TaitEdge {
 export interface SignedTaitGraph {
   readonly vertices: readonly TaitVertex[];
   readonly edges: readonly TaitEdge[];
+  /** Links between faces that were already one vertex; each closes a ring that splits the diagram in two. */
+  readonly linkRingCount: number;
 }
 
 export type ReidemeisterMove = "R1" | "R2";
@@ -78,7 +80,7 @@ function averageFaceCentroids(mesh: HalfEdgeMesh, faceIds: readonly string[]): V
 
 /**
  * Extract the signed Tait multigraph from `mesh`.
- * Adjacent faces separated by `"straight"` edges merge into one Tait vertex;
+ * Adjacent faces separated by `"straight"` edges, and faces joined by a strand link, merge into one Tait vertex;
  * interior `"cross"` edges become signed Tait edges; `"wall"` / boundary edges are omitted.
  */
 export function extractSignedTaitGraph(mesh: HalfEdgeMesh): SignedTaitGraph {
@@ -97,6 +99,17 @@ export function extractSignedTaitGraph(mesh: HalfEdgeMesh): SignedTaitGraph {
     const twin = mesh.requireHalfEdge(he.twin);
     if (he.face !== null && twin.face !== null) {
       uf.union(faceIndex.get(he.face)!, faceIndex.get(twin.face)!);
+    }
+  }
+
+  let linkRingCount = 0;
+  for (const [a, b] of mesh.getLinks()) {
+    const faceA = faceIndex.get(mesh.getInnerHalfEdge(a).face!)!;
+    const faceB = faceIndex.get(mesh.getInnerHalfEdge(b).face!)!;
+    if (uf.find(faceA) === uf.find(faceB)) {
+      linkRingCount += 1;
+    } else {
+      uf.union(faceA, faceB);
     }
   }
 
@@ -144,7 +157,7 @@ export function extractSignedTaitGraph(mesh: HalfEdgeMesh): SignedTaitGraph {
     });
   }
 
-  return { vertices, edges };
+  return { vertices, edges, linkRingCount };
 }
 
 /**
@@ -165,6 +178,7 @@ export function refreshTaitGraphPositions(
       ...edge,
       midpoint: mesh.getEdgeMidpoint(edge.edgeId),
     })),
+    linkRingCount: graph.linkRingCount,
   };
 }
 
@@ -919,7 +933,10 @@ export function analyzeKnotInvariants(
   }
 
   const memo = new Map<string, LaurentPoly>();
-  const reducedBracket = solveBracketMemo(reduced.vertexCount, reduced.edges, memo);
+  const reducedBracket = polyMul(
+    solveBracketMemo(reduced.vertexCount, reduced.edges, memo),
+    loopFactorPower(taitGraph.linkRingCount),
+  );
   const kauffmanBracket = polyScaleShift(
     reducedBracket,
     reduced.curlCount % 2 === 1 ? -1 : 1,
