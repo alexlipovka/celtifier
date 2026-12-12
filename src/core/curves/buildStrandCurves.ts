@@ -462,6 +462,7 @@ interface StrandWalls {
   readonly isWall: (i: number) => boolean;
   readonly isCorner: (i: number) => boolean;
   readonly isBoundaryWall: (i: number) => boolean;
+  readonly isBowedWall: (i: number) => boolean;
   readonly isSharpBoundaryCorner: (i: number) => boolean;
 }
 
@@ -471,12 +472,33 @@ function classifyWalls(mesh: HalfEdgeMesh, strand: Strand, params: RibbonParams)
   const isWall = (i: number): boolean => steps[(i + n) % n]!.transition === "wall";
   const isCorner = (i: number): boolean => isWall(i - 1) && isWall(i);
   const isBoundaryWall = (i: number): boolean => isWall(i) && mesh.isBoundaryEdge(steps[(i + n) % n]!.targetEdgeId);
+  const isBowedWall = (i: number): boolean =>
+    isWall(i) && resolveWallCornerStyle(mesh, steps[(i + n) % n]!.targetEdgeId, params) === "arc";
   const isSharpBoundaryCorner = (i: number): boolean =>
     isCorner(i) &&
     isBoundaryWall(i - 1) &&
     isBoundaryWall(i) &&
     resolveVertexCornerStyle(mesh, sharedCornerVertex(mesh, steps[(i + n) % n]!).id, params) === "sharp";
-  return { isWall, isCorner, isBoundaryWall, isSharpBoundaryCorner };
+  return { isWall, isCorner, isBoundaryWall, isBowedWall, isSharpBoundaryCorner };
+}
+
+/**
+ * For each step of `strand`, the mesh vertex it turns around if its corner styling deliberately reaches
+ * for that vertex, or null: pike and pinched cusps, sharp tips on the boundary, and arcs bowing past it.
+ */
+export function getReachedVertices(
+  mesh: HalfEdgeMesh,
+  strand: Strand,
+  params?: Partial<RibbonParams>,
+): (Vertex | null)[] {
+  const resolved = resolveRibbonParams(params);
+  const { isCorner, isBowedWall, isSharpBoundaryCorner } = classifyWalls(mesh, strand, resolved);
+  return strand.steps.map((step, i) => {
+    const vertex = sharedCornerVertex(mesh, step);
+    const style = resolveVertexCornerStyle(mesh, vertex.id, resolved);
+    const hasCusp = isCorner(i) && (style === "pike" || style === "pinched" || isSharpBoundaryCorner(i));
+    return hasCusp || isBowedWall(i - 1) || isBowedWall(i) ? vertex : null;
+  });
 }
 
 interface StrandAnchors {
@@ -491,7 +513,7 @@ function computeStrandAnchors(mesh: HalfEdgeMesh, strand: Strand, params: Ribbon
   const steps = strand.steps;
   const n = steps.length;
   const walls = classifyWalls(mesh, strand, params);
-  const { isWall, isBoundaryWall, isSharpBoundaryCorner } = walls;
+  const { isWall, isBoundaryWall, isBowedWall, isSharpBoundaryCorner } = walls;
   const halfSep = halfSeparation(params);
   const insetAnchors: Vec2[] = new Array<Vec2>(n);
   const anchors: Vec2[] = new Array<Vec2>(n);
@@ -516,10 +538,10 @@ function computeStrandAnchors(mesh: HalfEdgeMesh, strand: Strand, params: Ribbon
     }
   }
   for (let i = 0; i < n; i++) {
-    const step = steps[i]!;
-    if (step.transition !== "wall" || resolveWallCornerStyle(mesh, step.targetEdgeId, params) !== "arc") {
+    if (!isBowedWall(i)) {
       continue;
     }
+    const step = steps[i]!;
     const nextIdx = (i + 1) % n;
     const { outNormal, edgeLen } = getEdgeFrame(mesh, step.targetHalfEdgeId);
     anchors[nextIdx] = add(insetAnchors[nextIdx]!, scale(outNormal, ARC_SAGITTA_RATIO * edgeLen));

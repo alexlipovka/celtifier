@@ -3,14 +3,21 @@ import {
   buildInterlacedRailGeometry as buildFromCore,
   computeRailMetrics as computeFromCore,
 } from "../../index.ts";
-import { generateMatrixMesh, generatePerspectiveMesh, generatePrimeKnotMesh } from "../../generators/index.ts";
+import {
+  generateMatrixMesh,
+  generatePerspectiveMesh,
+  generatePolarRingMesh,
+  generatePrimeKnotMesh,
+} from "../../generators/index.ts";
 import { solveKnot } from "../../knot/index.ts";
 import { dist, pointToSegmentDistance } from "../../math/index.ts";
+import type { Vec2 } from "../../math/index.ts";
 import {
   buildKnotGeometry,
   buildInterlacedRailGeometry,
   computeRailMetrics,
   type InterlacedKnotGeometry,
+  type RailSide,
 } from "../index.ts";
 
 describe("computeRailMetrics", () => {
@@ -348,6 +355,56 @@ describe("buildInterlacedRailGeometry — knots & links", () => {
           expect(reachNext).toBeLessThan(maxAllowableNext + 1e-6);
         }
       }
+    }
+  });
+});
+
+describe("buildInterlacedRailGeometry — bridge cuts", () => {
+  /** True when a butt-capped stroke of `points` with half-width `halfWidth` covers `p`. */
+  function strokeCovers(points: readonly Vec2[], halfWidth: number, p: Vec2): boolean {
+    const toEnds = Math.min(dist(p, points[0]!), dist(p, points[points.length - 1]!));
+    const toStroke = Math.min(...points.slice(1).map((b, i) => pointToSegmentDistance(p, points[i]!, b)));
+    return toStroke <= halfWidth && toStroke < toEnds;
+  }
+
+  test("a bridge halo cuts the full width of the under-rail at skewed crossings", () => {
+    const meshes = [
+      { mesh: generateMatrixMesh({ rows: 3, cols: 4, width: 400, height: 300 }), weaveAngleDeg: 30 },
+      { mesh: generatePolarRingMesh({ rings: 2, sectors: 7 }), weaveAngleDeg: 45 },
+    ];
+    for (const { mesh, weaveAngleDeg } of meshes) {
+      const topology = solveKnot(mesh);
+      const geometry = buildKnotGeometry(mesh, topology, { ribbonWidth: 14, crossingGap: 3, weaveAngleDeg });
+      const { metrics, bridges, railsByStrand } = buildInterlacedRailGeometry(geometry, { topology });
+      const haloHalfWidth = metrics.railHalfWidth + metrics.effectiveGap;
+
+      let uncut = 0;
+      bridges.forEach((bridge, bridgeIndex) => {
+        // Over and under can be the same rail, so select each passage by arc length, not by distance.
+        const passage = (strandId: string, side: RailSide, key: "bridgeIndex" | "otherBridgeIndex") => {
+          const rail = railsByStrand.get(strandId)!.find((r) => r.side === side)!;
+          const { arcLen } = rail.subCrossings.find((s) => s[key] === bridgeIndex)!;
+          return rail.points.filter((_, k) => Math.abs(rail.arcLengths[k]! - arcLen) < 4 * haloHalfWidth);
+        };
+        const over = passage(bridge.overStrandId, bridge.overSide, "bridgeIndex");
+        const under = passage(bridge.underStrandId, bridge.underSide, "otherBridgeIndex");
+        for (let i = 1; i < under.length; i++) {
+          const a = under[i - 1]!;
+          const b = under[i]!;
+          const segLen = dist(a, b);
+          for (const offset of [-0.95 * metrics.railHalfWidth, 0.95 * metrics.railHalfWidth]) {
+            const edgePoint = {
+              x: a.x - ((b.y - a.y) / segLen) * offset,
+              y: a.y + ((b.x - a.x) / segLen) * offset,
+            };
+            const inHaloBand = over.some(
+              (p, k) => k > 0 && pointToSegmentDistance(edgePoint, over[k - 1]!, p) < 0.95 * haloHalfWidth,
+            );
+            if (inHaloBand && !strokeCovers(bridge.points, haloHalfWidth, edgePoint)) uncut++;
+          }
+        }
+      });
+      expect(uncut).toBe(0);
     }
   });
 });
