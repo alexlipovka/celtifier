@@ -10,7 +10,7 @@ import type { RibbonParams } from "../index.ts";
 
 const DEG = 180 / Math.PI;
 
-interface CrossingPass {
+interface MeasuredPass {
   readonly prev: Vec2;
   readonly point: Vec2;
   readonly next: Vec2;
@@ -27,9 +27,9 @@ function crossingPasses(
   mesh: HalfEdgeMesh,
   topology: KnotTopology,
   params: Partial<RibbonParams>,
-): Array<readonly [CrossingPass, CrossingPass]> {
+): Array<readonly [MeasuredPass, MeasuredPass]> {
   const curves = new Map(buildStrandCurves(mesh, topology, params).map((c) => [c.strandId, c.segments]));
-  const pass = (strandId: string, step: number): CrossingPass => {
+  const pass = (strandId: string, step: number): MeasuredPass => {
     const segments = curves.get(strandId)!;
     const before = segments[step]!;
     const after = segments[(step + 1) % segments.length]!;
@@ -95,7 +95,7 @@ const GUARD_MESHES: ReadonlyArray<readonly [string, () => HalfEdgeMesh]> = [
 ];
 
 /** Acute angle, in degrees, between the two (undirected) lines through a crossing. */
-function crossingAngle([a, b]: readonly [CrossingPass, CrossingPass]): number {
+function crossingAngle([a, b]: readonly [MeasuredPass, MeasuredPass]): number {
   return Math.atan2(Math.abs(cross(a.tangent, b.tangent)), Math.abs(dot(a.tangent, b.tangent))) * DEG;
 }
 
@@ -129,7 +129,7 @@ describe("tangent smoothing — minimum crossing angle", () => {
               expect(crossesEdge).toBeGreaterThan(0);
             });
             // Same turn from one strand to the other: they never swap which way they lean.
-            const turn = (p: readonly [CrossingPass, CrossingPass]): number => cross(p[0].tangent, p[1].tangent);
+            const turn = (p: readonly [MeasuredPass, MeasuredPass]): number => cross(p[0].tangent, p[1].tangent);
             expect(turn(pair) * turn(fixed[i]!)).toBeGreaterThan(0);
           });
         }
