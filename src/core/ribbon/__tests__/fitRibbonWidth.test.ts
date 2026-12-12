@@ -13,7 +13,10 @@ import {
   generateHexagonalMesh,
   generateMatrixMesh,
   generateTriangularMesh,
+  getStrandPasses,
+  setPassWidthScale,
   solveKnot,
+  widthScaleAt,
 } from "../../index.ts";
 import type { EdgeState, FitRibbonWidthOptions, RibbonParams } from "../../index.ts";
 
@@ -270,4 +273,49 @@ describe("fitRibbonWidth", () => {
       }
     });
   }
+
+  /** `mesh` with the width scales `scales` painted in turn on the passes of every strand. */
+  function painted(mesh: HalfEdgeMesh, scales: readonly number[]): HalfEdgeMesh {
+    let i = 0;
+    for (const strand of solveKnot(mesh).strands) {
+      for (const pass of getStrandPasses(mesh, strand)) {
+        setPassWidthScale(mesh, pass, scales[i++ % scales.length]!);
+      }
+    }
+    return mesh;
+  }
+
+  for (const [name, build] of Object.entries(irregularMeshes)) {
+    test(`${name}: strands painted twice as wide get half the width`, () => {
+      const plain = fit(build(), {}, { minWidth: 0.2 }).ribbonWidth!;
+      expect(fit(painted(build(), [2]), {}, { minWidth: 0.1 }).ribbonWidth).toBeCloseTo(Math.floor(plain * 5) / 10, 9);
+    });
+
+    for (const strandStyle of ["curved", "straight"] as const) {
+      test(`${name}, ${strandStyle} with mixed widths: no wider ribbon fits`, () => {
+        expectNoWiderRibbonFits(painted(build(), [1, 1.6, 0.5, 1, 2, 0.7, 1]), { strandStyle });
+      }, 20_000);
+    }
+  }
+
+  test("one wide strand lowers the fitted width, and every strand clears the vertices at its own width", () => {
+    const mesh = generateMatrixMesh({ rows: 4, cols: 4, width: 240, height: 240 });
+    const plain = fit(mesh).ribbonWidth!;
+    const topology = solveKnot(mesh);
+    const wide = topology.strands[0]!;
+    getStrandPasses(mesh, wide).forEach((pass) => setPassWidthScale(mesh, pass, 2));
+    const ribbonWidth = fit(mesh).ribbonWidth!;
+    expect(ribbonWidth).toBeLessThan(plain);
+    expect(ribbonWidth).toBeGreaterThan(plain / 2);
+
+    for (const { segments } of buildStrandCurves(mesh, topology, { ribbonWidth })) {
+      for (const segment of segments) {
+        for (let k = 0; k <= 40; k++) {
+          const p = evalCubicBezier(segment, k / 40);
+          const clearance = Math.min(...mesh.getVertices().map((v) => dist(v, p)));
+          expect(clearance).toBeGreaterThanOrEqual((ribbonWidth * widthScaleAt(segment, k / 40)) / 2 - 0.02);
+        }
+      }
+    }
+  });
 });

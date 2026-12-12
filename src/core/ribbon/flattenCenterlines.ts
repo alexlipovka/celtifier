@@ -1,6 +1,6 @@
 import type { StrandCurve } from "../curves/index.ts";
 import type { KnotTopology } from "../knot/index.ts";
-import { cubicBezierMaxDeviationSq, cubicBezierTangent, dist, evalCubicBezier } from "../math/index.ts";
+import { cubicBezierMaxDeviationSq, cubicBezierTangent, dist, evalCubicBezier, widthScaleAt } from "../math/index.ts";
 import type { CubicBezier } from "../math/index.ts";
 import type { Vertex } from "../mesh/index.ts";
 import { stepEndSegmentIndex } from "./crossingLookup.ts";
@@ -23,6 +23,8 @@ export interface FlatCenterlines {
   /** Unit left normal of the curve at each point; zero where two curve segments join, and at the ends of an open strand. */
   readonly normalX: Float64Array;
   readonly normalY: Float64Array;
+  /** Width scale of the ribbon at each point. */
+  readonly widthScale: Float64Array;
   /** Index of the crossing at each point, or -1. */
   readonly crossing: Int32Array;
   /** Indices of the strand, and the step in it, that each piece belongs to. */
@@ -95,6 +97,7 @@ export function flattenCenterlines(
   const prev: number[] = [];
   const normalX: number[] = [];
   const normalY: number[] = [];
+  const widthScale: number[] = [];
   const crossing: number[] = [];
   const strand: number[] = [];
   const step: number[] = [];
@@ -125,6 +128,7 @@ export function flattenCenterlines(
           y.push(p.y);
           normalX.push(-tangent.y);
           normalY.push(tangent.x);
+          widthScale.push(widthScaleAt(segment, k / pieces));
           crossing.push(crossingHere);
           crossingHere = -1;
           strand.push(strandIndex);
@@ -142,6 +146,7 @@ export function flattenCenterlines(
         y.push(p.y);
         normalX.push(0);
         normalY.push(0);
+        widthScale.push(widthScaleAt(lastSeg, 1));
         crossing.push(-1);
         strand.push(strandIndex);
         step.push(Math.max(0, steps.length - 1));
@@ -173,6 +178,7 @@ export function flattenCenterlines(
     prev: Int32Array.from(prev),
     normalX: Float64Array.from(normalX),
     normalY: Float64Array.from(normalY),
+    widthScale: Float64Array.from(widthScale),
     crossing: Int32Array.from(crossing),
     strand: Int32Array.from(strand),
     step: Int32Array.from(step),

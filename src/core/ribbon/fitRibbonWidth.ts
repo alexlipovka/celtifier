@@ -37,7 +37,7 @@ export interface FitRibbonWidthResult {
   readonly pinch: RibbonPinch | null;
 }
 
-/** A measured limit: the width at which a ribbon along given centrelines touches something. */
+/** A measured limit: the global width at which a ribbon along given centrelines, scaled as they are, touches something. */
 interface WidthLimit {
   readonly width: number;
   readonly pinch: RibbonPinch;
@@ -48,6 +48,7 @@ interface Centerlines {
   readonly pieces: readonly number[];
   readonly spans: FlatCenterlines["spans"];
   readonly grid: PieceGrid;
+  readonly maxScale: number;
 }
 
 /** What to measure: a whole knot, or a crop of it with the vertices nearby. */
@@ -63,18 +64,25 @@ function pointAt({ x, y }: FlatCenterlines, i: number): Vec2 {
   return { x: x[i]!, y: y[i]! };
 }
 
+/** Width scale at `along` piece `i`, from 0 to 1. */
+function scaleAlong({ widthScale, next }: FlatCenterlines, i: number, along: number): number {
+  return widthScale[i]! + along * (widthScale[next[i]!]! - widthScale[i]!);
+}
+
 /** The vertex that leaves the least room, if less than for a ribbon `below` wide. */
-function limitByVertices({ lines, grid }: Centerlines, vertices: readonly Vertex[], below: number): WidthLimit | null {
+function limitByVertices({ lines, grid, maxScale }: Centerlines, vertices: readonly Vertex[], below: number): WidthLimit | null {
   let best: WidthLimit | null = null;
   let room = below;
   for (const vertex of vertices) {
-    const reach = room / 2;
+    const reach = (room / 2) * maxScale;
     grid.forEachIn(vertex.x - reach, vertex.y - reach, vertex.x + reach, vertex.y + reach, (i) => {
       if (lines.reachedVertex[i]?.id === vertex.id) {
         return;
       }
-      const closest = closestPointOnSegment(vertex, pointAt(lines, i), pointAt(lines, lines.next[i]!));
-      const width = 2 * dist(vertex, closest);
+      const start = pointAt(lines, i);
+      const end = pointAt(lines, lines.next[i]!);
+      const closest = closestPointOnSegment(vertex, start, end);
+      const width = (2 * dist(vertex, closest)) / scaleAlong(lines, i, dist(start, closest) / dist(start, end));
       if (width < room) {
         const point = { x: vertex.x, y: vertex.y };
         room = width;
@@ -213,7 +221,7 @@ function isStyledToMeet(
  * Only places where two stretches of centreline are locally closest count. Stretches that keep getting
  * closer lead to a crossing or round a bend, where their ribbons are meant to meet.
  */
-function limitByNeighbours({ lines, pieces, grid }: Centerlines, below: number): WidthLimit | null {
+function limitByNeighbours({ lines, pieces, grid, maxScale }: Centerlines, below: number): WidthLimit | null {
   const { x, y, next } = lines;
   const approach: Approach = { distSq: 0, along: 0, alongOther: 0 };
   let best: WidthLimit | null = null;
@@ -221,7 +229,7 @@ function limitByNeighbours({ lines, pieces, grid }: Centerlines, below: number):
   for (const i of pieces) {
     const nextX = x[next[i]!]!;
     const nextY = y[next[i]!]!;
-    const reach = room;
+    const reach = room * maxScale;
     grid.forEachIn(
       Math.min(x[i]!, nextX) - reach,
       Math.min(y[i]!, nextY) - reach,
@@ -232,21 +240,24 @@ function limitByNeighbours({ lines, pieces, grid }: Centerlines, below: number):
           j <= i ||
           leadsTowards(lines, i, j, reach) ||
           leadsTowards(lines, j, i, reach) ||
-          !findApproach(lines, i, j, room, approach) ||
+          !findApproach(lines, i, j, room * maxScale, approach) ||
           piecesMeet(lines, i, j)
         ) {
           return;
         }
         const a = pointAlong(lines, i, approach.along);
         const b = pointAlong(lines, j, approach.alongOther);
+        const meanScale = (scaleAlong(lines, i, approach.along) + scaleAlong(lines, j, approach.alongOther)) / 2;
+        const width = dist(a, b) / meanScale;
         if (
+          width >= room ||
           approachesPastEnd(lines, i, approach.along, b) ||
           approachesPastEnd(lines, j, approach.alongOther, a) ||
-          isStyledToMeet(lines, i, j, midpoint(a, b), below)
+          isStyledToMeet(lines, i, j, midpoint(a, b), below * meanScale)
         ) {
           return;
         }
-        room = dist(a, b);
+        room = width;
         best = { width: room, pinch: { kind: "strands", point: midpoint(a, b), between: [a, b] } };
       },
     );
@@ -292,12 +303,55 @@ function touchingDiameter(px: number, py: number, dx: number, dy: number, nx: nu
   return { diameter, t: at };
 }
 
+const TAPER_SAMPLES = 4;
+
+/**
+ * Global width at which an outline point of the origin's ribbon, `scale` times as wide, just reaches the ribbon along
+ * the piece `p -> p + d`, whose scale runs from `scaleStart` to `scaleEnd`; also where on the piece it does.
+ */
+function touchingWidth(
+  px: number,
+  py: number,
+  dx: number,
+  dy: number,
+  nx: number,
+  ny: number,
+  scale: number,
+  scaleStart: number,
+  scaleEnd: number,
+): { diameter: number; t: number } {
+  if (scaleStart === scale && scaleEnd === scale) {
+    const { diameter, t } = touchingDiameter(px, py, dx, dy, nx, ny);
+    return { diameter: diameter / scale, t };
+  }
+  let diameter = Infinity;
+  let at = 0;
+  for (let k = 0; k <= TAPER_SAMPLES; k++) {
+    const t = k / TAPER_SAMPLES;
+    const [x, y] = [px + t * dx, py + t * dy];
+    const other = scaleStart + t * (scaleEnd - scaleStart);
+    // Half the width, h, solves |q - h scale n| = h other, with q the point of the piece.
+    const a = scale * scale - other * other;
+    const b = scale * (x * nx + y * ny);
+    const c = x * x + y * y;
+    const discriminant = b * b - a * c;
+    const denominator = b + Math.sqrt(Math.max(0, discriminant));
+    if (discriminant >= 0 && denominator > 1e-12 && (2 * c) / denominator < diameter) {
+      diameter = (2 * c) / denominator;
+      at = t;
+    }
+  }
+  return { diameter, t: at };
+}
+
 /**
  * Ribbons overlap around a crossing, but each outline has to come clear of every other ribbon somewhere
  * before the next crossing, otherwise the hole beside it has closed.
  */
-function limitByHoles({ lines, spans, grid }: Centerlines, below: number): WidthLimit | null {
-  const { x, y, next, prev, normalX, normalY } = lines;
+function limitByHoles({ lines, spans, grid, maxScale }: Centerlines, below: number): WidthLimit | null {
+  const { x, y, next, prev, normalX, normalY, widthScale } = lines;
+  const spanOf = new Int32Array(x.length).fill(-1);
+  spans.forEach((span, s) => span.forEach((i) => (spanOf[i] = s)));
   let best: WidthLimit | null = null;
   let room = below;
 
@@ -307,9 +361,10 @@ function limitByHoles({ lines, spans, grid }: Centerlines, below: number): Width
     const ny = side * normalY[i]!;
     const ox = x[i]!;
     const oy = y[i]!;
-    const reach = room / 2;
-    const centerX = ox + nx * reach;
-    const centerY = oy + ny * reach;
+    const scale = widthScale[i]!;
+    const centerX = ox + (nx * room * scale) / 2;
+    const centerY = oy + (ny * room * scale) / 2;
+    const reach = (room / 2) * maxScale;
     let width = room;
     let touch: Vec2 | null = null;
     grid.forEachIn(centerX - reach, centerY - reach, centerX + reach, centerY + reach, (j) => {
@@ -318,7 +373,10 @@ function limitByHoles({ lines, spans, grid }: Centerlines, below: number): Width
       }
       const dx = x[next[j]!]! - x[j]!;
       const dy = y[next[j]!]! - y[j]!;
-      const { diameter, t } = touchingDiameter(x[j]! - ox, y[j]! - oy, dx, dy, nx, ny);
+      // Right beside itself a widening ribbon covers its own outline, which closes no hole.
+      const isOwn = spanOf[j] === spanOf[i] || spanOf[next[j]!] === spanOf[i];
+      const scaleOf = (point: number): number => (isOwn ? Math.min(scale, widthScale[point]!) : widthScale[point]!);
+      const { diameter, t } = touchingWidth(x[j]! - ox, y[j]! - oy, dx, dy, nx, ny, scale, scaleOf(j), scaleOf(next[j]!));
       if (diameter < width) {
         width = diameter;
         touch = { x: x[j]! + t * dx, y: y[j]! + t * dy };
@@ -327,7 +385,7 @@ function limitByHoles({ lines, spans, grid }: Centerlines, below: number): Width
     if (touch === null) {
       return null;
     }
-    const point = { x: ox + (nx * width) / 2, y: oy + (ny * width) / 2 };
+    const point = { x: ox + (nx * width * scale) / 2, y: oy + (ny * width * scale) / 2 };
     return { width, pinch: { kind: "strands", point, between: [{ x: ox, y: oy }, touch] } };
   };
 
@@ -368,6 +426,7 @@ function buildCenterlines(mesh: HalfEdgeMesh, subject: Subject, params: RibbonPa
     pieces,
     spans: lines.spans.filter((span) => span.every(isMeasured)),
     grid: buildPieceGrid(lines, pieces),
+    maxScale: lines.widthScale.reduce((max, scale) => Math.max(max, scale), 0),
   };
 }
 
@@ -381,9 +440,14 @@ function findWidthLimit(centerlines: Centerlines, vertices: readonly Vertex[], w
 }
 
 /** The part of the knot around `limit`, whole spans at a time, as a hole can only be judged on all of its span. */
-function cropAroundLimit(knot: Subject, { lines, spans, grid }: Centerlines, { width, pinch: { point } }: WidthLimit): Subject {
+function cropAroundLimit(
+  knot: Subject,
+  { lines, spans, grid, maxScale }: Centerlines,
+  { width, pinch: { point } }: WidthLimit,
+): Subject {
+  const reach = width * maxScale;
   const pieces = new Set<number>();
-  grid.forEachIn(point.x - width, point.y - width, point.x + width, point.y + width, (i) => pieces.add(i));
+  grid.forEachIn(point.x - reach, point.y - reach, point.x + reach, point.y + reach, (i) => pieces.add(i));
   for (const span of spans) {
     if (span.some((i) => pieces.has(i))) {
       span.forEach((i) => pieces.add(i));
@@ -392,13 +456,14 @@ function cropAroundLimit(knot: Subject, { lines, spans, grid }: Centerlines, { w
   const steps = [...pieces].map((i) => ({ strand: lines.strand[i]!, step: lines.step[i]! }));
   return {
     ...cropTopology(knot.topology, knot.reachedVertices, steps),
-    vertices: knot.vertices.filter((v) => dist(v, point) <= width),
+    vertices: knot.vertices.filter((v) => dist(v, point) <= reach),
   };
 }
 
 /**
- * Find the widest ribbon that clears mesh vertices and neighbouring strands, judging each candidate on curves
- * rebuilt at that width. Corners styled to reach for a vertex may touch it, and each other there.
+ * Find the widest global width at which all strands, at their own scales of it, clear mesh vertices and each other,
+ * judging each candidate on curves rebuilt at that width. Corners styled to reach for a vertex may touch it, and each
+ * other there.
  */
 export function fitRibbonWidth(
   mesh: HalfEdgeMesh,
