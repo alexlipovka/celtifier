@@ -7,5 +7,6 @@ export * from "./math/index.ts";
 export * from "./mesh/index.ts";
 export * from "./mesh3d/index.ts";
 export * from "./ribbon/index.ts";
+export * from "./sketch/index.ts";
 export * from "./stamp/index.ts";
 export * from "./style/index.ts";
