@@ -20,6 +20,7 @@ import { EditorToolController } from "../../../editor/tools/toolController.ts";
 import { DEFAULT_IMAGE_GENERATOR_OPTIONS, applyImageGenerator, createEditorContext } from "../../../editor/index.ts";
 import type { ReferenceImage } from "../../../editor/index.ts";
 import { getStampFrame, startStampStaging } from "../../../editor/tools/index.ts";
+import { makeGridContext } from "../../../editor/tools/__tests__/toolTestFixtures.ts";
 import { createCoonsDraft } from "../../../editor/transientStore.ts";
 import { Canvas2DPathCache, buildInterlacedKnotPaths, buildKnotPaths } from "../pathCache.ts";
 import { Canvas2DRenderer } from "../renderer.ts";
@@ -1582,6 +1583,7 @@ describe("ViewportController", () => {
           forwarded.push(`move:${pt.x},${pt.y}${mods.shiftKey ? ":shift" : ""}`),
         onPointerUp: (pt: { x: number; y: number }) => forwarded.push(`up:${pt.x},${pt.y}`),
         onPointerCancel: (mods: { pointerType?: string } = {}) => forwarded.push(`cancel:${mods.pointerType}`),
+        onHistoryTap: (direction: string) => forwarded.push(direction),
       } as unknown as EditorToolController;
       const { canvas } = createMockCanvasWithRect(0, 0, 800, 600);
       const controller = new ViewportController(canvas, ctx, stubTools);
@@ -1661,6 +1663,7 @@ describe("ViewportController", () => {
       send("pointerdown", 1, 100, 100);
       jest.advanceTimersByTime(110);
       send("pointerdown", 2, 300, 300);
+      jest.advanceTimersByTime(200);
       send("pointerup", 1, 100, 100);
       send("pointerdown", 3, 400, 300);
       send("pointermove", 2, 250, 300);
@@ -1725,6 +1728,170 @@ describe("ViewportController", () => {
       send("pointercancel", 1, 100, 100);
       jest.advanceTimersByTime(200);
       expect(forwarded).toEqual([]);
+      controller.dispose();
+    });
+
+    test("a quick two-finger tap undoes without the tool seeing the press", () => {
+      const { forwarded, controller, send } = setup();
+      send("pointerdown", 1, 100, 100);
+      send("pointerdown", 2, 200, 100);
+      send("pointerup", 1, 100, 100);
+      expect(forwarded).toEqual([]);
+      send("pointerup", 2, 200, 100);
+      expect(forwarded).toEqual(["undo"]);
+      controller.dispose();
+    });
+
+    test("a three-finger tap redoes, and one or four fingers leave the history alone", () => {
+      const { forwarded, controller, send } = setup();
+      const tap = (fingers: number) => {
+        for (let id = 1; id <= fingers; id++) send("pointerdown", id, id * 100, 100);
+        for (let id = 1; id <= fingers; id++) send("pointerup", id, id * 100, 100);
+      };
+      tap(3);
+      expect(forwarded).toEqual(["redo"]);
+      tap(4);
+      expect(forwarded).toEqual(["redo"]);
+      tap(1);
+      expect(forwarded).toEqual(["redo", "down:100,100", "up:100,100"]);
+      tap(2);
+      expect(forwarded.slice(3)).toEqual(["undo"]);
+      controller.dispose();
+    });
+
+    test("two fingers that stay down or travel are not a tap", () => {
+      const { forwarded, controller, send } = setup();
+      send("pointerdown", 1, 100, 100);
+      send("pointerdown", 2, 200, 100);
+      jest.advanceTimersByTime(310);
+      send("pointerup", 1, 100, 100);
+      send("pointerup", 2, 200, 100);
+
+      send("pointerdown", 1, 100, 100);
+      send("pointerdown", 2, 200, 100);
+      send("pointermove", 2, 211, 100);
+      send("pointermove", 2, 200, 100);
+      send("pointerup", 1, 100, 100);
+      send("pointerup", 2, 200, 100);
+      expect(forwarded).toEqual([]);
+      controller.dispose();
+    });
+
+    test("a tap's jitter leaves the camera still, and a pinch starts without a jump", () => {
+      const { ctx, forwarded, controller, send } = setup();
+      const camera = () => ctx.transient.getState().camera;
+      const before = camera();
+      send("pointerdown", 1, 100, 100);
+      send("pointerdown", 2, 200, 100);
+      send("pointermove", 1, 94, 100);
+      send("pointermove", 2, 206, 103);
+      expect(camera()).toEqual(before);
+      send("pointerup", 1, 94, 100);
+      send("pointerup", 2, 206, 103);
+      expect(forwarded).toEqual(["undo"]);
+      expect(camera()).toEqual(before);
+
+      send("pointerdown", 1, 100, 100);
+      send("pointerdown", 2, 190, 100);
+      send("pointermove", 2, 200, 100);
+      expect(camera()).toEqual(before);
+      send("pointermove", 2, 300, 100);
+      expect(camera().zoom).toBeCloseTo(2, 6);
+      controller.dispose();
+    });
+
+    test("a pinch that starts slowly follows the fingers once the tap time is over", () => {
+      const { ctx, controller, send } = setup();
+      send("pointerdown", 1, 100, 100);
+      send("pointerdown", 2, 200, 100);
+      jest.advanceTimersByTime(310);
+      send("pointermove", 2, 205, 100);
+      expect(ctx.transient.getState().camera.zoom).toBeCloseTo(1.05, 6);
+      controller.dispose();
+    });
+
+    test("a second finger landing after the hold delay still makes a tap, taking the tool press back", () => {
+      for (const liftOrder of [[1, 2], [2, 1]]) {
+        const { forwarded, controller, send } = setup();
+        send("pointerdown", 1, 100, 100);
+        jest.advanceTimersByTime(150);
+        send("pointerdown", 2, 200, 100);
+        jest.advanceTimersByTime(50);
+        for (const id of liftOrder) send("pointerup", id, id * 100, 100);
+        expect(forwarded).toEqual(["down:100,100", "cancel:touch", "undo"]);
+        controller.dispose();
+      }
+    });
+
+    test("a late two-finger tap on an edge undoes the last edit instead of toggling the edge", () => {
+      const { ctx, controller: tools } = makeGridContext();
+      const { canvas } = createMockCanvasWithRect(0, 0, 800, 600);
+      const controller = new ViewportController(canvas, ctx, tools);
+      const send = (type: string, pointerId: number, x: number, y: number) =>
+        canvas.dispatchEvent({ type, pointerId, pointerType: "touch", button: 0, clientX: x, clientY: y });
+      const original = ctx.doc.getState().project;
+      ctx.ui.getState().setActiveTool("breakline");
+      send("pointerdown", 1, 100, 50);
+      send("pointerup", 1, 100, 50);
+      expect(ctx.doc.getState().project).not.toEqual(original);
+
+      send("pointerdown", 1, 100, 150);
+      jest.advanceTimersByTime(150);
+      send("pointerdown", 2, 180, 150);
+      send("pointerup", 1, 100, 150);
+      send("pointerup", 2, 180, 150);
+      expect(ctx.doc.getState().project).toEqual(original);
+      expect(ctx.doc.getState().canUndo()).toBe(false);
+      expect(ctx.doc.getState().canRedo()).toBe(true);
+      controller.dispose();
+    });
+
+    test("a modifier finger that stays past the tap time keeps the tool press", () => {
+      const { forwarded, controller, send } = setup();
+      send("pointerdown", 1, 100, 100);
+      jest.advanceTimersByTime(150);
+      send("pointerdown", 2, 200, 100);
+      jest.advanceTimersByTime(200);
+      send("pointerup", 2, 200, 100);
+      send("pointerup", 1, 100, 100);
+      expect(forwarded).toEqual(["down:100,100", "up:100,100"]);
+      controller.dispose();
+    });
+
+    test("a finger landing after another lifted is not part of a tap", () => {
+      const { forwarded, controller, send } = setup();
+      send("pointerdown", 1, 100, 100);
+      send("pointerdown", 2, 200, 100);
+      send("pointerup", 1, 100, 100);
+      send("pointerdown", 3, 300, 100);
+      send("pointerup", 2, 200, 100);
+      send("pointerup", 3, 300, 100);
+      expect(forwarded).toEqual([]);
+      controller.dispose();
+    });
+
+    test("a pen or mouse press and a system cancel rule out a tap", () => {
+      for (const pointerType of ["pen", "mouse"]) {
+        const { forwarded, controller, send } = setup();
+        send("pointerdown", 1, 100, 100, pointerType);
+        send("pointerdown", 2, 200, 100);
+        send("pointerup", 2, 200, 100);
+        send("pointerup", 1, 100, 100, pointerType);
+        expect(forwarded).toEqual(["down:100,100", "up:100,100"]);
+        controller.dispose();
+      }
+      const { forwarded, controller, send } = setup();
+      send("pointerdown", 1, 100, 100);
+      send("pointerdown", 2, 200, 100);
+      send("pointercancel", 1, 100, 100);
+      send("pointerup", 2, 200, 100);
+      expect(forwarded).toEqual([]);
+
+      send("pointerdown", 1, 100, 100);
+      send("pointerdown", 2, 200, 100);
+      send("pointerup", 1, 100, 100);
+      send("pointerup", 2, 200, 100);
+      expect(forwarded).toEqual(["undo"]);
       controller.dispose();
     });
 

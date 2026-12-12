@@ -34,7 +34,9 @@ describe("input-aware status hints", () => {
     );
     expect(getToolHint({ ...base, activeTool: "deleteFace" })).toBe("Tap or brush faces to delete");
     expect(getToolHint({ ...base, activeTool: "extrude" })).toBe("Drag a boundary edge to extrude");
-    expect(getToolHint({ ...base, activeTool: "pan" })).toBe("Drag to pan · Pinch to zoom");
+    expect(getToolHint({ ...base, activeTool: "pan" })).toBe(
+      "Drag to pan · Pinch to zoom · Two-finger tap undoes, three-finger redoes",
+    );
   });
 
   test("status hint follows the last pointer type and keeps mouse wording for mouse", () => {

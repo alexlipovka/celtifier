@@ -33,6 +33,7 @@ import {
   getCornerOverrideMarkers,
   getExtrudePreview,
   getRedundantCrossingMarkers,
+  getSketchOverlayModel,
   getSnapMarkerSize,
   getSymmetryOverlayLines,
   getTaitGraphOverlayModel,
@@ -40,6 +41,7 @@ import {
   getViewWorldBounds,
   shouldShowCornerIndicators,
 } from "./overlays.ts";
+import type { SketchOverlayModel } from "./overlays.ts";
 import { Canvas2DPathCache, buildInterlacedKnotPaths, buildKnotPaths } from "./pathCache.ts";
 import type { CachedKnotPaths, InterlacedKnotPaths } from "./pathCache.ts";
 import { planKnotRibbonStrokes } from "./ribbonPlan.ts";
@@ -1085,6 +1087,35 @@ function drawToolOverlays(
   }
 }
 
+function drawSketchOverlay(
+  ctx2d: CanvasRenderingContext2D,
+  overlay: SketchOverlayModel,
+  zoom: number,
+  palette: MeshOverlayPalette,
+): void {
+  ctx2d.setLineDash([]);
+  ctx2d.lineCap = "round";
+  ctx2d.lineJoin = "round";
+  ctx2d.lineWidth = 2 / zoom;
+  overlay.strokes.forEach((points, i) => {
+    ctx2d.strokeStyle = overlay.erased.has(i) ? INVALID_COLOR : VALID_DRAW_COLOR;
+    drawPolyline(ctx2d, points);
+  });
+  for (const p of overlay.junctions) {
+    ctx2d.beginPath();
+    ctx2d.arc(p.x, p.y, 4 / zoom, 0, Math.PI * 2);
+    ctx2d.fillStyle = palette.vertexFill;
+    ctx2d.fill();
+    ctx2d.strokeStyle = VALID_DRAW_COLOR;
+    ctx2d.stroke();
+  }
+  ctx2d.lineWidth = 3 / zoom;
+  ctx2d.strokeStyle = VALID_DRAW_COLOR;
+  for (const points of overlay.drafts) {
+    drawPolyline(ctx2d, points);
+  }
+}
+
 const REFERENCE_IMAGE_OPACITY = 0.35;
 
 function drawReferenceImage(
@@ -1287,6 +1318,10 @@ export class Canvas2DRenderer {
     }
 
     drawToolOverlays(ctx2d, derived.mesh, camera.zoom, ui, transient, overlayPalette);
+
+    if (ui.activeTool === "sketch" && !isStaging(transient)) {
+      drawSketchOverlay(ctx2d, getSketchOverlayModel(derived.project, ui, transient), camera.zoom, overlayPalette);
+    }
 
     if (symmetryActive && ui.activeTool === "select") {
       drawSymmetryGizmo(
