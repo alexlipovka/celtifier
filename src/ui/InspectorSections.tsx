@@ -49,7 +49,7 @@ const RIBBON_SLIDERS: readonly {
   readonly unit?: string;
   readonly decimals: number;
 }[] = [
-  { key: "ribbonWidth", label: "Width", min: 2, max: 36, step: 0.5, unit: "px", decimals: 1 },
+  { key: "ribbonWidth", label: "Width", min: 0.5, max: 36, step: 0.5, unit: "px", decimals: 1 },
   { key: "crossingGap", label: "Gap", min: 0, max: 20, step: 0.5, unit: "px", decimals: 1 },
   { key: "weaveAngleDeg", label: "Weave Angle", min: 15, max: 75, step: 1, unit: "°", decimals: 0 },
   { key: "tension", label: "Tension", min: 0.1, max: 1.2, step: 0.05, decimals: 2 },

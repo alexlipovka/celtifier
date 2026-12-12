@@ -7,7 +7,7 @@ import {
   meshToProjectData,
   serializeProject,
 } from "../../../core/index.ts";
-import { createEditorContext, getAppliedImageOptions, keepImageInPlace } from "../../index.ts";
+import { createEditorContext, getAppliedImageOptions, getImagePlacement } from "../../index.ts";
 import {
   DEFAULT_GENERATOR_OPTIONS,
   EditorToolController,
@@ -661,6 +661,8 @@ function flatImage(darkness: number): ReferenceImage {
   return {
     id: "image-1",
     name: "flat.png",
+    width: 10,
+    height: 10,
     raster: {
       width: 10,
       height: 10,
@@ -820,16 +822,16 @@ describe("generators", () => {
     expect(invariants.classification?.name).toBe("Figure-eight");
   });
 
-  test("applyImageGenerator scales cells to the ribbon, centers the mesh, and round-trips through project JSON", () => {
+  test("applyImageGenerator builds at the requested size, fits the ribbon, and round-trips through project JSON", () => {
     const ctx = createEditorContext();
-    ctx.doc.getState().setRibbonParams({ ribbonWidth: 12 });
-    const options = { ...DEFAULT_IMAGE_GENERATOR_OPTIONS, style: "rings", detail: 10 } as const;
+    const options = { ...DEFAULT_IMAGE_GENERATOR_OPTIONS, style: "rings", detail: 10, size: 600 } as const;
     expect(applyImageGenerator(ctx, flatImage(1), options)).toEqual({ ok: true });
 
     const { project } = ctx.doc.getState();
     expect(project.faces).toHaveLength(100);
     expect(Math.min(...project.vertices.map((v) => v.x))).toBeCloseTo(-300, 6);
     expect(Math.max(...project.vertices.map((v) => v.y))).toBeCloseTo(300, 6);
+    expect(project.ribbon.ribbonWidth).toBeCloseTo(12, 6);
     expect(project.generator).toEqual({
       kind: "image",
       options: { ...options, imageId: "image-1", width: 600, height: 600 },
@@ -838,6 +840,36 @@ describe("generators", () => {
 
     ctx.doc.getState().undo();
     expect(ctx.doc.getState().project.generator?.kind).toBe("matrix");
+    expect(ctx.doc.getState().project.ribbon.ribbonWidth).toBe(10);
+  });
+
+  test("the default image options keep the default ribbon", () => {
+    const ctx = createEditorContext();
+    const { ribbon, ribbonStroke } = ctx.doc.getState().project;
+    applyImageGenerator(ctx, flatImage(1), DEFAULT_IMAGE_GENERATOR_OPTIONS);
+    expect(ctx.doc.getState().project).toMatchObject({ ribbon, ribbonStroke });
+  });
+
+  test("more image detail keeps the size and scales the ribbon, including the user's own adjustment", () => {
+    const ctx = createEditorContext();
+    const options = { ...DEFAULT_IMAGE_GENERATOR_OPTIONS, style: "rings", detail: 10, size: 500 } as const;
+    applyImageGenerator(ctx, flatImage(1), options);
+    ctx.doc.getState().setRibbonParams({ ribbonWidth: 16, crossingGap: 6 });
+    ctx.doc.getState().setRibbonStroke({ outlineWidth: 2 });
+
+    applyImageGenerator(ctx, flatImage(1), { ...options, detail: 20 });
+    const { project } = ctx.doc.getState();
+    expect(getImagePlacement(project)).toEqual({ imageId: "image-1", width: 500, height: 500 });
+    expect(project.ribbon.ribbonWidth).toBeCloseTo(8, 6);
+    expect(project.ribbon.crossingGap).toBeCloseTo(3, 6);
+    expect(project.ribbonStroke.outlineWidth).toBeCloseTo(1, 6);
+  });
+
+  test("applyImageGenerator lowers a detail that is too high for the image", () => {
+    const ctx = createEditorContext();
+    const image = flatImage(1);
+    expect(applyImageGenerator(ctx, image, { ...DEFAULT_IMAGE_GENERATOR_OPTIONS, detail: 90 }).ok).toBe(true);
+    expect(getAppliedImageOptions(ctx.doc.getState().project, image)?.detail).toBe(60);
   });
 
   test("applyImageGenerator warns about a blank image and leaves the project untouched", () => {
@@ -848,25 +880,15 @@ describe("generators", () => {
     expect(ctx.doc.getState().project).toBe(project);
   });
 
-  test("an image keeps its place on screen when its mesh changes size, also through undo", () => {
+  test("getAppliedImageOptions follows undo and ignores projects from elsewhere", () => {
     const ctx = createEditorContext();
-    const stop = keepImageInPlace(ctx);
     const options = { ...DEFAULT_IMAGE_GENERATOR_OPTIONS, style: "rings", detail: 10 } as const;
-    ctx.transient.getState().setCamera({ x: 300, y: 200, zoom: 1 });
-
     applyImageGenerator(ctx, flatImage(1), options);
-    expect(ctx.transient.getState().camera.zoom).toBe(1);
-
     applyImageGenerator(ctx, flatImage(1), { ...options, detail: 20 });
-    expect(ctx.transient.getState().camera).toEqual({ x: 300, y: 200, zoom: 0.5 });
-
     ctx.doc.getState().undo();
-    expect(ctx.transient.getState().camera).toEqual({ x: 300, y: 200, zoom: 1 });
     expect(getAppliedImageOptions(ctx.doc.getState().project, flatImage(1))).toEqual(options);
 
     applyGenerator(ctx, "matrix", { rows: 2, cols: 2 });
-    expect(ctx.transient.getState().camera.zoom).toBe(1);
     expect(getAppliedImageOptions(ctx.doc.getState().project, flatImage(1))).toBeNull();
-    stop();
   });
 });

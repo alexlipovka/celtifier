@@ -8,7 +8,8 @@ import {
   generatePolarRingMesh,
   generatePrimeKnotMesh,
   generateTriangularMesh,
-  imageGridSize,
+  imageWorldSize,
+  maxImageDetail,
   meshToProjectData,
 } from "../../core/index.ts";
 import type {
@@ -23,6 +24,8 @@ import type {
   PrimeKnotMeshOptions,
   ProjectData,
   ProjectGeneratorMetadata,
+  RibbonParams,
+  RibbonStrokeStyle,
   TriangularMeshOptions,
   Vec2,
 } from "../../core/index.ts";
@@ -145,8 +148,16 @@ function buildMeshForGenerator<K extends GeneratorKind>(
   }
 }
 
+function scaleRibbon(ribbon: RibbonParams, scale: number): RibbonParams {
+  return { ...ribbon, ribbonWidth: ribbon.ribbonWidth * scale, crossingGap: ribbon.crossingGap * scale };
+}
+
+function scaleStroke(stroke: RibbonStrokeStyle, scale: number): RibbonStrokeStyle {
+  return { ...stroke, outlineWidth: stroke.outlineWidth * scale };
+}
+
 /**
- * Commit the mesh from `build` as a single undoable step, preserve current ribbon parameters,
+ * Commit the mesh from `build` as a single undoable step, scale the ribbon's lengths by `ribbonScale`,
  * and clear transient/pin/warning state. A failing `build` becomes an inline warning.
  * With `live`, the mesh joins the open transaction instead of replacing it.
  */
@@ -154,7 +165,7 @@ function commitGeneratedMesh(
   ctx: EditorContext,
   build: () => HalfEdgeMesh,
   generator: ProjectGeneratorMetadata,
-  live = false,
+  { live = false, ribbonScale = 1 }: { readonly live?: boolean; readonly ribbonScale?: number } = {},
 ): ApplyGeneratorResult {
   try {
     const mesh = build();
@@ -169,9 +180,9 @@ function commitGeneratedMesh(
 
     const nextProject = meshToProjectData(
       mesh,
-      doc.project.ribbon,
+      scaleRibbon(doc.project.ribbon, ribbonScale),
       generator,
-      doc.project,
+      { ...doc.project, ribbonStroke: scaleStroke(doc.project.ribbonStroke, ribbonScale) },
     );
     if (joinsTransaction) {
       doc.updateProjectLive(nextProject);
@@ -198,11 +209,16 @@ export function applyGenerator<K extends GeneratorKind>(
   return commitGeneratedMesh(ctx, () => buildMeshForGenerator(kind, options), { kind, options: { ...options } });
 }
 
-export type ImageGeneratorOptions = Required<Omit<ImageMeshOptions, "cellSize" | "draft">>;
+export interface ImageGeneratorOptions extends Required<Omit<ImageMeshOptions, "width" | "height" | "draft">> {
+  /** World length of the image's longer side. */
+  readonly size: number;
+}
 
 export const DEFAULT_IMAGE_GENERATOR_OPTIONS: ImageGeneratorOptions = {
   style: "dots",
   detail: 40,
+  /** Fits the default ribbon width at the default style and detail. */
+  size: 2600,
   ...DEFAULT_IMAGE_TONE,
 };
 
@@ -218,28 +234,45 @@ export function getAppliedImageOptions(project: ProjectData, image: ReferenceIma
 /** Cell size in ribbon widths: narrower cells clog the dark areas, wider ones look wiry. */
 const CELL_SIZE_IN_RIBBON_WIDTHS: Record<ImageMeshStyle, number> = { rings: 5, dots: 6.5, stipple: 6.5 };
 
+function fittingRibbonWidth({ size, detail, style }: Pick<ImageGeneratorOptions, "size" | "detail" | "style">): number {
+  return size / detail / CELL_SIZE_IN_RIBBON_WIDTHS[style];
+}
+
+/** Scale that fits the ribbon to the new cells, keeping any adjustment made since the last image mesh. */
+function imageRibbonScale(project: ProjectData, options: ImageGeneratorOptions): number {
+  const placement = getImagePlacement(project);
+  const { detail, style } = (project.generator?.options ?? {}) as unknown as ImageGeneratorOptions;
+  const previous =
+    placement === null
+      ? NaN
+      : fittingRibbonWidth({ size: Math.max(placement.width, placement.height), detail, style });
+  const base = Number.isFinite(previous) && previous > 0 ? previous : project.ribbon.ribbonWidth;
+  return fittingRibbonWidth(options) / base;
+}
+
 export interface ApplyImageOptions {
   /** Join the open transaction, for updates while a control is being dragged. */
   readonly live?: boolean;
   readonly draft?: boolean;
 }
 
-/** Build a mesh from `image`, sized to the current ribbon width, and commit it to the document. */
+/** Build a mesh from `image`, with the ribbon scaled to suit its cells, and commit it to the document. */
 export function applyImageGenerator(
   ctx: EditorContext,
   image: ReferenceImage,
-  options: ImageGeneratorOptions,
+  requested: ImageGeneratorOptions,
   { live = false, draft = false }: ApplyImageOptions = {},
 ): ApplyGeneratorResult {
   const { project } = ctx.doc.getState();
-  const cellSize = project.ribbon.ribbonWidth * CELL_SIZE_IN_RIBBON_WIDTHS[options.style];
-  const { cols, rows } = imageGridSize(image.raster, options.detail);
-  const placement: ImagePlacement = { imageId: image.id, width: cols * cellSize, height: rows * cellSize };
+  // A detail set for one image can be too high for another of different proportions.
+  const options = { ...requested, detail: Math.min(requested.detail, maxImageDetail(image.raster)) };
+  const world = imageWorldSize(image, options.size);
+  const placement: ImagePlacement = { imageId: image.id, ...world };
 
   return commitGeneratedMesh(
     ctx,
-    () => generateImageMesh(image.raster, { ...options, cellSize, draft }),
+    () => generateImageMesh(image.raster, { ...options, ...world, draft }),
     { kind: "image", options: { ...options, ...placement } },
-    live,
+    { live, ribbonScale: imageRibbonScale(project, options) },
   );
 }

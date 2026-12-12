@@ -259,6 +259,8 @@ describe("Canvas2DRenderer", () => {
     const image: ReferenceImage = {
       id: "image-1",
       name: "black.png",
+      width: 2,
+      height: 1,
       raster: { width: 2, height: 1, darkness: new Float32Array(2).fill(1), alpha: new Float32Array(2).fill(1) },
       picture: {} as CanvasImageSource,
     };
@@ -273,7 +275,7 @@ describe("Canvas2DRenderer", () => {
     ctx.transient.getState().setReferenceImage(image);
     expect(imageCalls()).toHaveLength(0);
 
-    applyImageGenerator(ctx, image, { ...DEFAULT_IMAGE_GENERATOR_OPTIONS, style: "rings", detail: 10 });
+    applyImageGenerator(ctx, image, { ...DEFAULT_IMAGE_GENERATOR_OPTIONS, style: "rings", detail: 10, size: 500 });
     const [drawn, ...others] = imageCalls();
     expect(others).toHaveLength(0);
     expect(drawn!.args).toEqual([image.picture, -250, -125, 500, 250]);

@@ -3,7 +3,6 @@ import { useStore } from "zustand";
 import {
   createAutosaveController,
   defaultEditorContext,
-  keepImageInPlace,
   loadWorkspace,
   resolveTheme,
   toPointerKind,
@@ -60,8 +59,6 @@ export function App({ ctx = defaultEditorContext }: AppProps) {
     }),
     [fitToView, getToolController],
   );
-
-  useEffect(() => keepImageInPlace(ctx), [ctx]);
 
   useEffect(() => {
     const storage = typeof window !== "undefined" ? window.localStorage : null;

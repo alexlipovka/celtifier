@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { solveKnot } from "../../knot/index.ts";
-import { IMAGE_MESH_STYLES, MAX_IMAGE_DETAIL, generateImageMesh, rgbaToImageRaster } from "../index.ts";
+import { IMAGE_MESH_STYLES, MAX_IMAGE_CELLS, generateImageMesh, imageGridSize, maxImageDetail, rgbaToImageRaster } from "../index.ts";
 import type { ImageRaster } from "../index.ts";
 import { delaunayFaces } from "../delaunayFaces.ts";
 import { ditherFloydSteinberg, sampleInkField } from "../imageField.ts";
@@ -89,13 +89,13 @@ describe("delaunayFaces", () => {
 describe("generateImageMesh", () => {
   const ramp = raster(96, 96, (x) => 0.1 + (0.9 * x) / 95);
   const leftShare = (style: (typeof IMAGE_MESH_STYLES)[number]): number => {
-    const mesh = generateImageMesh(ramp, { style, detail: 32, cellSize: 1 });
+    const mesh = generateImageMesh(ramp, { style, detail: 32, width: 32, height: 32 });
     const left = mesh.getFaces().filter((f) => mesh.getFaceCentroid(f.id).x < 0).length;
     return left / mesh.getFaces().length;
   };
 
   test.each([...IMAGE_MESH_STYLES])("%s: solvable, repeatable, and denser where the image is darker", (style) => {
-    const options = { style, detail: 32, cellSize: 10 };
+    const options = { style, detail: 32, width: 320, height: 320 };
     const mesh = generateImageMesh(ramp, options);
     expect(solveKnot(mesh).crossings.length).toBeGreaterThan(100);
     expect(generateImageMesh(ramp, options).getVertices()).toEqual(mesh.getVertices());
@@ -111,7 +111,7 @@ describe("generateImageMesh", () => {
 
   test.each(["dots", "stipple"] as const)("%s: does not bridge a gap between two shapes", (style) => {
     const image = raster(90, 90, (x) => (x < 30 || x >= 60 ? 0.8 : 0));
-    const mesh = generateImageMesh(image, { style, detail: 30, cellSize: 1 });
+    const mesh = generateImageMesh(image, { style, detail: 30, width: 30, height: 30 });
     const centers = mesh.getFaces().map((f) => mesh.getFaceCentroid(f.id).x);
     expect(centers.some((x) => x < -5)).toBe(true);
     expect(centers.some((x) => x > 5)).toBe(true);
@@ -122,13 +122,31 @@ describe("generateImageMesh", () => {
   });
 
   test.each([...IMAGE_MESH_STYLES])("%s: the darkest image at full detail stays near the face budget", (style) => {
-    const mesh = generateImageMesh(raster(60, 60, () => 1), { style, detail: MAX_IMAGE_DETAIL });
-    expect(mesh.getFaces().length).toBeLessThanOrEqual(4000);
+    for (const image of [raster(60, 60, () => 1), raster(90, 30, () => 1)]) {
+      const mesh = generateImageMesh(image, { style, detail: maxImageDetail(image) });
+      expect(mesh.getFaces().length).toBeLessThanOrEqual(4000);
+    }
+  });
+
+  test.each([[60, 60], [300, 200], [100, 400], [512, 1], [1, 1]])("%i x %i: the highest detail just fits the cell budget", (width, height) => {
+    const cells = (detail: number): number => {
+      const { cols, rows } = imageGridSize({ width, height }, detail);
+      return cols * rows;
+    };
+    const max = maxImageDetail({ width, height });
+    expect(cells(max)).toBeLessThanOrEqual(MAX_IMAGE_CELLS);
+    expect(cells(max + 1)).toBeGreaterThan(MAX_IMAGE_CELLS);
+  });
+
+  test.each([8, 10, 13])("detail %i: the mesh spans exactly the requested size", (detail) => {
+    const mesh = generateImageMesh(raster(30, 20, () => 1), { style: "rings", detail, width: 300, height: 200 });
+    expect(Math.max(...mesh.getVertices().map((v) => v.x))).toBeCloseTo(150, 6);
+    expect(Math.max(...mesh.getVertices().map((v) => v.y))).toBeCloseTo(100, 6);
   });
 
   test("centers the image, not the mesh, on the origin", () => {
     const image = raster(8, 8, (x) => (x < 4 ? 1 : 0));
-    const xs = generateImageMesh(image, { style: "rings", detail: 8, cellSize: 1 }).getVertices().map((v) => v.x);
+    const xs = generateImageMesh(image, { style: "rings", detail: 8, width: 8, height: 8 }).getVertices().map((v) => v.x);
     expect([Math.min(...xs), Math.max(...xs)]).toEqual([-4, 0]);
   });
 
@@ -143,7 +161,7 @@ describe("generateImageMesh", () => {
     for (const style of IMAGE_MESH_STYLES) {
       expect(() => generateImageMesh(raster(8, 8, () => 0), { style, detail: 8 })).toThrow("too light");
     }
-    expect(() => generateImageMesh(ramp, { style: "rings", detail: MAX_IMAGE_DETAIL + 1 })).toThrow("detail");
+    expect(() => generateImageMesh(ramp, { style: "rings", detail: maxImageDetail(ramp) + 1 })).toThrow("detail");
     expect(() => generateImageMesh(ramp, { style: "nope" as never, detail: 8 })).toThrow("Invalid image style");
   });
 });
