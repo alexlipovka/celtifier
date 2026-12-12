@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { useStore } from "zustand";
-import type { CoonsPatchPreset } from "../core/index.ts";
+import {
+  BRAID_FRIEZE_PRESETS,
+  MAX_BRAID_ROWS,
+  MIN_BRAID_BAYS,
+  MIN_BRAID_PERIOD,
+  MIN_BRAID_ROWS,
+  PRIME_KNOT_PRESETS,
+} from "../core/index.ts";
+import type { BraidFriezePreset, CoonsPatchPreset, PrimeKnotId } from "../core/index.ts";
 import {
   DEFAULT_GENERATOR_OPTIONS,
   DEFAULT_IMAGE_GENERATOR_OPTIONS,
@@ -31,6 +39,7 @@ import {
   SymmetrySection,
   TopologySection,
 } from "./InspectorSections.tsx";
+import { formatRolfsenUnicode } from "./KnotMath.tsx";
 import { formatStrandCount } from "./studioHelpers.ts";
 
 export interface InspectorProps {
@@ -38,20 +47,20 @@ export interface InspectorProps {
   readonly fitToView: () => void;
 }
 
-interface GeneratorOptionsState {
-  matrix: GeneratorOptionsMap["matrix"];
-  polarRing: GeneratorOptionsMap["polarRing"];
-  perspective: GeneratorOptionsMap["perspective"];
-  hexagonal: GeneratorOptionsMap["hexagonal"];
-}
+type GeneratorOptionsState = {
+  [K in GeneratorKind]: GeneratorOptionsMap[K];
+};
 
-type PatternKind = GeneratorKind | "coonsPatch" | "image";
+export type PatternKind = GeneratorKind | "coonsPatch" | "image";
 
-const PATTERN_KINDS: readonly { readonly id: PatternKind; readonly label: string }[] = [
+export const PATTERN_KINDS: readonly { readonly id: PatternKind; readonly label: string }[] = [
   { id: "matrix", label: "Matrix" },
   { id: "polarRing", label: "Polar Ring" },
   { id: "perspective", label: "Perspective" },
   { id: "hexagonal", label: "Hexagonal" },
+  { id: "triangular", label: "Triangular" },
+  { id: "primeKnot", label: "Prime Knot" },
+  { id: "braidFrieze", label: "Braid Frieze" },
   { id: "coonsPatch", label: "Coons Patch" },
   { id: "image", label: "Image" },
 ];
@@ -65,6 +74,395 @@ interface CoonsSetup {
   readonly preset: CoonsPatchPreset;
 }
 
+export interface GeneratorControlsProps {
+  readonly ctx: EditorContext;
+  readonly fitToView?: () => void;
+  readonly initialOpen?: boolean;
+  readonly initialKind?: PatternKind;
+  readonly initialGenOptions?: Partial<GeneratorOptionsState>;
+}
+
+export function GeneratorControls({
+  ctx,
+  fitToView = () => {},
+  initialOpen = false,
+  initialKind = "matrix",
+  initialGenOptions,
+}: GeneratorControlsProps) {
+  const coonsStaging = useStore(ctx.transient, (s) => s.coonsDraft !== null);
+  const [generateOpen, setGenerateOpen] = useState(initialOpen);
+  const [generatorKind, setGeneratorKind] = useState<PatternKind>(initialKind);
+  const [coonsSetup, setCoonsSetup] = useState<CoonsSetup>({ rows: 4, cols: 6, preset: "rectangle" });
+  const [imageOptions, setImageOptions] = useState(DEFAULT_IMAGE_GENERATOR_OPTIONS);
+  const [genOptions, setGenOptions] = useState<GeneratorOptionsState>(() => ({
+    matrix: { ...DEFAULT_GENERATOR_OPTIONS.matrix, ...initialGenOptions?.matrix },
+    polarRing: { ...DEFAULT_GENERATOR_OPTIONS.polarRing, ...initialGenOptions?.polarRing },
+    perspective: { ...DEFAULT_GENERATOR_OPTIONS.perspective, ...initialGenOptions?.perspective },
+    hexagonal: { ...DEFAULT_GENERATOR_OPTIONS.hexagonal, ...initialGenOptions?.hexagonal },
+    triangular: { ...DEFAULT_GENERATOR_OPTIONS.triangular, ...initialGenOptions?.triangular },
+    primeKnot: { ...DEFAULT_GENERATOR_OPTIONS.primeKnot, ...initialGenOptions?.primeKnot },
+    braidFrieze: { ...DEFAULT_GENERATOR_OPTIONS.braidFrieze, ...initialGenOptions?.braidFrieze },
+  }));
+
+  const updateGenField = <K extends GeneratorKind, F extends keyof GeneratorOptionsState[K]>(
+    kind: K,
+    field: F,
+    value: GeneratorOptionsState[K][F],
+  ): void => {
+    setGenOptions((prev) => ({
+      ...prev,
+      [kind]: { ...prev[kind], [field]: value },
+    }));
+  };
+
+  const handleApplyGenerator = (): void => {
+    if (generatorKind === "coonsPatch") {
+      if (startCoonsStaging(ctx, coonsSetup).ok) {
+        fitToView();
+      }
+      return;
+    }
+    if (generatorKind === "image") {
+      return;
+    }
+    const res = applyGenerator(ctx, generatorKind, genOptions[generatorKind]);
+    if (res.ok) {
+      fitToView();
+    }
+  };
+
+  const braidPreset = genOptions.braidFrieze.preset ?? "mercat1of3";
+
+  return (
+    <section className="studio-section">
+      <button
+        type="button"
+        className="studio-section-toggle"
+        aria-expanded={generateOpen}
+        onClick={() => setGenerateOpen((open) => !open)}
+      >
+        <span>Generate</span>
+        {generateOpen ? <ChevronDownIcon /> : <ChevronRightIcon />}
+      </button>
+
+      {generateOpen && (
+        <div className="studio-section-content">
+          <label className="studio-field-row">
+            <span className="studio-field-label">Pattern</span>
+            <select
+              className="studio-select"
+              value={generatorKind}
+              disabled={coonsStaging}
+              onChange={(e) => setGeneratorKind(e.target.value as PatternKind)}
+            >
+              {PATTERN_KINDS.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {generatorKind === "matrix" && (
+            <div className="studio-grid-2">
+              <NumberField
+                label="Rows"
+                min={1}
+                max={24}
+                value={genOptions.matrix.rows}
+                onChange={(rows) => updateGenField("matrix", "rows", rows)}
+              />
+              <NumberField
+                label="Cols"
+                min={1}
+                max={24}
+                value={genOptions.matrix.cols}
+                onChange={(cols) => updateGenField("matrix", "cols", cols)}
+              />
+              <NumberField
+                label="Width"
+                min={20}
+                step={20}
+                value={genOptions.matrix.width ?? 400}
+                onChange={(width) => updateGenField("matrix", "width", width)}
+              />
+              <NumberField
+                label="Height"
+                min={20}
+                step={20}
+                value={genOptions.matrix.height ?? 300}
+                onChange={(height) => updateGenField("matrix", "height", height)}
+              />
+            </div>
+          )}
+
+          {generatorKind === "polarRing" && (
+            <div className="studio-grid-2">
+              <NumberField
+                label="Rings"
+                min={1}
+                max={16}
+                value={genOptions.polarRing.rings}
+                onChange={(rings) => updateGenField("polarRing", "rings", rings)}
+              />
+              <NumberField
+                label="Sectors"
+                min={3}
+                max={36}
+                value={genOptions.polarRing.sectors}
+                onChange={(sectors) => updateGenField("polarRing", "sectors", sectors)}
+              />
+              <NumberField
+                label="Inner R"
+                min={5}
+                step={5}
+                value={genOptions.polarRing.innerRadius ?? 50}
+                onChange={(innerRadius) => updateGenField("polarRing", "innerRadius", innerRadius)}
+              />
+              <NumberField
+                label="Outer R"
+                min={10}
+                step={10}
+                value={genOptions.polarRing.outerRadius ?? 200}
+                onChange={(outerRadius) => updateGenField("polarRing", "outerRadius", outerRadius)}
+              />
+            </div>
+          )}
+
+          {generatorKind === "perspective" && (
+            <div className="studio-grid-2">
+              <NumberField
+                label="Rows"
+                min={1}
+                max={24}
+                value={genOptions.perspective.rows}
+                onChange={(rows) => updateGenField("perspective", "rows", rows)}
+              />
+              <NumberField
+                label="Cols"
+                min={1}
+                max={24}
+                value={genOptions.perspective.cols}
+                onChange={(cols) => updateGenField("perspective", "cols", cols)}
+              />
+              <NumberField
+                label="Width"
+                min={20}
+                step={20}
+                value={genOptions.perspective.width ?? 400}
+                onChange={(width) => updateGenField("perspective", "width", width)}
+              />
+              <NumberField
+                label="Height"
+                min={20}
+                step={20}
+                value={genOptions.perspective.height ?? 300}
+                onChange={(height) => updateGenField("perspective", "height", height)}
+              />
+              <NumberField
+                label="Top Scale"
+                min={0.1}
+                max={1}
+                step={0.05}
+                value={genOptions.perspective.topScale ?? 0.5}
+                onChange={(topScale) => updateGenField("perspective", "topScale", topScale)}
+              />
+            </div>
+          )}
+
+          {generatorKind === "hexagonal" && (
+            <div className="studio-grid-2">
+              <NumberField
+                label="Rows"
+                min={1}
+                max={16}
+                value={genOptions.hexagonal.rows}
+                onChange={(rows) => updateGenField("hexagonal", "rows", rows)}
+              />
+              <NumberField
+                label="Cols"
+                min={1}
+                max={16}
+                value={genOptions.hexagonal.cols}
+                onChange={(cols) => updateGenField("hexagonal", "cols", cols)}
+              />
+              <NumberField
+                label="Radius"
+                min={8}
+                step={4}
+                value={genOptions.hexagonal.radius ?? 40}
+                onChange={(radius) => updateGenField("hexagonal", "radius", radius)}
+              />
+            </div>
+          )}
+
+          {generatorKind === "triangular" && (
+            <div className="studio-grid-2">
+              <NumberField
+                label="Rows"
+                min={1}
+                max={16}
+                value={genOptions.triangular.rows}
+                onChange={(rows) => updateGenField("triangular", "rows", rows)}
+              />
+              <NumberField
+                label="Cols"
+                min={1}
+                max={16}
+                value={genOptions.triangular.cols}
+                onChange={(cols) => updateGenField("triangular", "cols", cols)}
+              />
+              <NumberField
+                label="Side"
+                min={12}
+                step={4}
+                value={genOptions.triangular.sideLength ?? 56}
+                onChange={(sideLength) => updateGenField("triangular", "sideLength", sideLength)}
+              />
+            </div>
+          )}
+
+          {generatorKind === "primeKnot" && (
+            <>
+              <label className="studio-field-row">
+                <span className="studio-field-label">Knot</span>
+                <select
+                  className="studio-select"
+                  value={genOptions.primeKnot.knot}
+                  onChange={(e) => updateGenField("primeKnot", "knot", e.target.value as PrimeKnotId)}
+                >
+                  {PRIME_KNOT_PRESETS.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name === p.id ? formatRolfsenUnicode(p.id) : `${p.name} (${formatRolfsenUnicode(p.id)})`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <NumberField
+                label="Size"
+                min={80}
+                max={800}
+                step={20}
+                value={genOptions.primeKnot.size ?? 300}
+                onChange={(size) => updateGenField("primeKnot", "size", size)}
+              />
+            </>
+          )}
+
+          {generatorKind === "braidFrieze" && (
+            <>
+              <label className="studio-field-row">
+                <span className="studio-field-label">Preset</span>
+                <select
+                  className="studio-select"
+                  value={braidPreset}
+                  onChange={(e) => updateGenField("braidFrieze", "preset", e.target.value as BraidFriezePreset)}
+                >
+                  {BRAID_FRIEZE_PRESETS.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="studio-grid-2">
+                <NumberField
+                  label="Rows"
+                  min={MIN_BRAID_ROWS}
+                  max={MAX_BRAID_ROWS}
+                  value={genOptions.braidFrieze.rows}
+                  onChange={(rows) => updateGenField("braidFrieze", "rows", rows)}
+                />
+                <NumberField
+                  label="Bays"
+                  min={MIN_BRAID_BAYS}
+                  max={32}
+                  value={genOptions.braidFrieze.bays}
+                  onChange={(bays) => updateGenField("braidFrieze", "bays", bays)}
+                />
+                <NumberField
+                  label="Cell R"
+                  min={12}
+                  step={4}
+                  value={genOptions.braidFrieze.cellRadius ?? 36}
+                  onChange={(cellRadius) => updateGenField("braidFrieze", "cellRadius", cellRadius)}
+                />
+                {braidPreset === "periodic" && (
+                  <NumberField
+                    label="Period"
+                    min={MIN_BRAID_PERIOD}
+                    max={12}
+                    value={genOptions.braidFrieze.period ?? 3}
+                    onChange={(period) => updateGenField("braidFrieze", "period", period)}
+                  />
+                )}
+                {braidPreset !== "full" && (
+                  <NumberField
+                    label="Offset"
+                    min={0}
+                    max={16}
+                    value={genOptions.braidFrieze.offset ?? 0}
+                    onChange={(offset) => updateGenField("braidFrieze", "offset", offset)}
+                  />
+                )}
+              </div>
+            </>
+          )}
+
+          {generatorKind === "coonsPatch" && !coonsStaging && (
+            <>
+              <div className="studio-grid-2">
+                <NumberField
+                  label="Rows"
+                  min={1}
+                  max={24}
+                  value={coonsSetup.rows}
+                  onChange={(rows) => setCoonsSetup((prev) => ({ ...prev, rows }))}
+                />
+                <NumberField
+                  label="Cols"
+                  min={1}
+                  max={24}
+                  value={coonsSetup.cols}
+                  onChange={(cols) => setCoonsSetup((prev) => ({ ...prev, cols }))}
+                />
+              </div>
+              <Segmented
+                label="Preset"
+                options={COONS_PRESET_OPTIONS}
+                columns={3}
+                value={coonsSetup.preset}
+                onChange={(preset) => setCoonsSetup((prev) => ({ ...prev, preset }))}
+              />
+            </>
+          )}
+
+          {generatorKind === "image" && (
+            <ImageGeneratorControls
+              ctx={ctx}
+              options={imageOptions}
+              setOptions={setImageOptions}
+              onApplied={fitToView}
+            />
+          )}
+
+          {coonsStaging && <CoonsStagingControls ctx={ctx} onApplied={fitToView} />}
+
+          {!coonsStaging && generatorKind !== "image" && (
+            <button
+              type="button"
+              className="studio-btn studio-btn-primary studio-btn-block"
+              onClick={handleApplyGenerator}
+            >
+              {generatorKind === "coonsPatch" ? "Start Staging" : "Generate"}
+            </button>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function Inspector({ ctx, fitToView }: InspectorProps) {
   const viewMode = useStore(ctx.ui, (s) => s.viewMode);
   const inspectorOpen = useStore(ctx.ui, (s) => s.inspectorOpen);
@@ -76,20 +474,8 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
   const showGrid = useStore(ctx.ui, (s) => s.showGrid);
   const showFabricationOutlines = useStore(ctx.ui, (s) => s.showFabricationOutlines);
 
-  const coonsStaging = useStore(ctx.transient, (s) => s.coonsDraft !== null);
   const loopCount = useStore(ctx.doc, (s) => s.getDerived().topology.loopCount);
   const singleStrandAvailable = useStore(ctx.doc, (s) => canMakeSingleStrand(s.getDerived()));
-
-  const [generateOpen, setGenerateOpen] = useState(false);
-  const [generatorKind, setGeneratorKind] = useState<PatternKind>("matrix");
-  const [coonsSetup, setCoonsSetup] = useState<CoonsSetup>({ rows: 4, cols: 6, preset: "rectangle" });
-  const [imageOptions, setImageOptions] = useState(DEFAULT_IMAGE_GENERATOR_OPTIONS);
-  const [genOptions, setGenOptions] = useState<GeneratorOptionsState>(() => ({
-    matrix: { ...DEFAULT_GENERATOR_OPTIONS.matrix },
-    polarRing: { ...DEFAULT_GENERATOR_OPTIONS.polarRing },
-    perspective: { ...DEFAULT_GENERATOR_OPTIONS.perspective },
-    hexagonal: { ...DEFAULT_GENERATOR_OPTIONS.hexagonal },
-  }));
 
   const panelRef = useRef<HTMLElement | null>(null);
 
@@ -138,33 +524,6 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
     );
   }
 
-  const updateGenField = <K extends GeneratorKind, F extends keyof GeneratorOptionsState[K]>(
-    kind: K,
-    field: F,
-    value: GeneratorOptionsState[K][F],
-  ): void => {
-    setGenOptions((prev) => ({
-      ...prev,
-      [kind]: { ...prev[kind], [field]: value },
-    }));
-  };
-
-  const handleApplyGenerator = (): void => {
-    if (generatorKind === "coonsPatch") {
-      if (startCoonsStaging(ctx, coonsSetup).ok) {
-        fitToView();
-      }
-      return;
-    }
-    if (generatorKind === "image") {
-      return;
-    }
-    const res = applyGenerator(ctx, generatorKind, genOptions[generatorKind]);
-    if (res.ok) {
-      fitToView();
-    }
-  };
-
   return (
     <aside ref={panelRef} className="studio-panel studio-inspector" aria-label="Inspector">
       <header className="studio-inspector-header">
@@ -198,219 +557,7 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
       <div className="studio-inspector-body">
         {viewMode === "3d" && <Extrusion3dSection ctx={ctx} />}
 
-        <section className="studio-section">
-          <button
-            type="button"
-            className="studio-section-toggle"
-            aria-expanded={generateOpen}
-            onClick={() => setGenerateOpen((open) => !open)}
-          >
-            <span>Generate</span>
-            {generateOpen ? <ChevronDownIcon /> : <ChevronRightIcon />}
-          </button>
-
-          {generateOpen && (
-            <div className="studio-section-content">
-              <label className="studio-field-row">
-                <span className="studio-field-label">Pattern</span>
-                <select
-                  className="studio-select"
-                  value={generatorKind}
-                  disabled={coonsStaging}
-                  onChange={(e) => setGeneratorKind(e.target.value as PatternKind)}
-                >
-                  {PATTERN_KINDS.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              {generatorKind === "matrix" && (
-                <div className="studio-grid-2">
-                  <NumberField
-                    label="Rows"
-                    min={1}
-                    max={24}
-                    value={genOptions.matrix.rows}
-                    onChange={(rows) => updateGenField("matrix", "rows", rows)}
-                  />
-                  <NumberField
-                    label="Cols"
-                    min={1}
-                    max={24}
-                    value={genOptions.matrix.cols}
-                    onChange={(cols) => updateGenField("matrix", "cols", cols)}
-                  />
-                  <NumberField
-                    label="Width"
-                    min={20}
-                    step={20}
-                    value={genOptions.matrix.width ?? 400}
-                    onChange={(width) => updateGenField("matrix", "width", width)}
-                  />
-                  <NumberField
-                    label="Height"
-                    min={20}
-                    step={20}
-                    value={genOptions.matrix.height ?? 300}
-                    onChange={(height) => updateGenField("matrix", "height", height)}
-                  />
-                </div>
-              )}
-
-              {generatorKind === "polarRing" && (
-                <div className="studio-grid-2">
-                  <NumberField
-                    label="Rings"
-                    min={1}
-                    max={16}
-                    value={genOptions.polarRing.rings}
-                    onChange={(rings) => updateGenField("polarRing", "rings", rings)}
-                  />
-                  <NumberField
-                    label="Sectors"
-                    min={3}
-                    max={36}
-                    value={genOptions.polarRing.sectors}
-                    onChange={(sectors) => updateGenField("polarRing", "sectors", sectors)}
-                  />
-                  <NumberField
-                    label="Inner R"
-                    min={5}
-                    step={5}
-                    value={genOptions.polarRing.innerRadius ?? 50}
-                    onChange={(innerRadius) => updateGenField("polarRing", "innerRadius", innerRadius)}
-                  />
-                  <NumberField
-                    label="Outer R"
-                    min={10}
-                    step={10}
-                    value={genOptions.polarRing.outerRadius ?? 200}
-                    onChange={(outerRadius) => updateGenField("polarRing", "outerRadius", outerRadius)}
-                  />
-                </div>
-              )}
-
-              {generatorKind === "perspective" && (
-                <div className="studio-grid-2">
-                  <NumberField
-                    label="Rows"
-                    min={1}
-                    max={24}
-                    value={genOptions.perspective.rows}
-                    onChange={(rows) => updateGenField("perspective", "rows", rows)}
-                  />
-                  <NumberField
-                    label="Cols"
-                    min={1}
-                    max={24}
-                    value={genOptions.perspective.cols}
-                    onChange={(cols) => updateGenField("perspective", "cols", cols)}
-                  />
-                  <NumberField
-                    label="Width"
-                    min={20}
-                    step={20}
-                    value={genOptions.perspective.width ?? 400}
-                    onChange={(width) => updateGenField("perspective", "width", width)}
-                  />
-                  <NumberField
-                    label="Height"
-                    min={20}
-                    step={20}
-                    value={genOptions.perspective.height ?? 300}
-                    onChange={(height) => updateGenField("perspective", "height", height)}
-                  />
-                  <NumberField
-                    label="Top Scale"
-                    min={0.1}
-                    max={1}
-                    step={0.05}
-                    value={genOptions.perspective.topScale ?? 0.5}
-                    onChange={(topScale) => updateGenField("perspective", "topScale", topScale)}
-                  />
-                </div>
-              )}
-
-              {generatorKind === "hexagonal" && (
-                <div className="studio-grid-2">
-                  <NumberField
-                    label="Rows"
-                    min={1}
-                    max={16}
-                    value={genOptions.hexagonal.rows}
-                    onChange={(rows) => updateGenField("hexagonal", "rows", rows)}
-                  />
-                  <NumberField
-                    label="Cols"
-                    min={1}
-                    max={16}
-                    value={genOptions.hexagonal.cols}
-                    onChange={(cols) => updateGenField("hexagonal", "cols", cols)}
-                  />
-                  <NumberField
-                    label="Radius"
-                    min={8}
-                    step={4}
-                    value={genOptions.hexagonal.radius ?? 40}
-                    onChange={(radius) => updateGenField("hexagonal", "radius", radius)}
-                  />
-                </div>
-              )}
-
-              {generatorKind === "coonsPatch" && !coonsStaging && (
-                <>
-                  <div className="studio-grid-2">
-                    <NumberField
-                      label="Rows"
-                      min={1}
-                      max={24}
-                      value={coonsSetup.rows}
-                      onChange={(rows) => setCoonsSetup((prev) => ({ ...prev, rows }))}
-                    />
-                    <NumberField
-                      label="Cols"
-                      min={1}
-                      max={24}
-                      value={coonsSetup.cols}
-                      onChange={(cols) => setCoonsSetup((prev) => ({ ...prev, cols }))}
-                    />
-                  </div>
-                  <Segmented
-                    label="Preset"
-                    options={COONS_PRESET_OPTIONS}
-                    columns={3}
-                    value={coonsSetup.preset}
-                    onChange={(preset) => setCoonsSetup((prev) => ({ ...prev, preset }))}
-                  />
-                </>
-              )}
-
-              {generatorKind === "image" && (
-                <ImageGeneratorControls
-                  ctx={ctx}
-                  options={imageOptions}
-                  setOptions={setImageOptions}
-                  onApplied={fitToView}
-                />
-              )}
-
-              {coonsStaging && <CoonsStagingControls ctx={ctx} onApplied={fitToView} />}
-
-              {!coonsStaging && generatorKind !== "image" && (
-                <button
-                  type="button"
-                  className="studio-btn studio-btn-primary studio-btn-block"
-                  onClick={handleApplyGenerator}
-                >
-                  {generatorKind === "coonsPatch" ? "Start Staging" : "Generate"}
-                </button>
-              )}
-            </div>
-          )}
-        </section>
+        <GeneratorControls ctx={ctx} fitToView={fitToView} />
 
         <RibbonSection ctx={ctx} />
         <AppearanceSection ctx={ctx} />

@@ -1,14 +1,18 @@
 import {
   DEFAULT_IMAGE_TONE,
+  generateBraidFriezeMesh,
   generateHexagonalMesh,
   generateImageMesh,
   generateMatrixMesh,
   generatePerspectiveMesh,
   generatePolarRingMesh,
+  generatePrimeKnotMesh,
+  generateTriangularMesh,
   imageGridSize,
   meshToProjectData,
 } from "../../core/index.ts";
 import type {
+  BraidFriezeMeshOptions,
   HalfEdgeMesh,
   HexagonalMeshOptions,
   ImageMeshOptions,
@@ -16,20 +20,33 @@ import type {
   MatrixMeshOptions,
   PerspectiveMeshOptions,
   PolarRingMeshOptions,
+  PrimeKnotMeshOptions,
   ProjectData,
   ProjectGeneratorMetadata,
+  TriangularMeshOptions,
+  Vec2,
 } from "../../core/index.ts";
 import type { EditorContext } from "../index.ts";
 import { getImagePlacement } from "../referenceImage.ts";
 import type { ImagePlacement, ReferenceImage } from "../referenceImage.ts";
 
-export type GeneratorKind = "matrix" | "polarRing" | "perspective" | "hexagonal";
+export type GeneratorKind =
+  | "matrix"
+  | "polarRing"
+  | "perspective"
+  | "hexagonal"
+  | "triangular"
+  | "primeKnot"
+  | "braidFrieze";
 
 export interface GeneratorOptionsMap {
   readonly matrix: MatrixMeshOptions;
   readonly polarRing: PolarRingMeshOptions;
   readonly perspective: PerspectiveMeshOptions;
   readonly hexagonal: HexagonalMeshOptions;
+  readonly triangular: TriangularMeshOptions;
+  readonly primeKnot: PrimeKnotMeshOptions;
+  readonly braidFrieze: BraidFriezeMeshOptions;
 }
 
 export type ApplyGeneratorResult =
@@ -46,6 +63,9 @@ export const DEFAULT_GENERATOR_OPTIONS: {
   polarRing: { rings: 2, sectors: 6, innerRadius: 50, outerRadius: 200, center: { x: 0, y: 0 } },
   perspective: { rows: 3, cols: 4, width: 400, height: 300, margin: 0, topScale: 0.5 },
   hexagonal: { rows: 3, cols: 3, radius: 40 },
+  triangular: { rows: 3, cols: 4, sideLength: 56 },
+  primeKnot: { knot: "3_1", size: 300 },
+  braidFrieze: { rows: 2, bays: 8, preset: "mercat1of3", period: 3, offset: 0, cellRadius: 36 },
 };
 
 function computeCenteredRectOrigin(width: number | undefined, height: number | undefined) {
@@ -77,6 +97,17 @@ function centerMeshVerticesAtOrigin(mesh: HalfEdgeMesh): void {
   }
 }
 
+function buildOriginCenteredMesh<T extends { readonly origin?: Vec2 }>(
+  opts: T,
+  generate: (resolved: T & { readonly origin: Vec2 }) => HalfEdgeMesh,
+): HalfEdgeMesh {
+  const mesh = generate({ ...opts, origin: opts.origin ?? { x: 0, y: 0 } });
+  if (opts.origin === undefined) {
+    centerMeshVerticesAtOrigin(mesh);
+  }
+  return mesh;
+}
+
 function buildMeshForGenerator<K extends GeneratorKind>(
   kind: K,
   options: GeneratorOptionsMap[K],
@@ -103,17 +134,19 @@ function buildMeshForGenerator<K extends GeneratorKind>(
         origin: opts.origin ?? computeCenteredRectOrigin(opts.width, opts.height),
       });
     }
-    case "hexagonal": {
-      const opts = options as HexagonalMeshOptions;
-      const mesh = generateHexagonalMesh({
+    case "hexagonal":
+      return buildOriginCenteredMesh(options as HexagonalMeshOptions, generateHexagonalMesh);
+    case "triangular":
+      return buildOriginCenteredMesh(options as TriangularMeshOptions, generateTriangularMesh);
+    case "primeKnot": {
+      const opts = options as PrimeKnotMeshOptions;
+      return generatePrimeKnotMesh({
         ...opts,
         origin: opts.origin ?? { x: 0, y: 0 },
       });
-      if (opts.origin === undefined) {
-        centerMeshVerticesAtOrigin(mesh);
-      }
-      return mesh;
     }
+    case "braidFrieze":
+      return buildOriginCenteredMesh(options as BraidFriezeMeshOptions, generateBraidFriezeMesh);
   }
 }
 
