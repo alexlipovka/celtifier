@@ -515,9 +515,7 @@ const INTERLACED_CASES = [
     cornerStyle,
     cornerJoin,
   })),
-)
-  // The inner rail spikes at these corners, which leaves part of the gap uncut.
-  .filter((c) => !(c.name === "polar" && c.strandStyle === "straight" && c.cornerStyle === "sharp"));
+);
 
 describe("buildKnotFabricationOutlines — interlaced ribbon style", () => {
   test.each(INTERLACED_CASES)(

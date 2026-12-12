@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import * as coreExports from "../../index.ts";
-import { CORNER_STYLES } from "../../curves/index.ts";
+import { CORNER_STYLES, MAX_RIBBON_WIDTH, STRAND_STYLES } from "../../curves/index.ts";
 import {
   createCoonsPatchPreset,
   generateCoonsPatchMesh,
@@ -140,6 +140,44 @@ function materialLayersAt(
     entries.forEach((bottom, i) => layers.push({ bottom, top: exits[i]! }));
   }
   return layers.sort((m, n) => m.bottom - n.bottom);
+}
+
+type FacePoint = Readonly<Record<"x" | "y" | "z", number>>;
+
+/** Points of a `step` grid where two shells share space, or one shell overlaps itself. */
+function findOverlaps(shells: readonly TriangleMesh[], step: number): { x: number; y: number }[] {
+  const columns = new Map<string, { x: number; y: number; faces: { z: number; enters: boolean }[] }>();
+  // Uneven offsets keep the grid off triangle edges.
+  const [x0, y0] = [0.00713, 0.00379];
+  for (const { positions: p, indices } of shells) {
+    for (let t = 0; t < indices.length; t += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => {
+        const at = indices[t + k]! * 3;
+        return { x: p[at]!, y: p[at + 1]!, z: p[at + 2]! };
+      }) as [FacePoint, FacePoint, FacePoint];
+      const area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+      if (Math.abs(area) < 1e-9) continue;
+      const [minX, maxX] = [Math.min(a.x, b.x, c.x), Math.max(a.x, b.x, c.x)];
+      const [minY, maxY] = [Math.min(a.y, b.y, c.y), Math.max(a.y, b.y, c.y)];
+      for (let i = Math.ceil((minX - x0) / step); i * step + x0 <= maxX; i++) {
+        for (let j = Math.ceil((minY - y0) / step); j * step + y0 <= maxY; j++) {
+          const [x, y] = [i * step + x0, j * step + y0];
+          const v = ((x - a.x) * (c.y - a.y) - (c.x - a.x) * (y - a.y)) / area;
+          const w = ((b.x - a.x) * (y - a.y) - (x - a.x) * (b.y - a.y)) / area;
+          if (v < 0 || w < 0 || v + w > 1) continue;
+          const column = columns.get(`${i},${j}`) ?? { x, y, faces: [] };
+          columns.set(`${i},${j}`, column);
+          column.faces.push({ z: a.z + v * (b.z - a.z) + w * (c.z - a.z), enters: area < 0 });
+        }
+      }
+    }
+  }
+  return [...columns.values()]
+    .filter(({ faces }) => {
+      let depth = 0;
+      return faces.sort((m, n) => m.z - n.z).some(({ enters }) => (depth += enters ? 1 : -1) > 1);
+    })
+    .map(({ x, y }) => ({ x, y }));
 }
 
 describe("mesh3d — options & empty mesh", () => {
@@ -612,6 +650,37 @@ describe("mesh3d — ribbonStyle mapping (solid, outlined, double, interlaced)",
     }
   });
 
+  test.each([...STRAND_STYLES])("interlaced rails with sharp corners never share space: %s strands", (strandStyle) => {
+    const mesh = generatePolarRingMesh({ rings: 2, sectors: 8, innerRadius: 40, outerRadius: 160 });
+    const topology = solveKnot(mesh);
+    const geometry = buildKnotGeometry(mesh, topology, { ribbonWidth: 12, cornerStyle: "sharp", strandStyle });
+    for (const cornerJoin of ["round", "miter"] as const) {
+      const { strands } = buildKnotMesh3d(geometry, {
+        profile: "flat",
+        ribbonStroke: { ribbonStyle: "interlaced", doubleGapRatio: 0.4, cornerJoin },
+        topology,
+      });
+      const shells = strands.flatMap((s) => s.shells);
+      expect(findOverlaps(shells, 0.25)).toEqual([]);
+      // The grid is fine enough to find a rail that overlaps a copy of itself.
+      expect(findOverlaps([...shells, shells[0]!], 0.25).length).toBeGreaterThan(100);
+    }
+  });
+
+  test("interlaced rails survive a ribbon far too wide for the mesh", () => {
+    const mesh = generatePerspectiveMesh({ rows: 2, cols: 3, width: 90, height: 67.5 });
+    const topology = solveKnot(mesh);
+    for (const strandStyle of STRAND_STYLES) {
+      const geometry = buildKnotGeometry(mesh, topology, {
+        ribbonWidth: MAX_RIBBON_WIDTH,
+        cornerStyle: "sharp",
+        strandStyle,
+      });
+      const { bounds } = buildKnotMesh3d(geometry, { ribbonStroke: { ribbonStyle: "interlaced" }, topology });
+      expect(Object.values(bounds!).every(Number.isFinite)).toBe(true);
+    }
+  });
+
   const shallowMesh = generateMatrixMesh({ rows: 3, cols: 4, width: 400, height: 80 });
   const interlacedWeaves = [
     {
@@ -651,6 +720,15 @@ describe("mesh3d — ribbonStyle mapping (solid, outlined, double, interlaced)",
       strandStyle: "straight" as const,
       maxSinCross: 1,
     },
+    ...STRAND_STYLES.map((strandStyle) => ({
+      name: `sharp corners next to crossings, ${strandStyle} strands`,
+      mesh: generatePolarRingMesh({ rings: 2, sectors: 8, innerRadius: 40, outerRadius: 160 }),
+      ribbonWidth: 12,
+      doubleGapRatio: 0.4,
+      cornerStyle: "sharp" as const,
+      strandStyle,
+      maxSinCross: 1,
+    })),
   ];
 
   for (const weave of interlacedWeaves) {

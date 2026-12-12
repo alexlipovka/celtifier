@@ -1,7 +1,8 @@
+import type { CrossingParity } from "../knot/index.ts";
 import { add, cross, dot, lerp, normalize, scale, sub } from "../math/index.ts";
 import type { Vec2 } from "../math/index.ts";
 import { pointAtArcLen, wrapArcLen } from "../ribbon/index.ts";
-import type { InterlacedKnotGeometry, InterlacedRailCurve } from "../ribbon/index.ts";
+import type { ArcLengthLoop, InterlacedKnotGeometry, InterlacedRailCurve } from "../ribbon/index.ts";
 import type { MeshQualityConfig } from "./params.ts";
 import { buildCrossSectionProfile } from "./profiles.ts";
 import { buildSweepRingsForSpans, sweepRingsWithProfile, type SpanSample } from "./sweep.ts";
@@ -11,6 +12,15 @@ const CORNER_COS = Math.cos(Math.PI / 6);
 const MAX_SKEW = 4;
 /** Share of the free run between two crossed rails added to each plateau, to absorb curvature. */
 const PLATEAU_MARGIN = 0.1;
+/** Closest spacing of rail points that gets a ring each, in rail half-widths; a turn between closer rings pinches them. */
+const MIN_RING_SPACING = 0.2;
+
+/** One of the two rails that meet at a bridge. */
+interface RailPassage {
+  readonly rail: InterlacedRailCurve;
+  readonly arcLen: number;
+  readonly parity: CrossingParity;
+}
 
 /** A stretch of rail held at one height while it crosses another; `skew` aligns it with that rail. */
 interface Plateau {
@@ -21,6 +31,7 @@ interface Plateau {
 }
 
 interface RailVertex {
+  /** Runs on past the loop's seam when the first vertex is not on it. */
   readonly s: number;
   readonly pt: Vec2;
   readonly tanIn: Vec2;
@@ -35,7 +46,7 @@ function directionAt(rail: InterlacedRailCurve, arcLen: number, reach: number): 
 
 function buildPlateaus(
   rail: InterlacedRailCurve,
-  railsByBridge: ReadonlyMap<number, readonly { rail: InterlacedRailCurve; arcLen: number }[]>,
+  railsByBridge: ReadonlyMap<number, readonly RailPassage[]>,
   halfWidth: number,
   weaveHeight: number,
 ): Plateau[] {
@@ -44,7 +55,7 @@ function buildPlateaus(
     const tangent = directionAt(rail, c.arcLen, halfWidth);
     const other = railsByBridge
       .get(c.bridgeIndex)!
-      .find((p) => p.rail !== rail || p.arcLen !== c.arcLen)!;
+      .find((p) => p.parity !== c.parity)!;
     const otherTangent = directionAt(other.rail, other.arcLen, halfWidth);
     const sin = cross(tangent, otherTangent);
     const cos = dot(tangent, otherTangent);
@@ -114,13 +125,47 @@ function waveKnots(
   });
 }
 
+interface RailPoint {
+  readonly s: number;
+  readonly pt: Vec2;
+}
+
+/** The rail's points thinned out to at least `minSpacing`, keeping the sharpest turn of those too close together. */
+function spaceOutPoints({ points, arcLengths, loopLen }: ArcLengthLoop, minSpacing: number): RailPoint[] {
+  const n = points.length;
+  const sharpness = points.map((pt, i) => {
+    const dirIn = normalize(sub(pt, points[(i - 1 + n) % n]!));
+    const dirOut = normalize(sub(points[(i + 1) % n]!, pt));
+    return -dot(dirIn, dirOut);
+  });
+  const kept: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const last = kept[kept.length - 1];
+    if (last === undefined || arcLengths[i]! - arcLengths[last]! >= minSpacing) {
+      kept.push(i);
+    } else if (sharpness[i]! > sharpness[last]!) {
+      kept[kept.length - 1] = i;
+    }
+  }
+  const [first, last] = [kept[0]!, kept[kept.length - 1]!];
+  if (kept.length > 1 && arcLengths[first]! + loopLen - arcLengths[last]! < minSpacing) {
+    if (sharpness[last]! > sharpness[first]!) kept.shift();
+    else kept.pop();
+  }
+  const spaced = kept.length >= 3 ? kept : points.map((_, i) => i);
+  return spaced.map((i) => ({ s: arcLengths[i]!, pt: points[i]! }));
+}
+
 function buildRailVertices(
   rail: InterlacedRailCurve,
   knots: readonly { readonly s: number; readonly endsSpan: boolean }[],
+  minSpacing: number,
 ): RailVertex[] {
-  const { points, arcLengths, loopLen } = rail;
+  const { loopLen } = rail;
+  const spaced = spaceOutPoints(rail, minSpacing);
+  const points = spaced.map(({ pt }) => pt);
   const n = points.length;
-  const vertices: RailVertex[] = points.map((pt, i) => {
+  const vertices: RailVertex[] = spaced.map(({ s, pt }, i) => {
     const prev = points[(i - 1 + n) % n]!;
     const next = points[(i + 1) % n]!;
     const dirIn = normalize(sub(pt, prev));
@@ -128,7 +173,7 @@ function buildRailVertices(
     const isCorner = dot(dirIn, dirOut) < CORNER_COS;
     const smooth = isCorner ? dirIn : normalize(sub(next, prev));
     return {
-      s: arcLengths[i]!,
+      s,
       pt,
       tanIn: smooth,
       tanOut: isCorner ? dirOut : smooth,
@@ -137,13 +182,16 @@ function buildRailVertices(
   });
 
   const eps = loopLen * 1e-7;
-  const sortedKnots = [...knots].sort((a, b) => a.s - b.s);
+  const start = vertices[0]!.s;
+  const sortedKnots = knots
+    .map((knot) => (knot.s < start ? { ...knot, s: knot.s + loopLen } : knot))
+    .sort((a, b) => a.s - b.s);
   const out: RailVertex[] = [];
   let next = 0;
   for (let i = 0; i < n; i++) {
     const a = vertices[i]!;
     const b = vertices[(i + 1) % n]!;
-    const endS = i + 1 < n ? b.s : loopLen;
+    const endS = i + 1 < n ? b.s : start + loopLen;
     out.push(a);
     for (; next < sortedKnots.length && sortedKnots[next]!.s < endS; next++) {
       const { s, endsSpan } = sortedKnots[next]!;
@@ -165,9 +213,10 @@ function buildRailSpans(
   rail: InterlacedRailCurve,
   plateaus: readonly Plateau[],
   waveSteps: number,
+  halfWidth: number,
 ): SpanSample[][] {
   const { loopLen } = rail;
-  const vertices = buildRailVertices(rail, waveKnots(plateaus, loopLen, waveSteps));
+  const vertices = buildRailVertices(rail, waveKnots(plateaus, loopLen, waveSteps), MIN_RING_SPACING * halfWidth);
   const toSample = (v: RailVertex, tan: Vec2): SpanSample => ({
     x: v.pt.x,
     y: v.pt.y,
@@ -175,7 +224,7 @@ function buildRailSpans(
     ty: tan.y,
     // Upright cross-sections keep the rail's vertical thickness constant on steep transitions.
     tz: 0,
-    ...evalWave(plateaus, loopLen, v.s),
+    ...evalWave(plateaus, loopLen, wrapArcLen(v.s, loopLen)),
   });
 
   const first = Math.max(0, vertices.findIndex((v) => v.endsSpan));
@@ -207,11 +256,11 @@ export function sweepInterlacedRailMeshes(
   const { railHalfWidth, railWidth } = interlaced.metrics;
   const section = buildCrossSectionProfile(profile, railHalfWidth, thickness * 0.5, radialSegments);
 
-  const railsByBridge = new Map<number, { rail: InterlacedRailCurve; arcLen: number }[]>();
+  const railsByBridge = new Map<number, RailPassage[]>();
   for (const rail of interlaced.rails) {
     for (const crossing of rail.subCrossings) {
       const pair = railsByBridge.get(crossing.bridgeIndex) ?? [];
-      pair.push({ rail, arcLen: crossing.arcLen });
+      pair.push({ rail, arcLen: crossing.arcLen, parity: crossing.parity });
       railsByBridge.set(crossing.bridgeIndex, pair);
     }
   }
@@ -222,7 +271,7 @@ export function sweepInterlacedRailMeshes(
     shells.set(rail.strandId, strandShells);
     if (rail.points.length < 3) continue;
     const plateaus = buildPlateaus(rail, railsByBridge, railHalfWidth, weaveHeight);
-    const spans = buildRailSpans(rail, plateaus, Math.max(6, quality.minSamplesPerSpan));
+    const spans = buildRailSpans(rail, plateaus, Math.max(6, quality.minSamplesPerSpan), railHalfWidth);
     const rings = buildSweepRingsForSpans(spans, railWidth, quality);
     if (rings.length >= 3) {
       strandShells.push(sweepRingsWithProfile(rings, section, 0));
