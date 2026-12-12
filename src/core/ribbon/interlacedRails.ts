@@ -141,6 +141,8 @@ const MIN_OFFSET_SCALE = 0.04;
 const POINT_DEDUP_EPS = 1e-9;
 const INTERSECTION_EPS = 1e-6;
 const DISJOINT_BOX_PAD = 1e-3;
+/** How far from a corner its two inner offsets may meet, in multiples of the rail offset. */
+const MAX_INNER_JOIN_REACH = 6;
 const RAIL_SIDES: readonly RailSide[] = [1, -1];
 
 function clamp(v: number, min: number, max: number): number {
@@ -328,6 +330,31 @@ function trimInnerHead(samples: RailSample[], corner: Vec2, bisect: Vec2): RailS
   return out;
 }
 
+/**
+ * Cut the offsets on either side of an inner corner where they intersect, or return null when they never meet.
+ * Trimming each one at the corner's bisector leaves a jog, because uneven sides cross the bisector at different points.
+ */
+function joinInnerCorner(
+  tail: readonly RailSample[],
+  head: readonly RailSample[],
+  corner: Vec2,
+  maxReach: number,
+): { tail: RailSample[]; head: RailSample[] } | null {
+  const inReach = (s: RailSample): boolean => dist(s.pt, corner) < maxReach;
+  for (let a = tail.length - 2; a >= 0 && inReach(tail[a + 1]!); a--) {
+    for (let b = 0; b + 1 < head.length && inReach(head[b]!); b++) {
+      const pt = segmentSegmentIntersection(tail[a]!.pt, tail[a + 1]!.pt, head[b]!.pt, head[b + 1]!.pt);
+      if (pt) {
+        return {
+          tail: [...tail.slice(0, a + 1), { pt, centerArcLen: tail[a + 1]!.centerArcLen }],
+          head: [{ pt, centerArcLen: head[b]!.centerArcLen }, ...head.slice(b + 1)],
+        };
+      }
+    }
+  }
+  return null;
+}
+
 function buildRailForStrandSide(
   strand: StrandCurve,
   strandIndex: number,
@@ -439,6 +466,20 @@ function buildRailForStrandSide(
         outerExtras[j] = arcPts;
       }
     } else {
+      const joined =
+        prevIdx === j
+          ? null
+          : joinInnerCorner(
+              railSpans[prevIdx]!,
+              railSpans[j]!,
+              corner,
+              MAX_INNER_JOIN_REACH * railOffset,
+            );
+      if (joined) {
+        railSpans[prevIdx] = joined.tail;
+        railSpans[j] = joined.head;
+        continue;
+      }
       const tSum = add(tIn, tOut);
       const bisect =
         len(tSum) > 1e-6 ? normalize(tSum) : normalize(scale(sub(nIn, nOut), side));

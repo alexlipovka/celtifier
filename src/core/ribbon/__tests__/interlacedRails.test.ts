@@ -10,7 +10,7 @@ import {
   generatePrimeKnotMesh,
 } from "../../generators/index.ts";
 import { solveKnot } from "../../knot/index.ts";
-import { dist, pointToSegmentDistance } from "../../math/index.ts";
+import { cross, dist, dot, pointToSegmentDistance, sub } from "../../math/index.ts";
 import type { Vec2 } from "../../math/index.ts";
 import {
   buildKnotGeometry,
@@ -277,6 +277,34 @@ describe("buildInterlacedRailGeometry — knots & links", () => {
         }
       }
     }
+  });
+
+  test("rails turn uneven corners without doubling back", () => {
+    const mesh = generatePrimeKnotMesh({ knot: "6_2", size: 300 });
+    const topology = solveKnot(mesh);
+    const jogs: string[] = [];
+    for (const cornerStyle of ["sharp", "pinched", "pike"] as const) {
+      for (const cornerJoin of ["round", "miter"] as const) {
+        const geometry = buildKnotGeometry(mesh, topology, { ribbonWidth: 10, crossingGap: 4, cornerStyle });
+        const { rails } = buildInterlacedRailGeometry(geometry, { cornerJoin, topology });
+        for (const { points } of rails) {
+          const at = (i: number) => points[i % points.length]!;
+          const turnAt = (i: number) => {
+            const a = sub(at(i + 1), at(i));
+            const b = sub(at(i + 2), at(i + 1));
+            return (Math.atan2(cross(a, b), dot(a, b)) * 180) / Math.PI;
+          };
+          points.forEach((_, i) => {
+            const [turn, next] = [turnAt(i), turnAt(i + 1)];
+            if (turn * next < 0 && Math.min(Math.abs(turn), Math.abs(next)) > 15) {
+              const { x, y } = at(i + 1);
+              jogs.push(`${cornerStyle}/${cornerJoin} at ${x.toFixed(1)},${y.toFixed(1)}`);
+            }
+          });
+        }
+      }
+    }
+    expect(jogs).toEqual([]);
   });
 
   test("over-bridges stay strictly shorter than distance to adjacent under-crossings' halos and handle zero crossingGap", () => {

@@ -8,6 +8,7 @@ import {
   generateMatrixMesh,
   generatePerspectiveMesh,
   generatePolarRingMesh,
+  generatePrimeKnotMesh,
 } from "../../generators/index.ts";
 import { solveKnot, solveSingleStrand } from "../../knot/index.ts";
 import type { CubicBezier, Vec2 } from "../../math/index.ts";
@@ -564,6 +565,25 @@ describe("buildKnotFabricationOutlines — interlaced ribbon style", () => {
       }
     },
   );
+
+  test("keeps narrowly spaced rails apart at uneven mitered corners", () => {
+    const mesh = generatePrimeKnotMesh({ knot: "6_2", size: 300 });
+    const topology = solveKnot(mesh);
+    const geometry = buildKnotGeometry(mesh, topology, {
+      ribbonWidth: 10,
+      crossingGap: 4,
+      cornerStyle: "sharp",
+    });
+    const res = buildKnotFabricationOutlines(geometry, {
+      ribbonStroke: { ribbonStyle: "interlaced", doubleGapRatio: 0.15 },
+      cornerJoin: "miter",
+      topology,
+    });
+    const pieces = res.strands.flatMap((s) => s.layers[0]!.polygons);
+    assertValidPolygons(pieces);
+    expect(pieces).toHaveLength(4 * topology.crossings.length);
+    expect(pieces.flatMap((p) => p.holes)).toEqual([]);
+  });
 
   test("leaves no pinholes or pinched contours where zero-gap rails of one outline meet", () => {
     for (const mergeSilhouette of [false, true]) {
