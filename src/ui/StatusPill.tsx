@@ -59,6 +59,7 @@ export function StatusPill({ ctx, children }: StatusPillProps) {
         state.pinnedStrandId !== prevState.pinnedStrandId ||
         state.activeTool !== prevState.activeTool ||
         state.drawMode !== prevState.drawMode ||
+        state.sketchMode !== prevState.sketchMode ||
         state.breaklineMode !== prevState.breaklineMode
       ) {
         syncTransientReadout();

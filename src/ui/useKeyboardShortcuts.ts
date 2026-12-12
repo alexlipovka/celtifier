@@ -44,6 +44,7 @@ const NON_TEXT_INPUT_TYPES = new Set([
 const SINGLE_KEY_TOOL_MAP: Readonly<Record<string, EditorTool>> = {
   v: "select",
   d: "draw",
+  s: "sketch",
   b: "breakline",
   x: "deleteFace",
   e: "extrude",

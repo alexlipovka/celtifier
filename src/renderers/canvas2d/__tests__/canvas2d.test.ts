@@ -13,6 +13,7 @@ import {
   solveKnot,
 } from "../../../core/index.ts";
 import { exportProjectSvg } from "../../../editor/exportController.ts";
+import { readProjectSketch } from "../../../editor/sketchProject.ts";
 import { createInitialProject } from "../../../editor/pipeline.ts";
 import { withProjectEdgeChirality, withProjectEdgeState, withProjectSeams } from "../../../editor/projectEdits.ts";
 import { screenToWorld } from "../../../editor/tools/coords.ts";
@@ -1739,6 +1740,30 @@ describe("ViewportController", () => {
       send("pointerup", 1, 300, 300);
       send("pointerup", 2, 100, 100, "pen");
       expect(forwarded).toEqual(["down:300,300", "cancel:touch", "down:100,100", "up:100,100"]);
+      controller.dispose();
+    });
+
+    test("a pen press drops the stroke a palm was sketching and draws its own", () => {
+      const { ctx, controller: tools } = makeGridContext();
+      const { canvas } = createMockCanvasWithRect(0, 0, 800, 600);
+      const controller = new ViewportController(canvas, ctx, tools);
+      const send = (type: string, pointerId: number, x: number, y: number, pointerType: string) =>
+        canvas.dispatchEvent({
+          type, pointerId, pointerType, button: 0, clientX: x, clientY: y, timeStamp: Date.now(),
+        });
+      const original = ctx.doc.getState().project;
+      ctx.ui.getState().setActiveTool("sketch");
+      ctx.ui.getState().setSketchMode("line");
+      send("pointerdown", 1, 500, 500, "touch");
+      send("pointermove", 1, 600, 500, "touch");
+      send("pointerdown", 2, 300, 100, "pen");
+      send("pointerup", 1, 600, 500, "touch");
+      expect(ctx.doc.getState().project).toEqual(original);
+      send("pointermove", 2, 300, 400, "pen");
+      send("pointerup", 2, 300, 400, "pen");
+      const strokes = readProjectSketch(ctx.doc.getState().project)!;
+      expect(strokes).toHaveLength(1);
+      expect(strokes[0]!.points.every(({ x }) => x === 300)).toBe(true);
       controller.dispose();
     });
 

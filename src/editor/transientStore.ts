@@ -46,6 +46,11 @@ export interface DrawDraftState {
   readonly previewError: string | null;
 }
 
+/** A stroke being drawn with Sketch; the last point follows the pointer. */
+export interface SketchDraftState {
+  readonly points: readonly Vec2[];
+}
+
 export type BrushKind = "breakline" | "deleteFace" | "vertexCorner";
 
 export interface BrushStrokeState {
@@ -175,6 +180,7 @@ export interface TransientStoreState extends HoverState {
   readonly pointerWorld: Vec2 | null;
   readonly vertexDrag: VertexDragState | null;
   readonly drawDraft: DrawDraftState;
+  readonly sketchDraft: SketchDraftState | null;
   readonly brushStroke: BrushStrokeState | null;
   readonly spacePanning: boolean;
   readonly coonsDraft: CoonsDraftState | null;
@@ -196,6 +202,7 @@ export interface TransientStoreState extends HoverState {
   setVertexDrag: (vertexDrag: VertexDragState | null) => void;
   setDrawDraft: (drawDraft: DrawDraftState) => void;
   resetDrawDraft: () => void;
+  setSketchDraft: (sketchDraft: SketchDraftState | null) => void;
   setBrushStroke: (brushStroke: BrushStrokeState | null) => void;
   setSpacePanning: (spacePanning: boolean) => void;
   setCoonsDraft: (coonsDraft: CoonsDraftState | null) => void;
@@ -278,6 +285,7 @@ export function createTransientStore() {
     hoveredStrandId: null,
     vertexDrag: null,
     drawDraft: createEmptyDrawDraft(),
+    sketchDraft: null,
     brushStroke: null,
     spacePanning: false,
     coonsDraft: null,
@@ -306,6 +314,7 @@ export function createTransientStore() {
     setVertexDrag: (vertexDrag) => set({ vertexDrag }),
     setDrawDraft: (drawDraft) => set({ drawDraft }),
     resetDrawDraft: () => set({ drawDraft: createEmptyDrawDraft() }),
+    setSketchDraft: (sketchDraft) => set({ sketchDraft }),
     setBrushStroke: (brushStroke) => set({ brushStroke }),
     setSpacePanning: (spacePanning) => set({ spacePanning }),
     setCoonsDraft: (coonsDraft) => set({ coonsDraft }),
@@ -323,6 +332,7 @@ export function createTransientStore() {
         hoveredStrandId: null,
         vertexDrag: null,
         drawDraft: createEmptyDrawDraft(),
+        sketchDraft: null,
         brushStroke: null,
         spacePanning: false,
         coonsDraft: null,
