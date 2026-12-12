@@ -7,6 +7,8 @@ import {
   validateCoonsPatch,
 } from "../../../core/index.ts";
 import type { Vec2 } from "../../../core/index.ts";
+import { createInitialProject } from "../../../editor/pipeline.ts";
+import { withProjectSketch } from "../../../editor/sketchProject.ts";
 import { resolveSymmetryConfig } from "../../../editor/tools/symmetry.ts";
 import type { ExtrudeDraftState } from "../../../editor/transientStore.ts";
 import {
@@ -15,6 +17,7 @@ import {
   getCornerOverrideMarkers,
   getExtrudePreview,
   getRedundantCrossingMarkers,
+  getSketchOverlayModel,
   getSnapMarkerSize,
   getSymmetryOverlayLines,
   getTaitGraphOverlayModel,
@@ -295,5 +298,28 @@ describe("Tait graph and redundant crossing overlay models", () => {
     const r2Markers = getRedundantCrossingMarkers(r2Mesh, analyzeKnotInvariants(r2Mesh));
     expect(r2Markers.length).toBeGreaterThan(0);
     expect(r2Markers.some((m) => m.move === "R2")).toBe(true);
+  });
+});
+
+describe("sketch overlay", () => {
+  const project = withProjectSketch(createInitialProject(), [
+    { points: [{ x: 0, y: 0 }, { x: 100, y: 0 }] },
+    { points: [{ x: 0, y: 0 }, { x: -100, y: 0 }] },
+  ]);
+  const symmetry = resolveSymmetryConfig({ mode: "d1", angleDeg: 90 });
+  const transient = { sketchDraft: null, pointerWorld: { x: 50, y: 3 }, lastPointerType: "mouse", camera: { x: 0, y: 0, zoom: 1 } } as const;
+
+  test("lists each shared junction once and the symmetric copies of the stroke being drawn", () => {
+    const draft = { points: [{ x: 10, y: 0 }, { x: 10, y: 50 }] };
+    const model = getSketchOverlayModel(project, { sketchMode: "line", symmetry }, { ...transient, sketchDraft: draft });
+    expect(model.junctions).toHaveLength(3);
+    expect(model.drafts.map((d) => d.map(round))).toEqual([draft.points, [{ x: -10, y: 0 }, { x: -10, y: 50 }]]);
+    expect(model.erased.size).toBe(0);
+  });
+
+  test("marks the strokes an erase click would remove, for a mouse only", () => {
+    const ui = { sketchMode: "erase", symmetry } as const;
+    expect([...getSketchOverlayModel(project, ui, transient).erased].sort()).toEqual([0, 1]);
+    expect(getSketchOverlayModel(project, ui, { ...transient, lastPointerType: "touch" }).erased.size).toBe(0);
   });
 });

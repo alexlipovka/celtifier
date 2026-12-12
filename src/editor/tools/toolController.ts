@@ -23,6 +23,14 @@ import {
   coonsPointerUp,
 } from "./coonsStaging.ts";
 import { applyExtrudeDraft, computeExtrudeDraft, findBoundaryEdgeAt } from "./extrude.ts";
+import {
+  beginSketchErase,
+  eraseSketchAt,
+  SKETCH_ERASE_RADIUS_PX,
+  sketchPointerDown,
+  sketchPointerMove,
+  sketchPointerUp,
+} from "./sketchTool.ts";
 import { resolveSnap } from "./snap.ts";
 import {
   applyStampStaging,
@@ -419,6 +427,28 @@ export class EditorToolController {
             }
           },
         };
+      case "sketch": {
+        if (this.ctx.ui.getState().sketchMode === "erase") {
+          const reach = (modifiers: PointerModifiers): number =>
+            pickRadiusPx(SKETCH_ERASE_RADIUS_PX, modifiers) / this.ctx.transient.getState().camera.zoom;
+          return {
+            down: (_screenPt, worldPt, modifiers) => beginSketchErase(this.ctx, worldPt, reach(modifiers)),
+            move: (_screenPt, worldPt, modifiers) => {
+              this.clearToolHover();
+              eraseSketchAt(this.ctx, worldPt, reach(modifiers));
+            },
+            up: () => this.ctx.doc.getState().commitTransaction(),
+          };
+        }
+        return {
+          down: (_screenPt, worldPt) => sketchPointerDown(this.ctx, worldPt),
+          move: (_screenPt, worldPt) => {
+            this.clearToolHover();
+            sketchPointerMove(this.ctx, worldPt);
+          },
+          up: (_screenPt, worldPt) => sketchPointerUp(this.ctx, worldPt),
+        };
+      }
       case "breakline":
       case "deleteFace":
       case "vertexCorner":

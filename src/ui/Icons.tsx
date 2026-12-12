@@ -42,6 +42,18 @@ export function DrawIcon(props: IconProps) {
   );
 }
 
+export function SketchIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M5 18C6 10 10 6 18 6" />
+      <path d="M5 18h14" />
+      <circle cx="5" cy="18" r="2" fill="currentColor" />
+      <circle cx="18" cy="6" r="2" fill="currentColor" />
+      <circle cx="19" cy="18" r="2" fill="currentColor" />
+    </SvgIcon>
+  );
+}
+
 export function BreaklineIcon(props: IconProps) {
   return (
     <SvgIcon {...props}>

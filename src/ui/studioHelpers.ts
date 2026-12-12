@@ -9,6 +9,7 @@ import {
   type EditorContext,
   type EditorTool,
   type PointerKind,
+  type SketchMode,
   type ThemePreference,
   type TransientStoreState,
   type UiStoreState,
@@ -17,6 +18,7 @@ import {
 export interface ToolHintContext {
   readonly activeTool: EditorTool;
   readonly drawMode: DrawMode;
+  readonly sketchMode?: SketchMode;
   readonly breaklineMode: BreaklineMode;
   readonly pinnedStrandId: string | null;
   readonly input?: HintInput;
@@ -145,6 +147,13 @@ function toolHintWording(ctx: ToolHintContext): Wording {
             mouse: "Click 3+ corners · Enter or click start to close · Backspace undoes",
             touch: "Press and drag to place 3+ corners · Tap start or Close to finish",
           };
+    case "sketch":
+      return ctx.sketchMode === "erase"
+        ? { mouse: "Click or brush strokes to erase them", touch: "Tap or brush strokes to erase them" }
+        : {
+            mouse: "Drag to draw a stroke; each one is a crossing · Esc cancels",
+            touch: "Drag to draw a stroke; each one is a crossing",
+          };
     case "breakline": {
       const rest = breaklineHintRest(ctx.breaklineMode);
       return { mouse: `Click ${rest}`, touch: `Tap ${rest}` };
@@ -209,6 +218,7 @@ export function resolveStatusReadout(
     UiStoreState,
     "activeTool" | "drawMode" | "breaklineMode" | "pinnedStrandId" | "snapAngle" | "lockToNormal"
   > & {
+    readonly sketchMode?: UiStoreState["sketchMode"];
     readonly viewMode?: UiStoreState["viewMode"];
   },
   transient: Pick<
@@ -272,6 +282,7 @@ export function resolveStatusReadout(
     : getToolHint({
         activeTool: ui.activeTool,
         drawMode: ui.drawMode,
+        sketchMode: ui.sketchMode,
         breaklineMode: ui.breaklineMode,
         pinnedStrandId: ui.pinnedStrandId,
         input,
