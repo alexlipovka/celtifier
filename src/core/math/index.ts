@@ -8,7 +8,7 @@ export {
   evalCubicBezierDerivative,
   splitCubicBezier,
 } from "./bezier.ts";
-export type { BoundingBox, CubicBezier } from "./bezier.ts";
+export type { BoundingBox, CatsEar, CubicBezier } from "./bezier.ts";
 export {
   convexPolygonsOverlap,
   isConvexPolygon,

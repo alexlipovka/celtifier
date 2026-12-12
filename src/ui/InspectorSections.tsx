@@ -46,7 +46,14 @@ import {
   END_CAP_OPTIONS,
   VERTEX_CORNER_STYLE_OPTIONS,
 } from "./cornerStyleOptions.ts";
-import { centerSymmetryOnMesh, countCornerOverrides, findStrandIndex, fitRibbonWidthToMesh, subdivideMesh } from "./inspectorActions.ts";
+import {
+  centerSymmetryOnMesh,
+  countCornerOverrides,
+  findStrandIndex,
+  fitRibbonWidthToMesh,
+  hasCatsEars,
+  subdivideMesh,
+} from "./inspectorActions.ts";
 import {
   ColorField,
   CommittedNumberField,
@@ -123,6 +130,7 @@ export function RibbonSection({ ctx }: SectionProps) {
   const ribbon = useStore(ctx.doc, (s) => s.project.ribbon);
   const stroke = useStore(ctx.doc, (s) => s.project.ribbonStroke);
   const overrideCount = useStore(ctx.doc, (s) => countCornerOverrides(s.project));
+  const hasEars = useStore(ctx.doc, (s) => hasCatsEars(s.project));
   const projectStyle = useStore(ctx.doc, (s) => s.project.style);
   const themePreference = useStore(ctx.ui, (s) => s.themePreference);
   const systemDark = useStore(ctx.ui, (s) => s.systemDark);
@@ -181,6 +189,19 @@ export function RibbonSection({ ctx }: SectionProps) {
           value={ribbon.vertexCornerStyle}
           onChange={(vertexCornerStyle) => ctx.doc.getState().setRibbonParams({ vertexCornerStyle })}
         />
+
+        {hasEars && (
+          <SliderRow
+            label="Ear Reach"
+            min={0}
+            max={1}
+            step={0.05}
+            decimals={2}
+            value={ribbon.earReach}
+            tx={tx}
+            onChange={(value) => setRibbonValue("earReach", value)}
+          />
+        )}
 
         <Segmented
           label="Corner Join"

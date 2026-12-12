@@ -324,6 +324,11 @@ const CORNER_GLYPHS: Readonly<Record<CornerStyle | VertexCornerStyle, GlyphTrace
       { x: k, y: r }, { x: -k, y: r }, { x: -r, y: k }, { x: -r, y: -k },
     ]);
   },
+  catsEar: (ctx2d, c, r) => {
+    ctx2d.arc(c.x, c.y, r, 0, Math.PI * 1.5);
+    ctx2d.lineTo(c.x + r, c.y - r);
+    ctx2d.closePath();
+  },
 };
 
 function traceCornerGlyph(

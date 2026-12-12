@@ -841,6 +841,21 @@ describe("Inspector RibbonSection", () => {
     expect(group).toContain('aria-pressed="true">Bevel</button>');
   });
 
+  test("shows Ear Reach only while the project or one of its vertices has a Cat's Ear", () => {
+    const ctx = createEditorContext(createInitialProject());
+    const render = (): string => renderWithLiveState(ctx, createElement(RibbonSection, { ctx }));
+    expect(segmentedGroup(render(), "Vertex Corner Style")).toContain(">Cat&#x27;s Ear</button>");
+    expect(render()).not.toContain("Ear Reach");
+
+    ctx.doc.getState().setRibbonParams({ vertexCornerStyle: "catsEar" });
+    expect(render()).toContain("Ear Reach");
+
+    ctx.doc.getState().setRibbonParams({ vertexCornerStyle: "inherit" });
+    const { project, setProject } = ctx.doc.getState();
+    setProject({ ...project, vertexCornerOverrides: [{ vertexId: project.vertices[0]!.id, cornerStyle: "catsEar" }] });
+    expect(render()).toContain("Ear Reach");
+  });
+
   test("offers Fit Width, disabled while there is no knot to fit", () => {
     const fitButton = (ctx: EditorContext): string => {
       const html = renderWithLiveState(ctx, createElement(RibbonSection, { ctx }));

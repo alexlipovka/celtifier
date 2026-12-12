@@ -32,3 +32,15 @@ export function singleWallBounces(steps: readonly StrandStep[]): number[] {
   const isWall = (i: number): boolean => steps[(i + n) % n]!.transition === "wall";
   return steps.flatMap((_, i) => (isWall(i) && !isWall(i - 1) && !isWall(i + 1) ? [i] : []));
 }
+
+/** Trefoil as a fan of three quads, so that each lobe turns in a 60 degree corner between two boundary walls. */
+export function trefoilFanMesh(): { readonly mesh: HalfEdgeMesh; readonly lobeVertices: readonly string[] } {
+  const mesh = new HalfEdgeMesh();
+  const onCircle = (radius: number, turns: number): string =>
+    mesh.addVertex({ x: radius * Math.cos(2 * Math.PI * turns), y: radius * Math.sin(2 * Math.PI * turns) }).id;
+  const center = mesh.addVertex({ x: 0, y: 0 }).id;
+  const lobeVertices = [0, 1, 2].map((i) => onCircle(150, i / 3));
+  const sides = [0, 1, 2].map((i) => onCircle(75, i / 3 + 1 / 6));
+  lobeVertices.forEach((corner, i) => mesh.addFace([center, sides[(i + 2) % 3]!, corner, sides[i]!]));
+  return { mesh, lobeVertices };
+}

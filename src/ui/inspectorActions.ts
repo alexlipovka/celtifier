@@ -26,6 +26,10 @@ export function countCornerOverrides(
   return project.cornerOverrides.length + (project.vertexCornerOverrides?.length ?? 0);
 }
 
+export function hasCatsEars({ ribbon, vertexCornerOverrides = [] }: ProjectData): boolean {
+  return ribbon.vertexCornerStyle === "catsEar" || vertexCornerOverrides.some((o) => o.cornerStyle === "catsEar");
+}
+
 /** False once every face component is already at its minimum strand count. */
 export function canMakeSingleStrand(derived: Pick<DerivedKnotState, "mesh" | "topology">): boolean {
   return derived.topology.strands.length > countMinimumStrands(derived.mesh);

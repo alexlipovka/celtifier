@@ -78,12 +78,13 @@ describe("buildStrandCurves — empty & validation", () => {
       tension: 0.55,
       cornerStyle: "round",
       vertexCornerStyle: "inherit",
+      earReach: 0.8,
       smoothing: 0,
       strandStyle: "curved",
       crossingAngleMode: "auto",
     });
     expect(CORNER_STYLES).toEqual(["round", "sharp", "pike", "pinched", "arc"]);
-    expect(VERTEX_CORNER_STYLES).toEqual(["round", "sharp", "pike", "pinched", "bevel"]);
+    expect(VERTEX_CORNER_STYLES).toEqual(["round", "sharp", "pike", "pinched", "bevel", "catsEar"]);
     expect(isCornerStyle("arc")).toBe(true);
     expect(isCornerStyle("bevel")).toBe(false);
     expect(isVertexCornerStyle("bevel")).toBe(true);

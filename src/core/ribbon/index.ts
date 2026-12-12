@@ -8,6 +8,8 @@ export {
   stepSegmentRange,
 } from "./crossingLookup.ts";
 export type { BridgeSegmentIndices } from "./crossingLookup.ts";
+export { buildEarLine, buildEarPatch, hasEar, sampleEar } from "./catsEar.ts";
+export type { EarLine, EarSegment } from "./catsEar.ts";
 export { cutFolds } from "./cutFolds.ts";
 export { buildInterlacedRailGeometry } from "./interlacedRails.ts";
 export type {

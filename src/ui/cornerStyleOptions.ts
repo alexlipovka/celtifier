@@ -14,6 +14,7 @@ const CORNER_STYLE_LABELS: Readonly<Record<CornerStyle | VertexCornerStyle, stri
   pinched: "Pinched",
   arc: "Arc",
   bevel: "Bevel",
+  catsEar: "Cat's Ear",
 };
 
 function labelled<T extends CornerStyle | VertexCornerStyle>(ids: readonly T[]): LabelledOption<T>[] {

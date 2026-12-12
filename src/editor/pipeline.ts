@@ -173,6 +173,7 @@ function hasSameRibbon(a: RibbonParams, b: RibbonParams): boolean {
     a.tension === b.tension &&
     a.cornerStyle === b.cornerStyle &&
     a.vertexCornerStyle === b.vertexCornerStyle &&
+    a.earReach === b.earReach &&
     a.smoothing === b.smoothing &&
     a.strandStyle === b.strandStyle &&
     a.crossingAngleMode === b.crossingAngleMode

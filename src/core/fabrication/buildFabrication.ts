@@ -16,7 +16,9 @@ import {
 import type { CubicBezier, Vec2 } from "../math/index.ts";
 import {
   bridgeSegments,
+  buildEarPatch,
   buildInterlacedRailGeometry,
+  hasEar,
   pointAtArcLen,
   resolveBridgeSegmentIndices,
   sampleArcRange,
@@ -398,6 +400,25 @@ function offsetAndSubtractMask(
   return out;
 }
 
+/** What cat's ears on `segments` add to the ribbon or slit beside them. */
+function earPatches64(
+  segments: readonly CubicBezier[],
+  halfWidth: number,
+  offsetCtx: Pick<RibbonOffsetContext, "scale" | "chordTolerance" | "ribbonWidth">,
+  clipMasks: Paths64 = [],
+): Paths64 {
+  const patches = segments
+    .filter(hasEar)
+    .map((segment) => buildEarPatch(segment, () => offsetCtx.ribbonWidth / 2, () => halfWidth, offsetCtx.chordTolerance))
+    .map((patch) => toPath64(patch, offsetCtx.scale, true));
+  if (patches.length === 0 || clipMasks.length === 0) {
+    return patches;
+  }
+  const out: Paths64 = [];
+  collectTreePaths64(booleanPaths64(ClipType.Difference, patches, clipMasks, FillRule.NonZero), out);
+  return out;
+}
+
 function buildStrandSolidPaths64(
   strand: StrandCurve,
   underCrossings: readonly ResolvedCrossingBridge[],
@@ -430,7 +451,7 @@ function buildStrandSolidPaths64(
       endType,
       offsetCtx.miterLimit,
     );
-    const out: Paths64 = [];
+    const out: Paths64 = earPatches64(strand.segments, offsetCtx.halfWidth64 / offsetCtx.scale, offsetCtx);
     collectTreePaths64(tree, out);
     return out;
   }
@@ -465,6 +486,10 @@ function buildStrandSolidPaths64(
     const startMasks = cStart?.cutoutMask64 ?? [];
     const endMasks = cEnd?.cutoutMask64 ?? [];
     const m = span.length;
+    const spanSegments = span.flatMap((group) => group.map((idx) => strand.segments[idx]!));
+    accumulatedPaths64.push(
+      ...earPatches64(spanSegments, offsetCtx.halfWidth64 / offsetCtx.scale, offsetCtx, [...startMasks, ...endMasks]),
+    );
 
     // 1-group span: starts at cStart (or free start) and ends at cEnd (or free end), no over-pass inside.
     if (m === 1) {
@@ -1281,7 +1306,10 @@ export function buildKnotSilhouettePolygons(
   }
 
   const halfWidth64 = params.ribbonWidth * 0.5 * scale;
-  const basePaths64: Paths64 = [];
+  const { chordTolerance } = resolvedOptions;
+  const basePaths64: Paths64 = nonEmptyStrands.flatMap((strand) =>
+    earPatches64(strand.segments, params.ribbonWidth / 2, { scale, chordTolerance, ribbonWidth: params.ribbonWidth }),
+  );
   if (closedPaths64.length > 0) {
     collectTreePaths64(
       offsetPaths64(closedPaths64, halfWidth64, joinType, EndType.Joined, resolvedOptions.miterLimit),

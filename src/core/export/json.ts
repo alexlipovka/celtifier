@@ -130,6 +130,7 @@ function validateRibbonObject(raw: unknown): RibbonParams {
     ...(raw.vertexCornerStyle !== undefined
       ? { vertexCornerStyle: raw.vertexCornerStyle as RibbonParams["vertexCornerStyle"] }
       : {}),
+    ...(raw.earReach !== undefined ? { earReach: raw.earReach as RibbonParams["earReach"] } : {}),
     ...(raw.smoothing !== undefined ? { smoothing: raw.smoothing as RibbonParams["smoothing"] } : {}),
     ...(raw.strandStyle !== undefined ? { strandStyle: raw.strandStyle as RibbonParams["strandStyle"] } : {}),
     ...(raw.crossingAngleMode !== undefined
