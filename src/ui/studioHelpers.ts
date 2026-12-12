@@ -162,7 +162,10 @@ function toolHintWording(ctx: ToolHintContext): Wording {
         touch: "Tap or brush wall corners to style them",
       };
     case "pan":
-      return { mouse: "Drag to pan · Scroll to zoom", touch: "Drag to pan · Pinch to zoom" };
+      return {
+        mouse: "Drag to pan · Scroll to zoom",
+        touch: "Drag to pan · Pinch to zoom · Two-finger tap undoes, three-finger redoes",
+      };
   }
 }
 
