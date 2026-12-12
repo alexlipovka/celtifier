@@ -132,6 +132,9 @@ export function withMergedVertices(project: ProjectData, merges: ReadonlyMap<str
     }
     seenEdges.add(key);
     mesh.setEdgeState(edge.id, entry.state);
+    if (entry.state === "cross" && entry.chirality === "right") {
+      mesh.setEdgeChirality(edge.id, "right");
+    }
   }
 
   const seenCorners = new Set<string>();

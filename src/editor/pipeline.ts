@@ -5,6 +5,7 @@ import {
   dist,
   evalCubicBezier,
   generateMatrixMesh,
+  isCrossingChirality,
   meshToProjectData,
   pointToSegmentDistance,
   projectDataToMesh,
@@ -13,6 +14,7 @@ import {
 import type {
   BoundingBox,
   CornerStyle,
+  CrossingChirality,
   EdgeState,
   HalfEdgeMesh,
   KnotGeometry,
@@ -183,6 +185,14 @@ const EDGE_STATE_ATTRIBUTE: EdgeAttribute<EdgeState> = {
   write: (mesh, edgeId, state) => mesh.setEdgeState(edgeId, state ?? "cross"),
 };
 
+const CHIRALITY_ATTRIBUTE: EdgeAttribute<CrossingChirality> = {
+  collection: "edgeStates",
+  appliesTo: (mesh, edgeId) => !mesh.isBoundaryEdge(edgeId) && mesh.getEdge(edgeId)!.state === "cross",
+  resolve: (desired, edgeId) => desired.get(edgeId) ?? "left",
+  read: (mesh, edgeId) => mesh.getEdgeChirality(edgeId),
+  write: (mesh, edgeId, chirality) => mesh.setEdgeChirality(edgeId, chirality ?? "left"),
+};
+
 const CORNER_ATTRIBUTE: EdgeAttribute<CornerStyle> = {
   collection: "cornerOverrides",
   appliesTo: () => true,
@@ -229,8 +239,9 @@ function resolveDesired<T, E extends { readonly vertices: VertexPair }>(
 function resolveDesiredEdgeStates(
   mesh: HalfEdgeMesh,
   edgeStates: readonly ProjectEdgeState[],
-): Map<string, EdgeState> {
-  return resolveDesired(mesh, EDGE_STATE_ATTRIBUTE, edgeStates, (e) => e.state, (entry, i, edgeId) => {
+): { readonly states: Map<string, EdgeState>; readonly chiralities: Map<string, CrossingChirality> } {
+  const chiralities = new Map<string, CrossingChirality>();
+  const states = resolveDesired(mesh, EDGE_STATE_ATTRIBUTE, edgeStates, (e) => e.state, (entry, i, edgeId) => {
     if (mesh.isBoundaryEdge(edgeId)) {
       const [vA, vB] = entry.vertices;
       throw new Error(`edgeStates entry cannot target boundary edge [${vA}, ${vB}]`);
@@ -238,7 +249,23 @@ function resolveDesiredEdgeStates(
     if (!VALID_EDGE_STATES.has(entry.state)) {
       throw new Error(`Invalid edge state "${String(entry.state)}" at edgeStates[${i}]`);
     }
+    if (entry.chirality !== undefined) {
+      if (!isCrossingChirality(entry.chirality)) {
+        throw new Error(
+          `Invalid crossing chirality "${String(entry.chirality)}" at edgeStates[${i}]; expected "left" or "right"`,
+        );
+      }
+      if (entry.state !== "cross") {
+        throw new Error(
+          `edgeStates[${i}].chirality is only allowed when state is "cross" (got "${entry.state}")`,
+        );
+      }
+    }
+    if (entry.state === "cross") {
+      chiralities.set(edgeId, entry.chirality ?? "left");
+    }
   });
+  return { states, chiralities };
 }
 
 function needsUpdate<T>(mesh: HalfEdgeMesh, attribute: EdgeAttribute<T>, desired: ReadonlyMap<string, T>): boolean {
@@ -410,10 +437,15 @@ export class KnotPipeline {
     const coordsChanged = coordUpdates.length > 0;
 
     let desiredEdgeStates: Map<string, EdgeState> | null = null;
+    let desiredChiralities: Map<string, CrossingChirality> | null = null;
     let edgeStatesChanged = false;
+    let chiralityChanged = false;
     if (project.edgeStates !== prev.project.edgeStates) {
-      desiredEdgeStates = resolveDesiredEdgeStates(prev.mesh, project.edgeStates);
+      const resolved = resolveDesiredEdgeStates(prev.mesh, project.edgeStates);
+      desiredEdgeStates = resolved.states;
+      desiredChiralities = resolved.chiralities;
       edgeStatesChanged = needsUpdate(prev.mesh, EDGE_STATE_ATTRIBUTE, desiredEdgeStates);
+      chiralityChanged = edgeStatesChanged || needsUpdate(prev.mesh, CHIRALITY_ATTRIBUTE, desiredChiralities);
     }
 
     // setEdgeState drops edge overrides off `wall` edges and vertex overrides left without a wall->wall corner.
@@ -435,7 +467,14 @@ export class KnotPipeline {
 
     const ribbonChanged = !hasSameRibbon(prev.project.ribbon, project.ribbon);
 
-    if (!coordsChanged && !edgeStatesChanged && !cornersChanged && !vertexCornersChanged && !ribbonChanged) {
+    if (
+      !coordsChanged &&
+      !edgeStatesChanged &&
+      !chiralityChanged &&
+      !cornersChanged &&
+      !vertexCornersChanged &&
+      !ribbonChanged
+    ) {
       const nextState: DerivedKnotState = {
         ...prev,
         project,
@@ -445,6 +484,7 @@ export class KnotPipeline {
     }
 
     const prevEdgeStates = edgeStatesChanged ? snapshot(prev.mesh, EDGE_STATE_ATTRIBUTE) : [];
+    const prevChiralities = chiralityChanged ? snapshot(prev.mesh, CHIRALITY_ATTRIBUTE) : [];
     const prevCorners = cornersChanged ? snapshot(prev.mesh, CORNER_ATTRIBUTE) : [];
     const prevVertexCorners = vertexCornersChanged ? snapshotVertexCorners(prev.mesh) : [];
     try {
@@ -458,6 +498,10 @@ export class KnotPipeline {
         applyDesired(prev.mesh, EDGE_STATE_ATTRIBUTE, desiredEdgeStates);
       }
 
+      if (chiralityChanged && desiredChiralities !== null) {
+        applyDesired(prev.mesh, CHIRALITY_ATTRIBUTE, desiredChiralities);
+      }
+
       if (cornersChanged && desiredCorners !== null) {
         applyDesired(prev.mesh, CORNER_ATTRIBUTE, desiredCorners);
       }
@@ -468,7 +512,7 @@ export class KnotPipeline {
 
       let topology = prev.topology;
       let nextTopologyVersion = this.topologyVersion;
-      if (edgeStatesChanged) {
+      if (edgeStatesChanged || chiralityChanged) {
         topology = solveKnot(prev.mesh);
         nextTopologyVersion += 1;
       } else if (coordsChanged) {
@@ -500,6 +544,7 @@ export class KnotPipeline {
         v.y = u.prevY;
       }
       restore(prev.mesh, EDGE_STATE_ATTRIBUTE, prevEdgeStates);
+      restore(prev.mesh, CHIRALITY_ATTRIBUTE, prevChiralities);
       restore(prev.mesh, CORNER_ATTRIBUTE, prevCorners);
       writeVertexCorners(
         prev.mesh,

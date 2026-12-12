@@ -21,8 +21,8 @@ export type ViewMode = "2d" | "3d";
 export type ExportTabId = "visual" | "fabrication" | "mesh3d";
 export type EditorTool = "select" | "draw" | "breakline" | "deleteFace" | "extrude" | "vertexCorner" | "pan";
 export type DrawMode = "quad" | "polygon";
-/** Edge-state modes, plus `"corner"`, which paints per-edge corner overrides onto wall edges. */
-export type BreaklineMode = "toggle" | "wall" | "cross" | "straight" | "corner";
+/** Edge-state modes, plus `"corner"` (wall corner overrides) and `"flip"` (crossing chirality). */
+export type BreaklineMode = "toggle" | "wall" | "cross" | "straight" | "corner" | "flip";
 /** Corner brush style; `"default"` clears the override so the edge follows the global corner style. */
 export type CornerBrushStyle = "default" | CornerStyle;
 /** Vertex Corner brush style; `"default"` clears the override so the vertex follows the global style. */
@@ -77,6 +77,8 @@ export interface UiPreferences {
   readonly showMeshOverlay: boolean;
   readonly showGrid: boolean;
   readonly showFabricationOutlines: boolean;
+  readonly showTaitGraph: boolean;
+  readonly showRedundantCrossings: boolean;
   readonly inspectorOpen: boolean;
   readonly toolRailOpen: boolean;
   readonly actionBarOpen: boolean;
@@ -123,6 +125,10 @@ export interface UiStoreState extends UiPreferences {
   toggleShowGrid: () => void;
   setShowFabricationOutlines: (show: boolean) => void;
   toggleShowFabricationOutlines: () => void;
+  setShowTaitGraph: (show: boolean) => void;
+  toggleShowTaitGraph: () => void;
+  setShowRedundantCrossings: (show: boolean) => void;
+  toggleShowRedundantCrossings: () => void;
   setInspectorOpen: (open: boolean) => void;
   toggleInspectorOpen: () => void;
   setToolRailOpen: (open: boolean) => void;
@@ -223,6 +229,8 @@ export function createUiStore() {
     showMeshOverlay: true,
     showGrid: true,
     showFabricationOutlines: false,
+    showTaitGraph: false,
+    showRedundantCrossings: false,
     inspectorOpen: true,
     toolRailOpen: true,
     actionBarOpen: true,
@@ -260,6 +268,11 @@ export function createUiStore() {
     setShowFabricationOutlines: (showFabricationOutlines) => set({ showFabricationOutlines }),
     toggleShowFabricationOutlines: () =>
       set((state) => ({ showFabricationOutlines: !state.showFabricationOutlines })),
+    setShowTaitGraph: (showTaitGraph) => set({ showTaitGraph }),
+    toggleShowTaitGraph: () => set((state) => ({ showTaitGraph: !state.showTaitGraph })),
+    setShowRedundantCrossings: (showRedundantCrossings) => set({ showRedundantCrossings }),
+    toggleShowRedundantCrossings: () =>
+      set((state) => ({ showRedundantCrossings: !state.showRedundantCrossings })),
     setInspectorOpen: (inspectorOpen) => set({ inspectorOpen }),
     toggleInspectorOpen: () => set((state) => ({ inspectorOpen: !state.inspectorOpen })),
     setToolRailOpen: (toolRailOpen) => set({ toolRailOpen }),
@@ -304,6 +317,8 @@ export function createUiStore() {
         showMeshOverlay: s.showMeshOverlay,
         showGrid: s.showGrid,
         showFabricationOutlines: s.showFabricationOutlines,
+        showTaitGraph: s.showTaitGraph,
+        showRedundantCrossings: s.showRedundantCrossings,
         inspectorOpen: s.inspectorOpen,
         toolRailOpen: s.toolRailOpen,
         actionBarOpen: s.actionBarOpen,
@@ -326,6 +341,10 @@ export function createUiStore() {
       if (prefs.showGrid !== undefined) next.showGrid = prefs.showGrid;
       if (prefs.showFabricationOutlines !== undefined) {
         next.showFabricationOutlines = prefs.showFabricationOutlines;
+      }
+      if (prefs.showTaitGraph !== undefined) next.showTaitGraph = prefs.showTaitGraph;
+      if (prefs.showRedundantCrossings !== undefined) {
+        next.showRedundantCrossings = prefs.showRedundantCrossings;
       }
       if (prefs.inspectorOpen !== undefined) next.inspectorOpen = prefs.inspectorOpen;
       if (prefs.toolRailOpen !== undefined) next.toolRailOpen = prefs.toolRailOpen;
