@@ -2,7 +2,6 @@ import type { StrandCurve } from "../curves/index.ts";
 import type { CrossingParity, KnotTopology } from "../knot/index.ts";
 import {
   add,
-  closestPointOnSegment,
   cross,
   cubicBezierMaxDeviationSq,
   cubicBezierTangent,
@@ -140,6 +139,8 @@ const MAX_FLATTEN_DEPTH = 14;
 const CORNER_COS_THRESHOLD = 1 - 1e-4;
 const MIN_OFFSET_SCALE = 0.04;
 const POINT_DEDUP_EPS = 1e-9;
+const INTERSECTION_EPS = 1e-6;
+const DISJOINT_BOX_PAD = 1e-3;
 const RAIL_SIDES: readonly RailSide[] = [1, -1];
 
 function clamp(v: number, min: number, max: number): number {
@@ -148,6 +149,12 @@ function clamp(v: number, min: number, max: number): number {
 
 function lerpScalar(a: number, b: number, t: number): number {
   return a + (b - a) * t;
+}
+
+function isSamePoint(a: Vec2, b: Vec2): boolean {
+  const dx = a.x - b.x;
+  const dy = a.y - b.y;
+  return dx * dx + dy * dy <= POINT_DEDUP_EPS * POINT_DEDUP_EPS;
 }
 
 function wrapMod(value: number, modulus: number): number {
@@ -447,7 +454,7 @@ function buildRailForStrandSide(
 
   const pushSample = (sample: RailSample): void => {
     const prev = points[points.length - 1];
-    if (prev && dist(prev, sample.pt) <= POINT_DEDUP_EPS) {
+    if (prev && isSamePoint(prev, sample.pt)) {
       return;
     }
     points.push(sample.pt);
@@ -559,7 +566,7 @@ function extractWrappedSamples(
   const out: WrappedSample[] = [];
   const pushWrapped = (pt: Vec2, unwrappedArcLen: number, unwrappedCenterArcLen: number): void => {
     const prev = out[out.length - 1];
-    if (prev && dist(prev.pt, pt) <= POINT_DEDUP_EPS) {
+    if (prev && isSamePoint(prev.pt, pt)) {
       return;
     }
     out.push({ pt, unwrappedArcLen, unwrappedCenterArcLen });
@@ -655,36 +662,40 @@ function closestSampleOnPolyline(
   totalCenterArcLen: number,
 ): { point: Vec2; arcLen: number; centerArcLen: number; tan: Vec2 } {
   let bestDistSq = Infinity;
-  let bestPt = poly[0]!.pt;
-  let bestArc = wrapMod(poly[0]!.unwrappedArcLen, loopLen);
-  let bestCenter = wrapMod(poly[0]!.unwrappedCenterArcLen, totalCenterArcLen);
-  let bestTan: Vec2 = { x: 1, y: 0 };
-
+  let bestIdx = 0;
+  let bestT = 0;
   for (let i = 0; i < poly.length - 1; i++) {
-    const s0 = poly[i]!;
-    const s1 = poly[i + 1]!;
-    const proj = closestPointOnSegment(target, s0.pt, s1.pt);
-    const dx = proj.x - target.x;
-    const dy = proj.y - target.y;
+    const a = poly[i]!.pt;
+    const b = poly[i + 1]!.pt;
+    const abx = b.x - a.x;
+    const aby = b.y - a.y;
+    const apx = target.x - a.x;
+    const apy = target.y - a.y;
+    const lenSq = abx * abx + aby * aby;
+    const t = lenSq > 1e-24 ? clamp((apx * abx + apy * aby) / lenSq, 0, 1) : 0;
+    const dx = apx - abx * t;
+    const dy = apy - aby * t;
     const dSq = dx * dx + dy * dy;
     if (dSq < bestDistSq) {
       bestDistSq = dSq;
-      bestPt = proj;
-      const segVec = sub(s1.pt, s0.pt);
-      const segLen = len(segVec);
-      const frac = segLen > 1e-12 ? clamp(dist(proj, s0.pt) / segLen, 0, 1) : 0;
-      bestArc = wrapMod(lerpScalar(s0.unwrappedArcLen, s1.unwrappedArcLen, frac), loopLen);
-      bestCenter = wrapMod(
-        lerpScalar(s0.unwrappedCenterArcLen, s1.unwrappedCenterArcLen, frac),
-        totalCenterArcLen,
-      );
-      if (segLen > 1e-12) {
-        bestTan = scale(segVec, 1 / segLen);
-      }
+      bestIdx = i;
+      bestT = t;
     }
   }
 
-  return { point: bestPt, arcLen: bestArc, centerArcLen: bestCenter, tan: bestTan };
+  const s0 = poly[bestIdx]!;
+  const s1 = poly[bestIdx + 1] ?? s0;
+  const segVec = sub(s1.pt, s0.pt);
+  const segLen = len(segVec);
+  return {
+    point: lerp(s0.pt, s1.pt, bestT),
+    arcLen: wrapMod(lerpScalar(s0.unwrappedArcLen, s1.unwrappedArcLen, bestT), loopLen),
+    centerArcLen: wrapMod(
+      lerpScalar(s0.unwrappedCenterArcLen, s1.unwrappedCenterArcLen, bestT),
+      totalCenterArcLen,
+    ),
+    tan: segLen > 1e-12 ? scale(segVec, 1 / segLen) : { x: 1, y: 0 },
+  };
 }
 
 function intersectRailWindows(
@@ -704,15 +715,28 @@ function intersectRailWindows(
     const segVecA = sub(a1.pt, a0.pt);
     const segLenA = len(segVecA);
     if (segLenA <= 1e-12) continue;
+    const aMinX = Math.min(a0.pt.x, a1.pt.x) - DISJOINT_BOX_PAD;
+    const aMaxX = Math.max(a0.pt.x, a1.pt.x) + DISJOINT_BOX_PAD;
+    const aMinY = Math.min(a0.pt.y, a1.pt.y) - DISJOINT_BOX_PAD;
+    const aMaxY = Math.max(a0.pt.y, a1.pt.y) + DISJOINT_BOX_PAD;
 
     for (let j = 0; j < winB.length - 1; j++) {
       const b0 = winB[j]!;
       const b1 = winB[j + 1]!;
+      // Most segment pairs are disjoint, and this runs on every live edit.
+      if (
+        (b0.pt.x < aMinX && b1.pt.x < aMinX) ||
+        (b0.pt.x > aMaxX && b1.pt.x > aMaxX) ||
+        (b0.pt.y < aMinY && b1.pt.y < aMinY) ||
+        (b0.pt.y > aMaxY && b1.pt.y > aMaxY)
+      ) {
+        continue;
+      }
       const segVecB = sub(b1.pt, b0.pt);
       const segLenB = len(segVecB);
       if (segLenB <= 1e-12) continue;
 
-      const hit = segmentSegmentIntersection(a0.pt, a1.pt, b0.pt, b1.pt, 1e-6);
+      const hit = segmentSegmentIntersection(a0.pt, a1.pt, b0.pt, b1.pt, INTERSECTION_EPS);
       if (!hit) continue;
 
       const dAnalytic = dist(hit, analyticalPt);
@@ -810,6 +834,47 @@ function buildPassageWindows(
   }
 
   return windows;
+}
+
+/** Arc length along the over-rail, each side of the crossing, that a halo needs to cut both edges of the under-rail. */
+function measureCutReach(
+  over: MutableSubCrossing,
+  under: MutableSubCrossing,
+  railHalfWidth: number,
+  haloHalfWidth: number,
+): { prev: number; next: number } {
+  const span = 3 * haloHalfWidth;
+  const { loopLen, totalCenterArcLen } = over.rail;
+  const overWindow = extractWrappedSamples(over.rail, over.arcLen - span, over.arcLen + span);
+  const underWindow = extractWrappedSamples(under.rail, under.arcLen - span, under.arcLen + span);
+  let prev = 0;
+  let next = 0;
+
+  const bandHalfWidth = 1.1 * haloHalfWidth;
+  for (const step of RAIL_SIDES) {
+    const outward = underWindow.filter((s) => step * (s.unwrappedArcLen - under.arcLen) > 0);
+    if (step === -1) outward.reverse();
+    let from = under.point;
+    for (const { pt } of outward) {
+      const edge = scale(perp(normalize(sub(pt, from))), railHalfWidth);
+      from = pt;
+      let inBand = false;
+      for (const side of RAIL_SIDES) {
+        const edgePoint = add(pt, scale(edge, side));
+        const hit = closestSampleOnPolyline(edgePoint, overWindow, loopLen, totalCenterArcLen);
+        if (dist(hit.point, edgePoint) > bandHalfWidth) continue;
+        inBand = true;
+        const after = wrapMod(hit.arcLen - over.arcLen, loopLen);
+        if (after <= loopLen / 2) {
+          next = Math.max(next, after);
+        } else {
+          prev = Math.max(prev, loopLen - after);
+        }
+      }
+      if (!inBand) break;
+    }
+  }
+  return { prev, next };
 }
 
 function findAdjacentUnderSubCrossing(
@@ -1059,10 +1124,11 @@ export function buildInterlacedRailGeometry(
 
     const sinC = Math.max(0.25, over.sinCross);
     const minCover = metrics.railHalfWidth / sinC;
-    const desiredReach = (metrics.railHalfWidth + metrics.effectiveGap) / sinC;
-    const safeReach = (d: number, neighborSinCross: number): number => {
-      const neighborHalo =
-        (metrics.railHalfWidth + metrics.effectiveGap) / Math.max(0.25, neighborSinCross);
+    const haloHalfWidth = metrics.railHalfWidth + metrics.effectiveGap;
+    const cutReach = measureCutReach(over, under, metrics.railHalfWidth, haloHalfWidth);
+    const safeReach = (d: number, neighborSinCross: number, cut: number): number => {
+      const desiredReach = Math.max(haloHalfWidth / sinC, cut);
+      const neighborHalo = haloHalfWidth / Math.max(0.25, neighborSinCross);
       const clearBeforeNeighborHalo = d - neighborHalo;
       const safeMax =
         clearBeforeNeighborHalo > minCover
@@ -1071,8 +1137,8 @@ export function buildInterlacedRailGeometry(
       return Math.min(desiredReach, safeMax);
     };
 
-    const reachPrev = safeReach(distPrev, prevUnder.sinCross);
-    const reachNext = safeReach(distNext, nextUnder.sinCross);
+    const reachPrev = safeReach(distPrev, prevUnder.sinCross, cutReach.prev);
+    const reachNext = safeReach(distNext, nextUnder.sinCross, cutReach.next);
     const bridgeSamples = extractWrappedSamples(
       overRail,
       over.arcLen - reachPrev,

@@ -121,6 +121,48 @@ describe("Seam 1 Phase 3 — styled SVG export and schema v2", () => {
     }
   });
 
+  test("interlaced export emits two-pass rail bridges, uses halo on transparent export, and round-trips byte-identically", () => {
+    const mesh = styledMatrix();
+    const base = meshToProjectData(mesh, { ...DEFAULT_RIBBON_PARAMS, ribbonWidth: 12, crossingGap: 3 });
+    const project: ProjectData = {
+      ...base,
+      ribbonStroke: { ...DEFAULT_RIBBON_STROKE_STYLE, ribbonStyle: "interlaced", doubleGapRatio: 0.4, cornerJoin: "miter" },
+      style: { ...DEFAULT_PROJECT_STYLE, colorMode: "palette", paletteId: "celtic", strandColors: { "0": "#123456" } },
+    };
+    const geometry = buildKnotGeometry(mesh, solveKnot(mesh), project.ribbon);
+
+    const opaque = renderSvg(mesh, project, { backgroundColor: "#fdf6e3" });
+    const transparent = renderSvg(mesh, project);
+
+    for (const [svg, expectedHaloColor] of [
+      [opaque, "#fdf6e3"],
+      [transparent, "#ffffff"],
+    ] as const) {
+      const rails = svg.match(/<path class="ribbon-rail"[^>]*\/>/g)!;
+      const halos = svg.match(/<path class="bridge-halo"[^>]*\/>/g)!;
+      const bridgeRails = svg.match(/<path class="bridge-rail"[^>]*\/>/g)!;
+      expect(rails).toHaveLength(2 * geometry.strands.length);
+      expect(halos).toHaveLength(4 * geometry.bridges.length);
+      expect(bridgeRails).toHaveLength(4 * geometry.bridges.length);
+      for (const p of rails) {
+        expect(p).toContain('stroke-width="3.6"');
+        expect(p).toContain('stroke-linejoin="miter"');
+        expect(p).toContain('stroke-miterlimit="2.5"');
+      }
+      for (const p of halos) {
+        expect(p).toContain(`stroke="${expectedHaloColor}"`);
+        expect(p).toContain('stroke-width="7.92"');
+      }
+    }
+    expect(opaque).toContain('stroke="#123456"');
+    expect(opaque).toContain("<rect");
+    expect(transparent).not.toContain("<rect");
+
+    const restored = deserializeProject(serializeProject(project));
+    expect(restored).toEqual(project);
+    expect(renderSvg(projectDataToMesh(restored), restored, { backgroundColor: "#fdf6e3" })).toBe(opaque);
+  });
+
   test("a v1 document upgrades to v2 with default styling and re-serializes as lossless v2", () => {
     const v2 = meshToProjectData(generateMatrixMesh({ rows: 2, cols: 2 }), DEFAULT_RIBBON_PARAMS);
     const { cornerOverrides: _c, ribbonStroke: _r, style: _s, ...rest } = v2;
