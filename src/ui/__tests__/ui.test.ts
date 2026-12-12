@@ -20,6 +20,7 @@ import {
   createEditorContext,
   startCoonsStaging,
   withProjectCornerOverride,
+  withProjectSeams,
   withProjectVertexCornerOverride,
 } from "../../editor/index.ts";
 import type { EditorContext } from "../../editor/index.ts";
@@ -32,7 +33,7 @@ import {
   resolveTargetWidthOnUnitChange,
 } from "../ExportPopover.tsx";
 import { resolveCanvasCursor } from "../CanvasViewport.tsx";
-import { GeneratorControls, PATTERN_KINDS } from "../Inspector.tsx";
+import { GeneratorControls, Inspector, PATTERN_KINDS } from "../Inspector.tsx";
 import { RibbonSection, TopologySection } from "../InspectorSections.tsx";
 import {
   JonesPolynomial,
@@ -996,6 +997,26 @@ describe("Inspector TopologySection", () => {
     const emptyCtx = createEditorContext(meshToProjectData(new HalfEdgeMesh(), DEFAULT_RIBBON_PARAMS));
     const emptyHtml = renderWithLiveState(emptyCtx, createElement(TopologySection, { ctx: emptyCtx }));
     expect(emptyHtml).toContain("Empty");
+  });
+});
+
+describe("Inspector seam door controls", () => {
+  test("appear beside Make Single Strand only when the project has seams", () => {
+    const render = (project: ReturnType<typeof createInitialProject>) => {
+      const ctx = createEditorContext(project);
+      ctx.ui.getState().setInspectorOpen(true);
+      return renderWithLiveState(ctx, createElement(Inspector, { ctx, fitToView: () => {} }));
+    };
+    const plain = createInitialProject();
+    const plainHtml = render(plain);
+    expect(plainHtml).toContain("Make Single Strand");
+    expect(plainHtml).not.toContain("Open doors");
+    expect(plainHtml).not.toContain("Close doors");
+
+    const seamHtml = render(withProjectSeams(plain, [plain.edgeStates[0]!.vertices]));
+    expect(seamHtml).toContain("Make Single Strand");
+    expect(seamHtml).toContain("Open doors");
+    expect(seamHtml).toContain("Close doors");
   });
 });
 

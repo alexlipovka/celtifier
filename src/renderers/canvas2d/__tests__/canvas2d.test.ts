@@ -14,7 +14,7 @@ import {
 } from "../../../core/index.ts";
 import { exportProjectSvg } from "../../../editor/exportController.ts";
 import { createInitialProject } from "../../../editor/pipeline.ts";
-import { withProjectEdgeChirality } from "../../../editor/projectEdits.ts";
+import { withProjectEdgeChirality, withProjectEdgeState, withProjectSeams } from "../../../editor/projectEdits.ts";
 import { screenToWorld } from "../../../editor/tools/coords.ts";
 import { EditorToolController } from "../../../editor/tools/toolController.ts";
 import { DEFAULT_IMAGE_GENERATOR_OPTIONS, applyImageGenerator, createEditorContext } from "../../../editor/index.ts";
@@ -935,6 +935,42 @@ describe("Canvas2DRenderer", () => {
       );
       expect(flippedStrokes).toHaveLength(1);
 
+      renderer.dispose();
+    } finally {
+      globalThis.requestAnimationFrame = origRaf;
+    }
+  });
+
+  test("mesh overlay underlines seams with a wide band, whether their door is closed or open", () => {
+    const origRaf = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = (() => 1) as unknown as typeof requestAnimationFrame;
+    try {
+      const base = createInitialProject();
+      const [closed, open, plainWall] = base.edgeStates.map((e) => e.vertices);
+      let project = withProjectEdgeState(base, closed!, "wall");
+      project = withProjectEdgeState(project, plainWall!, "wall");
+      project = withProjectEdgeState(project, open!, "cross");
+      const ctx = createEditorContext(withProjectSeams(project, [closed!, open!]));
+      ctx.ui.getState().setShowGrid(false);
+      ctx.ui.getState().setShowMeshOverlay(true);
+      ctx.transient.getState().setCamera({ x: 0, y: 0, zoom: 2 });
+
+      const { canvas, calls } = createMockCanvas(800, 600);
+      const renderer = new Canvas2DRenderer(canvas, ctx);
+      const strokesOf = (style: string) => {
+        calls.length = 0;
+        renderer.renderNow();
+        return calls.filter((c) => c.op === "stroke" && c.state.strokeStyle === style);
+      };
+
+      const bands = strokesOf("#84cc16");
+      expect(bands).toHaveLength(2);
+      expect(bands.every((c) => c.state.lineWidth === 3.5 && c.state.lineDash.length === 0)).toBe(true);
+      // The walls themselves are still drawn, on top of the band for the closed seam.
+      expect(strokesOf("#d97706")).toHaveLength(2);
+
+      ctx.ui.getState().setShowMeshOverlay(false);
+      expect(strokesOf("#84cc16")).toHaveLength(0);
       renderer.dispose();
     } finally {
       globalThis.requestAnimationFrame = origRaf;

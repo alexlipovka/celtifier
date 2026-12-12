@@ -26,6 +26,10 @@ export function canMakeSingleStrand(derived: Pick<DerivedKnotState, "mesh" | "to
   return derived.topology.loopCount > countFaceComponents(derived.mesh);
 }
 
+function disconnectedPartsMessage(componentCount: number, strandCount: number): string {
+  return `Mesh has ${componentCount} disconnected parts, so it keeps ${strandCount} strands`;
+}
+
 /** Run the single-strand solver as one undo step; a disconnected mesh leaves a note. */
 export function makeSingleStrand(ctx: EditorContext): void {
   if (!canMakeSingleStrand(ctx.doc.getState().getDerived())) {
@@ -34,14 +38,36 @@ export function makeSingleStrand(ctx: EditorContext): void {
   const result = ctx.doc.getState().applySingleStrandSolver();
   ctx.ui.getState().setPinnedStrandId(null);
   if (result.afterLoopCount > 1) {
-    ctx.ui
-      .getState()
-      .setWarningMessage(
-        `Mesh has ${result.componentCount} disconnected parts, so it keeps ${result.afterLoopCount} strands`,
-      );
+    ctx.ui.getState().setWarningMessage(disconnectedPartsMessage(result.componentCount, result.afterLoopCount));
   } else {
     ctx.ui.getState().clearWarning();
   }
+}
+
+export function hasSeams(project: Pick<ProjectData, "edgeStates">): boolean {
+  return project.edgeStates.some((e) => e.seam);
+}
+
+/** Join strands through the welded seams as one undo step; a note says when more than one strand is left. */
+export function openSeamDoors(ctx: EditorContext): void {
+  const { afterLoopCount, componentCount } = ctx.doc.getState().openSeamDoors();
+  ctx.ui.getState().setPinnedStrandId(null);
+  if (afterLoopCount <= 1) {
+    ctx.ui.getState().clearWarning();
+  } else if (afterLoopCount === componentCount) {
+    ctx.ui.getState().setWarningMessage(disconnectedPartsMessage(componentCount, afterLoopCount));
+  } else {
+    ctx.ui
+      .getState()
+      .setWarningMessage(`Opening doors on the seams alone can't make one strand: ${afterLoopCount} strands remain`);
+  }
+}
+
+/** Wall up every welded seam as one undo step. */
+export function closeSeamDoors(ctx: EditorContext): void {
+  ctx.doc.getState().closeSeamDoors();
+  ctx.ui.getState().setPinnedStrandId(null);
+  ctx.ui.getState().clearWarning();
 }
 
 /** Set the widest ribbon that fits the knot as one undo step, and mark on canvas what limits it. */
