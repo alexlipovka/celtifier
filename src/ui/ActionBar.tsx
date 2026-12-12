@@ -3,6 +3,7 @@ import type { ChangeEvent } from "react";
 import { useStore } from "zustand";
 import {
   exportProjectJson,
+  getBrowserStorage,
   importProjectJson,
   resetWorkspace,
 } from "../editor/index.ts";
@@ -103,8 +104,7 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
   };
 
   const handleReset = (): void => {
-    const storage = typeof window !== "undefined" ? window.localStorage : null;
-    resetWorkspace(ctx, storage);
+    resetWorkspace(ctx, getBrowserStorage());
     fitToView();
   };
 

@@ -3,6 +3,7 @@ import { useStore } from "zustand";
 import {
   createAutosaveController,
   defaultEditorContext,
+  getBrowserStorage,
   loadWorkspace,
   resolveTheme,
   toPointerKind,
@@ -61,7 +62,7 @@ export function App({ ctx = defaultEditorContext }: AppProps) {
   );
 
   useEffect(() => {
-    const storage = typeof window !== "undefined" ? window.localStorage : null;
+    const storage = getBrowserStorage();
 
     if (!hydratedRef.current) {
       hydratedRef.current = true;
@@ -81,8 +82,9 @@ export function App({ ctx = defaultEditorContext }: AppProps) {
       }
       ctx.ui.getState().applyUiPreferences(loaded.uiPrefs);
       ctx.doc.getState().replaceProjectAndClearHistory(loaded.project);
-      if (loaded.warning !== null) {
-        ctx.ui.getState().setWarningMessage(loaded.warning);
+      const warnings = [loaded.warning, ctx.capsules.getState().open(storage)].filter((w) => w !== null);
+      if (warnings.length > 0) {
+        ctx.ui.getState().setWarningMessage(warnings.join(" "));
       }
       viewportRef.current?.fitToView();
     }
