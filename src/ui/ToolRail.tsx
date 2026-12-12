@@ -75,6 +75,8 @@ export function ToolRail({ ctx, getToolController }: ToolRailProps) {
   const symmetryOn = useStore(ctx.ui, (s) => s.symmetry.mode !== "off");
   const snapAngle = useStore(ctx.ui, (s) => s.snapAngle);
   const lockToNormal = useStore(ctx.ui, (s) => s.lockToNormal);
+  const penUsed = useStore(ctx.transient, (s) => s.penUsed);
+  const fingerDrawing = useStore(ctx.transient, (s) => s.fingerDrawing);
   const open = useStore(ctx.ui, (s) => s.toolRailOpen);
 
   if (!open) {
@@ -258,6 +260,21 @@ export function ToolRail({ ctx, getToolController }: ToolRailProps) {
               </button>
             );
           })}
+        </div>
+      )}
+
+      {penUsed && (
+        <div className="studio-panel studio-submode-pill" role="group" aria-label="Finger input">
+          <span className="studio-submode-label">Touch</span>
+          <button
+            type="button"
+            className={`studio-pill-btn${fingerDrawing ? " is-active" : ""}`}
+            aria-pressed={fingerDrawing}
+            title="Let fingers use the tools; when off, the pen edits and fingers only navigate"
+            onClick={() => ctx.transient.getState().setFingerDrawing(!fingerDrawing)}
+          >
+            Finger drawing
+          </button>
         </div>
       )}
     </div>

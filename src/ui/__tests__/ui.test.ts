@@ -750,6 +750,15 @@ describe("ToolRail", () => {
     expect(html).toContain('title="Vertex Corner [C]"');
   });
 
+  test("offers Finger drawing only after a pen has been used", () => {
+    const ctx = createEditorContext(createInitialProject());
+    expect(renderToolRail(ctx)).not.toContain("Finger drawing");
+    ctx.transient.getState().notePenPress();
+    expect(renderToolRail(ctx)).toMatch(/aria-pressed="false"[^>]*>Finger drawing</);
+    ctx.transient.getState().setFingerDrawing(true);
+    expect(renderToolRail(ctx)).toMatch(/aria-pressed="true"[^>]*>Finger drawing</);
+  });
+
   test("the Sketch tool has an S shortcut and Freehand, Line and Erase modes", () => {
     const ctx = createEditorContext(createInitialProject());
     expect(renderToolRail(ctx)).toContain('title="Sketch [S]"');

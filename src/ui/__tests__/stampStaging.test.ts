@@ -175,8 +175,8 @@ describe("stamp action strip", () => {
 });
 
 describe("stamp status hint", () => {
-  const readout = (ctx: EditorContext, directToolDrag = false) =>
-    resolveStatusReadout(ctx.ui.getState(), ctx.transient.getState(), directToolDrag, ctx.doc.getState().project);
+  const readout = (ctx: EditorContext, touchToolDrag = false) =>
+    resolveStatusReadout(ctx.ui.getState(), ctx.transient.getState(), touchToolDrag, ctx.doc.getState().project);
 
   test("names keys for a mouse and buttons for a finger", () => {
     const { ctx } = stage();

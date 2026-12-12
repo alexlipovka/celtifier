@@ -6,7 +6,7 @@ import {
   defaultToolbarsOpen,
   getModifierFingerHint,
   getToolHint,
-  isDirectToolDrag,
+  isTouchToolDrag,
   resolveStatusReadout,
 } from "../studioHelpers.ts";
 
@@ -51,6 +51,17 @@ describe("input-aware status hints", () => {
     );
   });
 
+  test("a palm or finger press does not replace the pen as the last pointer type in pen mode", () => {
+    const { transient } = createEditorContext(createInitialProject());
+    transient.getState().notePenPress();
+    transient.getState().setLastPointerType("pen");
+    transient.getState().setLastPointerType("touch");
+    expect(transient.getState().lastPointerType).toBe("pen");
+    transient.getState().setFingerDrawing(true);
+    transient.getState().setLastPointerType("touch");
+    expect(transient.getState().lastPointerType).toBe("touch");
+  });
+
   test("Coons staging hint points at the Apply and Cancel buttons for touch", () => {
     const ctx = createEditorContext(createInitialProject());
     startCoonsStaging(ctx, { rows: 2, cols: 2 });
@@ -69,8 +80,8 @@ describe("input-aware status hints", () => {
       startOrigin: { x: 0, y: 0 },
       startAngleDeg: 0,
     });
-    const hint = (directToolDrag: boolean) =>
-      resolveStatusReadout(ctx.ui.getState(), ctx.transient.getState(), directToolDrag).hintText;
+    const hint = (touchToolDrag: boolean) =>
+      resolveStatusReadout(ctx.ui.getState(), ctx.transient.getState(), touchToolDrag).hintText;
     expect(hint(true)).toBe("Drag vertices · Tap strand to pin · + finger: snap angle");
     expect(hint(false)).toBe("Drag vertices · Tap strand to pin");
     expect(resolveStatusReadout(ctx.ui.getState(), ctx.transient.getState()).hintText).toBe(
@@ -139,12 +150,12 @@ describe("modifier-finger hint with toggles on", () => {
   });
 });
 
-describe("direct tool drag", () => {
-  test("counts touch and pen drags, not mouse drags or no drag", () => {
-    expect(isDirectToolDrag({ pointerType: "touch" })).toBe(true);
-    expect(isDirectToolDrag({ pointerType: "pen" })).toBe(true);
-    expect(isDirectToolDrag({ pointerType: "mouse" })).toBe(false);
-    expect(isDirectToolDrag(null)).toBe(false);
+describe("touch tool drag", () => {
+  test("counts touch drags only, since a finger does not modify a pen drag", () => {
+    expect(isTouchToolDrag({ pointerType: "touch" })).toBe(true);
+    expect(isTouchToolDrag({ pointerType: "pen" })).toBe(false);
+    expect(isTouchToolDrag({ pointerType: "mouse" })).toBe(false);
+    expect(isTouchToolDrag(null)).toBe(false);
   });
 });
 

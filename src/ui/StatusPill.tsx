@@ -4,7 +4,7 @@ import type { EditorContext } from "../editor/index.ts";
 import { CloseIcon } from "./Icons.tsx";
 import { ClassificationLabel } from "./KnotMath.tsx";
 import { UpdateNotice } from "./UpdateNotice.tsx";
-import { formatKnotBadge, isDirectToolDrag, resolveStatusReadout } from "./studioHelpers.ts";
+import { formatKnotBadge, isTouchToolDrag, resolveStatusReadout } from "./studioHelpers.ts";
 
 export interface StatusPillProps {
   readonly ctx: EditorContext;
@@ -27,7 +27,7 @@ export function StatusPill({ ctx, children }: StatusPillProps) {
       const readout = resolveStatusReadout(
         ctx.ui.getState(),
         transient,
-        isDirectToolDrag(transient.toolDrag),
+        isTouchToolDrag(transient.toolDrag),
         ctx.doc.getState().project,
       );
 
