@@ -750,6 +750,7 @@ describe("canvas cursor", () => {
   test("editing tools, Vertex Corner included, use a crosshair; panning grabs", () => {
     expect(resolveCanvasCursor("vertexCorner", false)).toBe("crosshair");
     expect(resolveCanvasCursor("breakline", false)).toBe("crosshair");
+    expect(resolveCanvasCursor("sketch", false)).toBe("crosshair");
     expect(resolveCanvasCursor("vertexCorner", true)).toBe("grab");
     expect(resolveCanvasCursor("select", false)).toBe("default");
   });
@@ -763,6 +764,26 @@ describe("ToolRail", () => {
   test("offers the Vertex Corner tool with its C shortcut", () => {
     const html = renderToolRail(createEditorContext(createInitialProject()));
     expect(html).toContain('title="Vertex Corner [C]"');
+  });
+
+  test("offers Finger drawing only after a pen has been used", () => {
+    const ctx = createEditorContext(createInitialProject());
+    expect(renderToolRail(ctx)).not.toContain("Finger drawing");
+    ctx.transient.getState().notePenPress();
+    expect(renderToolRail(ctx)).toMatch(/aria-pressed="false"[^>]*>Finger drawing</);
+    ctx.transient.getState().setFingerDrawing(true);
+    expect(renderToolRail(ctx)).toMatch(/aria-pressed="true"[^>]*>Finger drawing</);
+  });
+
+  test("the Sketch tool has an S shortcut and Freehand, Line and Erase modes", () => {
+    const ctx = createEditorContext(createInitialProject());
+    expect(renderToolRail(ctx)).toContain('title="Sketch [S]"');
+    ctx.ui.getState().setActiveTool("sketch");
+    const html = renderToolRail(ctx);
+    const pill = html.slice(html.indexOf('aria-label="Sketch mode"'));
+    expect(pill).toContain('aria-pressed="true">Freehand</button>');
+    expect(pill).toContain(">Line</button>");
+    expect(pill).toContain(">Erase</button>");
   });
 
   test("the Vertex Corner tool shows its own style pill including Bevel but not Arc", () => {

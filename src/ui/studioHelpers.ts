@@ -9,6 +9,7 @@ import {
   type EditorContext,
   type EditorTool,
   type PointerKind,
+  type SketchMode,
   type ThemePreference,
   type TransientStoreState,
   type UiStoreState,
@@ -17,6 +18,7 @@ import {
 export interface ToolHintContext {
   readonly activeTool: EditorTool;
   readonly drawMode: DrawMode;
+  readonly sketchMode?: SketchMode;
   readonly breaklineMode: BreaklineMode;
   readonly pinnedStrandId: string | null;
   /** Whether Link mode has its first edge and waits for the second. */
@@ -150,6 +152,13 @@ function toolHintWording(ctx: ToolHintContext): Wording {
             mouse: "Click 3+ corners · Enter or click start to close · Backspace undoes",
             touch: "Press and drag to place 3+ corners · Tap start or Close to finish",
           };
+    case "sketch":
+      return ctx.sketchMode === "erase"
+        ? { mouse: "Click or brush strokes to erase them", touch: "Tap or brush strokes to erase them" }
+        : {
+            mouse: "Drag to draw a stroke; each one is a crossing · Esc cancels",
+            touch: "Drag to draw a stroke; each one is a crossing",
+          };
     case "breakline": {
       if (ctx.breaklineMode === "link" && ctx.linkPicked) {
         return {
@@ -198,9 +207,9 @@ function breaklineHintRest(mode: BreaklineMode): string {
     : `or brush interior edges to paint ${mode}`;
 }
 
-/** Whether a touch or pen drag owns the active tool, so a second finger acts as Shift. */
-export function isDirectToolDrag(toolDrag: TransientStoreState["toolDrag"]): boolean {
-  return toolDrag !== null && isDirectInput(toolDrag.pointerType);
+/** Whether a finger drag owns the active tool, so a second finger acts as Shift; beside a pen it may be a palm. */
+export function isTouchToolDrag(toolDrag: TransientStoreState["toolDrag"]): boolean {
+  return toolDrag?.pointerType === "touch";
 }
 
 /** What a second finger (Shift) does in the current drag, or null when the drag ignores Shift. */
@@ -226,6 +235,7 @@ export function resolveStatusReadout(
     UiStoreState,
     "activeTool" | "drawMode" | "breaklineMode" | "pinnedStrandId" | "snapAngle" | "lockToNormal"
   > & {
+    readonly sketchMode?: UiStoreState["sketchMode"];
     readonly viewMode?: UiStoreState["viewMode"];
   },
   transient: Pick<
@@ -240,7 +250,7 @@ export function resolveStatusReadout(
     | "symmetryGizmoDrag"
   > &
     Partial<Pick<TransientStoreState, "linkStart">>,
-  directToolDrag = false,
+  touchToolDrag = false,
   project: ProjectData | null = null,
 ): StatusReadout {
   const input = hintInputFor(transient.lastPointerType);
@@ -268,7 +278,7 @@ export function resolveStatusReadout(
     return { zoomText, strandText: null, hintText: COONS_STAGING_HINT[input], isHintError: false };
   }
 
-  const fingerHint = directToolDrag ? getModifierFingerHint(ui, transient) : null;
+  const fingerHint = touchToolDrag ? getModifierFingerHint(ui, transient) : null;
   const withFingerHint = (hint: string): string => (fingerHint === null ? hint : `${hint} · ${fingerHint}`);
 
   if (transient.stampDraft !== null) {
@@ -290,6 +300,7 @@ export function resolveStatusReadout(
     : getToolHint({
         activeTool: ui.activeTool,
         drawMode: ui.drawMode,
+        sketchMode: ui.sketchMode,
         breaklineMode: ui.breaklineMode,
         pinnedStrandId: ui.pinnedStrandId,
         linkPicked: (transient.linkStart ?? null) !== null,

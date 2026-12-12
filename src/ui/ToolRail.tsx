@@ -5,6 +5,7 @@ import type {
   EditorContext,
   EditorTool,
   EditorToolController,
+  SketchMode,
 } from "../editor/index.ts";
 import {
   BreaklineIcon,
@@ -14,6 +15,7 @@ import {
   ExtrudeIcon,
   PanIcon,
   SelectIcon,
+  SketchIcon,
   VertexCornerIcon,
 } from "./Icons.tsx";
 import { CORNER_BRUSH_STYLES, VERTEX_CORNER_BRUSH_STYLES } from "./cornerStyleOptions.ts";
@@ -34,6 +36,7 @@ interface ToolItem {
 const TOOL_ITEMS: readonly ToolItem[] = [
   { id: "select", label: "Select", shortcut: "V", Icon: SelectIcon },
   { id: "draw", label: "Draw", shortcut: "D", Icon: DrawIcon },
+  { id: "sketch", label: "Sketch", shortcut: "S", Icon: SketchIcon },
   { id: "breakline", label: "Breakline", shortcut: "B", Icon: BreaklineIcon },
   { id: "deleteFace", label: "Delete Face", shortcut: "X", Icon: DeleteFaceIcon },
   { id: "extrude", label: "Extrude", shortcut: "E", Icon: ExtrudeIcon },
@@ -44,6 +47,12 @@ const TOOL_ITEMS: readonly ToolItem[] = [
 const DRAW_MODES: readonly { readonly id: DrawMode; readonly label: string }[] = [
   { id: "quad", label: "Quad" },
   { id: "polygon", label: "Polygon" },
+];
+
+const SKETCH_MODES: readonly { readonly id: SketchMode; readonly label: string }[] = [
+  { id: "freehand", label: "Freehand" },
+  { id: "line", label: "Line" },
+  { id: "erase", label: "Erase" },
 ];
 
 const BREAKLINE_MODES: readonly { readonly id: BreaklineMode; readonly label: string }[] = [
@@ -60,12 +69,15 @@ const BREAKLINE_MODES: readonly { readonly id: BreaklineMode; readonly label: st
 export function ToolRail({ ctx, getToolController }: ToolRailProps) {
   const activeTool = useStore(ctx.ui, (s) => s.activeTool);
   const drawMode = useStore(ctx.ui, (s) => s.drawMode);
+  const sketchMode = useStore(ctx.ui, (s) => s.sketchMode);
   const breaklineMode = useStore(ctx.ui, (s) => s.breaklineMode);
   const cornerBrushStyle = useStore(ctx.ui, (s) => s.cornerBrushStyle);
   const vertexCornerBrushStyle = useStore(ctx.ui, (s) => s.vertexCornerBrushStyle);
   const symmetryOn = useStore(ctx.ui, (s) => s.symmetry.mode !== "off");
   const snapAngle = useStore(ctx.ui, (s) => s.snapAngle);
   const lockToNormal = useStore(ctx.ui, (s) => s.lockToNormal);
+  const penUsed = useStore(ctx.transient, (s) => s.penUsed);
+  const fingerDrawing = useStore(ctx.transient, (s) => s.fingerDrawing);
   const open = useStore(ctx.ui, (s) => s.toolRailOpen);
 
   if (!open) {
@@ -170,6 +182,26 @@ export function ToolRail({ ctx, getToolController }: ToolRailProps) {
         </div>
       )}
 
+      {activeTool === "sketch" && (
+        <div className="studio-panel studio-submode-pill" role="group" aria-label="Sketch mode">
+          <span className="studio-submode-label">Stroke</span>
+          {SKETCH_MODES.map((mode) => {
+            const active = sketchMode === mode.id;
+            return (
+              <button
+                key={mode.id}
+                type="button"
+                className={`studio-pill-btn${active ? " is-active" : ""}`}
+                aria-pressed={active}
+                onClick={() => ctx.ui.getState().setSketchMode(mode.id)}
+              >
+                {mode.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {activeTool === "breakline" && (
         <div className="studio-panel studio-submode-pill" role="group" aria-label="Breakline mode">
           <span className="studio-submode-label">Paint</span>
@@ -232,6 +264,21 @@ export function ToolRail({ ctx, getToolController }: ToolRailProps) {
               </button>
             );
           })}
+        </div>
+      )}
+
+      {penUsed && (
+        <div className="studio-panel studio-submode-pill" role="group" aria-label="Finger input">
+          <span className="studio-submode-label">Touch</span>
+          <button
+            type="button"
+            className={`studio-pill-btn${fingerDrawing ? " is-active" : ""}`}
+            aria-pressed={fingerDrawing}
+            title="Let fingers use the tools; when off, the pen edits and fingers only navigate"
+            onClick={() => ctx.transient.getState().setFingerDrawing(!fingerDrawing)}
+          >
+            Finger drawing
+          </button>
         </div>
       )}
     </div>

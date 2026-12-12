@@ -24,6 +24,7 @@ bun start    # serve in production mode
 | --- | --- | --- |
 | Select | `V` | Select and drag vertices; with symmetry on, move the symmetry gizmo |
 | Draw | `D` | Add faces, as quads or free polygons, snapped to existing vertices |
+| Sketch | `S` | Draw a planar graph with freehand or straight strokes, or erase them; each stroke is one crossing |
 | Breakline | `B` | Paint edge states: toggle, wall, cross, straight, or a per-edge corner style |
 | Delete Face | `X` | Remove faces |
 | Extrude | `E` | Pull new faces out of boundary edges, optionally locked to the edge normal |
@@ -31,6 +32,8 @@ bun start    # serve in production mode
 | Pan | `H` | Pan the canvas (or hold `Space`) |
 
 Other shortcuts: `F` fit to view, `M` toggle mesh overlay, `G` toggle grid, `Ctrl/Cmd+Z` undo, `Ctrl/Cmd+Shift+Z` or `Ctrl/Cmd+Y` redo, `Enter` / `Esc` / `Backspace` to finish, cancel or step back while drawing.
+
+**Sketching**: The *Sketch* tool weaves a knot around a graph you draw, updating after every stroke. Strokes split where they cross, ends join nearby junctions and strokes, small overshoots are dropped, and clearly curved strokes keep their shape. Wall, Straight and Flip edits on sketched edges are kept as you go on: Wall disconnects a stroke's two ends, and Straight lets the strands run along it. The first stroke replaces a mesh that was not sketched, and so does the next stroke after you move vertices, change faces or subdivide; undo brings it back. `docs/adr/0001-planar-graph-sketch.md` explains how it works.
 
 **Cuts and links**: Two more Breakline modes work on boundary edges. *Cut* severs the strand that bounces off an edge, leaving two free ends. *Link* joins two edges, on the same piece or on separate ones: click one, then the other, and both cuts are made and their free ends run across as two parallel ribbons. `Esc` drops the first pick, and clicking a linked edge unlinks it. A link that would run over a face or another link is refused; if a later change makes one overlap, the spot is ringed and the knot is not identified until it is clear.
 
@@ -56,7 +59,7 @@ Other shortcuts: `F` fit to view, `M` toggle mesh overlay, `G` toggle grid, `Ctr
 - *3D Mesh*: STL or GLB.
 - *Project JSON*: save and load the whole project. The current project and UI preferences also autosave to `localStorage`.
 
-Works with touch: toolbars collapse and stack on narrow screens. On the 2D canvas, two fingers pan and zoom, a two-finger tap undoes and a three-finger tap redoes; while you draw a face, a two-finger tap takes back the last corner.
+Works with touch: toolbars collapse and stack on narrow screens. On the 2D canvas, two fingers pan and zoom, a two-finger tap undoes and a three-finger tap redoes; while you draw a face, a two-finger tap takes back the last corner. Once you use a pen on the canvas, the pen edits and fingers only navigate: one finger pans, and a palm resting beside the pen is ignored. To edit with fingers again, turn on **Finger drawing** below the toolbar.
 
 **Install and offline use**: The published site can be installed as an app, and works fully offline after the first visit, 3D view and exports included.
 - *iPad*: in Safari, Share → Add to Home Screen. *Chrome or Edge*: the install button in the address bar.
@@ -76,6 +79,7 @@ src/
     style/       palettes, layers, style params
     fabrication/ cut contours (Clipper2 offsetting)
     mesh3d/      sweep profiles, weave, baseplate, triangulation
+    sketch/      planar graphs from strokes, and the mesh that encloses them
     stamp/       placing, snapping and welding one project into another
     export/      SVG, fabrication SVG, STL, JSON (schema v2)
   editor/      stores (document / UI / transient / capsules), derived pipeline, tools, persistence

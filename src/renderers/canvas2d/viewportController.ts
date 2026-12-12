@@ -3,7 +3,7 @@ import type { Vec2 } from "../../core/index.ts";
 import type { EditorContext } from "../../editor/index.ts";
 import { screenToWorld } from "../../editor/tools/coords.ts";
 import { CLICK_DRAG_THRESHOLD_PX, type EditorToolController } from "../../editor/tools/toolController.ts";
-import { toPointerKind, type CameraState, type PointerKind } from "../../editor/transientStore.ts";
+import { isPenMode, toPointerKind, type CameraState, type PointerKind } from "../../editor/transientStore.ts";
 import {
   computeFitBounds,
   computeFitToViewCamera,
@@ -16,6 +16,8 @@ const WHEEL_ZOOM_SENSITIVITY = 0.0015;
 const LINE_SCROLL_PX = 16;
 const PAGE_SCROLL_PX = 400;
 const TOUCH_HOLD_MS = 100;
+/** A touch landing this soon after the last pen event is taken for the palm of the hand holding the pen. */
+const PALM_GUARD_MS = 300;
 
 interface PendingTouch {
   readonly pointerId: number;
@@ -49,6 +51,8 @@ export class ViewportController {
   private readonly activePointers = new Map<number, Vec2>();
   private panPointerId: number | null = null;
   private lastPanPt: Vec2 | null = null;
+  /** A pen-mode finger pans only once it moves past the drag threshold, so a resting palm stays still. */
+  private panAwaitsDrag = false;
   private activeToolPointerId: number | null = null;
   private activeToolPointerType: PointerKind = "mouse";
   private pendingTouch: PendingTouch | null = null;
@@ -57,6 +61,11 @@ export class ViewportController {
   /** Pointers pressed after the tool started; they hold Shift and pinch stays off until all lift. */
   private readonly modifierPointerIds = new Set<number>();
   private readonly tap = new TapGestureRecognizer();
+  private readonly touchIds = new Set<number>();
+  private readonly penIds = new Set<number>();
+  /** Touches taken for a palm; nothing they do counts until they lift. */
+  private readonly palmIds = new Set<number>();
+  private lastPenAt = -Infinity;
   private disposed = false;
 
   constructor(canvas: HTMLCanvasElement, ctx: EditorContext, tools: EditorToolController) {
@@ -102,6 +111,9 @@ export class ViewportController {
     this.tap.dispose();
     this.pinching = false;
     this.modifierPointerIds.clear();
+    this.touchIds.clear();
+    this.penIds.clear();
+    this.palmIds.clear();
     this.publishToolDrag();
   }
 
@@ -156,8 +168,23 @@ export class ViewportController {
       return;
     }
     const pt = this.clientToCanvas(e.clientX, e.clientY);
+    const kind = toPointerKind(e.pointerType);
+    if (kind === "pen") {
+      this.penIds.add(e.pointerId);
+      this.lastPenAt = e.timeStamp;
+      this.ctx.transient.getState().notePenPress();
+      // Any pen button: a lift missed off canvas would leave the pen down and every touch ignored.
+      this.capturePointer(e.pointerId);
+      this.rejectActiveTouches();
+    } else if (kind === "touch") {
+      if (this.penIds.size > 0 || e.timeStamp - this.lastPenAt < PALM_GUARD_MS) {
+        this.palmIds.add(e.pointerId);
+        return;
+      }
+      this.touchIds.add(e.pointerId);
+    }
     this.activePointers.set(e.pointerId, pt);
-    this.tap.pointerDown(e.pointerId, toPointerKind(e.pointerType), pt);
+    this.tap.pointerDown(e.pointerId, kind, pt);
 
     if (this.pinching) {
       this.capturePointer(e.pointerId);
@@ -183,13 +210,15 @@ export class ViewportController {
     const transient = this.ctx.transient.getState();
     const isMiddleMouse = e.button === 1;
     const isPanTool = e.button === 0 && (ui.activeTool === "pan" || transient.spacePanning);
+    const isPenModeFinger = kind === "touch" && isPenMode(transient);
 
-    if (isMiddleMouse || isPanTool) {
+    if (isMiddleMouse || isPanTool || isPenModeFinger) {
       if (isMiddleMouse) {
         e.preventDefault();
       }
       this.panPointerId = e.pointerId;
       this.lastPanPt = pt;
+      this.panAwaitsDrag = isPenModeFinger;
       this.capturePointer(e.pointerId);
       return;
     }
@@ -204,8 +233,35 @@ export class ViewportController {
       this.pendingTouch = { pointerId: e.pointerId, downPt: pt, shiftKey: e.shiftKey, timer };
       return;
     }
-    this.startTool(e.pointerId, toPointerKind(e.pointerType), pt, e.shiftKey);
+    this.startTool(e.pointerId, kind, pt, e.shiftKey);
   };
+
+  /** Abandon whatever the touches now down are doing, so that a pen press starts clean. */
+  private rejectActiveTouches(): void {
+    if (this.touchIds.size === 0) {
+      return;
+    }
+    this.dropPendingTouch();
+    this.tap.dispose();
+    for (const id of this.touchIds) {
+      this.palmIds.add(id);
+      this.activePointers.delete(id);
+      this.modifierPointerIds.delete(id);
+      if (this.panPointerId === id) {
+        this.panPointerId = null;
+        this.lastPanPt = null;
+      }
+      if (this.activeToolPointerId === id) {
+        this.activeToolPointerId = null;
+        this.publishToolDrag();
+        this.tools.onPointerCancel({ pointerType: "touch" });
+      }
+    }
+    this.touchIds.clear();
+    if (this.activePointers.size === 0) {
+      this.pinching = false;
+    }
+  }
 
   private startTool(pointerId: number, pointerType: PointerKind, pt: Vec2, shiftKey: boolean): void {
     this.activeToolPointerId = pointerId;
@@ -263,6 +319,12 @@ export class ViewportController {
     if (this.disposed) {
       return;
     }
+    if (this.palmIds.has(e.pointerId)) {
+      return;
+    }
+    if (e.pointerType === "pen") {
+      this.lastPenAt = e.timeStamp;
+    }
     const pt = this.clientToCanvas(e.clientX, e.clientY);
     const tracked = this.activePointers.has(e.pointerId);
     this.tap.pointerMove(e.pointerId, pt);
@@ -293,6 +355,10 @@ export class ViewportController {
     }
 
     if (this.panPointerId === e.pointerId && this.lastPanPt !== null) {
+      if (this.panAwaitsDrag && pairDistance(this.lastPanPt, pt) <= CLICK_DRAG_THRESHOLD_PX) {
+        return;
+      }
+      this.panAwaitsDrag = false;
       const dx = pt.x - this.lastPanPt.x;
       const dy = pt.y - this.lastPanPt.y;
       this.lastPanPt = pt;
@@ -314,6 +380,9 @@ export class ViewportController {
   };
 
   private readonly handlePointerCancel = (e: PointerEvent): void => {
+    if (this.palmIds.delete(e.pointerId)) {
+      return;
+    }
     if (this.pendingTouch?.pointerId === e.pointerId) {
       this.dropPendingTouch();
     }
@@ -323,6 +392,9 @@ export class ViewportController {
 
   private readonly handlePointerUp = (e: PointerEvent): void => {
     if (this.disposed) {
+      return;
+    }
+    if (this.palmIds.delete(e.pointerId)) {
       return;
     }
     // While a tap is possible, the press that started the tool is its first finger, not an edit.
@@ -341,6 +413,10 @@ export class ViewportController {
     }
     const pt = this.clientToCanvas(e.clientX, e.clientY);
     this.activePointers.delete(e.pointerId);
+    this.touchIds.delete(e.pointerId);
+    if (this.penIds.delete(e.pointerId)) {
+      this.lastPenAt = e.timeStamp;
+    }
     this.releasePointer(e.pointerId);
 
     if (this.modifierPointerIds.delete(e.pointerId)) {

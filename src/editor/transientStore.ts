@@ -47,6 +47,11 @@ export interface DrawDraftState {
   readonly previewError: string | null;
 }
 
+/** A stroke being drawn with Sketch; the last point follows the pointer. */
+export interface SketchDraftState {
+  readonly points: readonly Vec2[];
+}
+
 export type BrushKind = "breakline" | "deleteFace" | "vertexCorner";
 
 export interface BrushStrokeState {
@@ -138,6 +143,11 @@ export function isDirectInput(pointerType: PointerKind | undefined): boolean {
   return pointerType === "touch" || pointerType === "pen";
 }
 
+/** Whether the pen does the editing and fingers only pan, zoom and tap for undo or redo. */
+export function isPenMode(transient: Pick<TransientStoreState, "penUsed" | "fingerDrawing">): boolean {
+  return transient.penUsed && !transient.fingerDrawing;
+}
+
 /** Pointer driving the active tool on canvas. */
 export interface ToolDragState {
   readonly pointerType: PointerKind;
@@ -161,12 +171,17 @@ export interface TransientStoreState extends HoverState {
   readonly camera: CameraState;
   /** CSS size of the 2D canvas, null before its first layout. */
   readonly viewportSize: ViewportSize | null;
-  /** `pointerType` of the latest pointerdown anywhere on the page; drives input-aware hints. */
+  /** `pointerType` of the latest pointerdown on the page, skipping touches in pen mode; drives input-aware hints. */
   readonly lastPointerType: PointerKind;
+  /** Whether a pen has pressed the canvas since the page loaded. */
+  readonly penUsed: boolean;
+  /** Lets fingers use the tools even though a pen has been used. */
+  readonly fingerDrawing: boolean;
   readonly pointerScreen: Vec2 | null;
   readonly pointerWorld: Vec2 | null;
   readonly vertexDrag: VertexDragState | null;
   readonly drawDraft: DrawDraftState;
+  readonly sketchDraft: SketchDraftState | null;
   readonly brushStroke: BrushStrokeState | null;
   readonly spacePanning: boolean;
   readonly coonsDraft: CoonsDraftState | null;
@@ -183,11 +198,14 @@ export interface TransientStoreState extends HoverState {
   setViewportSize: (viewportSize: ViewportSize) => void;
   setPointer: (pointerScreen: Vec2 | null, pointerWorld: Vec2 | null) => void;
   setLastPointerType: (lastPointerType: PointerKind) => void;
+  notePenPress: () => void;
+  setFingerDrawing: (fingerDrawing: boolean) => void;
   setHover: (patch: Partial<HoverState>) => void;
   clearHover: () => void;
   setVertexDrag: (vertexDrag: VertexDragState | null) => void;
   setDrawDraft: (drawDraft: DrawDraftState) => void;
   resetDrawDraft: () => void;
+  setSketchDraft: (sketchDraft: SketchDraftState | null) => void;
   setBrushStroke: (brushStroke: BrushStrokeState | null) => void;
   setSpacePanning: (spacePanning: boolean) => void;
   setCoonsDraft: (coonsDraft: CoonsDraftState | null) => void;
@@ -261,6 +279,8 @@ export function createTransientStore() {
     camera: { x: 0, y: 0, zoom: 1 },
     viewportSize: null,
     lastPointerType: "mouse",
+    penUsed: false,
+    fingerDrawing: false,
     pointerScreen: null,
     pointerWorld: null,
     hoveredVertexId: null,
@@ -269,6 +289,7 @@ export function createTransientStore() {
     hoveredStrandId: null,
     vertexDrag: null,
     drawDraft: createEmptyDrawDraft(),
+    sketchDraft: null,
     brushStroke: null,
     spacePanning: false,
     coonsDraft: null,
@@ -283,7 +304,10 @@ export function createTransientStore() {
     setCamera: (camera) => set({ camera: assertValidCamera(camera) }),
     setViewportSize: (viewportSize) => set({ viewportSize }),
     setPointer: (pointerScreen, pointerWorld) => set({ pointerScreen, pointerWorld }),
-    setLastPointerType: (lastPointerType) => set({ lastPointerType }),
+    setLastPointerType: (lastPointerType) =>
+      set((state) => (lastPointerType === "touch" && isPenMode(state) ? state : { lastPointerType })),
+    notePenPress: () => set((state) => (state.penUsed ? state : { penUsed: true })),
+    setFingerDrawing: (fingerDrawing) => set({ fingerDrawing }),
     setHover: (patch) => set(patch),
     clearHover: () =>
       set({
@@ -295,6 +319,7 @@ export function createTransientStore() {
     setVertexDrag: (vertexDrag) => set({ vertexDrag }),
     setDrawDraft: (drawDraft) => set({ drawDraft }),
     resetDrawDraft: () => set({ drawDraft: createEmptyDrawDraft() }),
+    setSketchDraft: (sketchDraft) => set({ sketchDraft }),
     setBrushStroke: (brushStroke) => set({ brushStroke }),
     setSpacePanning: (spacePanning) => set({ spacePanning }),
     setCoonsDraft: (coonsDraft) => set({ coonsDraft }),
@@ -313,6 +338,7 @@ export function createTransientStore() {
         hoveredStrandId: null,
         vertexDrag: null,
         drawDraft: createEmptyDrawDraft(),
+        sketchDraft: null,
         brushStroke: null,
         spacePanning: false,
         coonsDraft: null,
