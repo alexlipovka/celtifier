@@ -24,8 +24,8 @@ import type {
   InterlacedKnotGeometry,
   InterlacedRailCurve,
   KnotGeometry,
-  RailMetrics,
 } from "../ribbon/index.ts";
+import type { RailMetrics } from "../style/index.ts";
 import {
   booleanPaths64,
   collectHairlineLoops,

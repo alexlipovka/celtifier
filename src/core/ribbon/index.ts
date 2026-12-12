@@ -5,14 +5,13 @@ export {
   resolveBridgeSegmentIndices,
 } from "./crossingLookup.ts";
 export type { BridgeSegmentIndices } from "./crossingLookup.ts";
-export { buildInterlacedRailGeometry, computeRailMetrics } from "./interlacedRails.ts";
+export { buildInterlacedRailGeometry } from "./interlacedRails.ts";
 export type {
   InterlacedKnotGeometry,
   InterlacedRailBridge,
   InterlacedRailCurve,
   InterlacedRailOptions,
   InterlacedRailSubCrossing,
-  RailMetrics,
   RailSide,
 } from "./interlacedRails.ts";
 export { pointAtArcLen, sampleArcRange, wrapArcLen } from "./railSampling.ts";

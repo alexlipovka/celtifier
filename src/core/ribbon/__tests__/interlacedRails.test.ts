@@ -1,8 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  buildInterlacedRailGeometry as buildFromCore,
-  computeRailMetrics as computeFromCore,
-} from "../../index.ts";
+import { buildInterlacedRailGeometry as buildFromCore } from "../../index.ts";
 import {
   generateMatrixMesh,
   generatePerspectiveMesh,
@@ -16,10 +13,10 @@ import type { Vec2 } from "../../math/index.ts";
 import {
   buildKnotGeometry,
   buildInterlacedRailGeometry,
-  computeRailMetrics,
   type InterlacedKnotGeometry,
   type RailSide,
 } from "../index.ts";
+import { computeRailMetrics } from "../../style/index.ts";
 
 describe("computeRailMetrics", () => {
   test("computes rail width, offset, inner gap, and effective gap", () => {
@@ -320,7 +317,6 @@ describe("buildInterlacedRailGeometry — knots & links", () => {
 
   test("over-bridges stay strictly shorter than distance to adjacent under-crossings' halos and handle zero crossingGap", () => {
     expect(buildFromCore).toBe(buildInterlacedRailGeometry);
-    expect(computeFromCore).toBe(computeRailMetrics);
 
     const configs = [
       { mesh: generateMatrixMesh({ rows: 2, cols: 2, width: 180, height: 180 }), ribbonWidth: 12, crossingGap: 0, smoothing: 0 },

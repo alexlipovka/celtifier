@@ -34,8 +34,8 @@ import {
 import type {
   InterlacedKnotGeometry,
   InterlacedRailCurve,
-  RailMetrics,
 } from "../../ribbon/index.ts";
+import type { RailMetrics } from "../../style/index.ts";
 import type { FabricationPolygon } from "../index.ts";
 import {
   buildKnotFabricationOutlines,

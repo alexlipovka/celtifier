@@ -122,60 +122,6 @@ function polylinePath(points: readonly Vec2[], closed: boolean): string {
   return parts.join(" ");
 }
 
-function appendInterlacedSvgBody(
-  lines: string[],
-  geometry: KnotGeometry,
-  strandColors: readonly string[],
-  defaultStroke: string,
-  haloColor: string,
-  stroke: RibbonStrokeStyle,
-): void {
-  const interlaced = buildInterlacedRailGeometry(geometry, {
-    doubleGapRatio: stroke.doubleGapRatio,
-    cornerJoin: stroke.cornerJoin,
-  });
-  const { railWidth, effectiveGap } = interlaced.metrics;
-  const colorByStrand = new Map<string, string>();
-  geometry.strands.forEach((s, i) => colorByStrand.set(s.strandId, strandColors[i] ?? defaultStroke));
-
-  lines.push('  <g class="strands">');
-  geometry.strands.forEach((strand, i) => {
-    lines.push(`    <g id="${escapeXmlAttr(strand.strandId)}">`);
-    const rails = interlaced.railsByStrand.get(strand.strandId);
-    if (rails) {
-      const layer = { color: strandColors[i] ?? defaultStroke, width: railWidth };
-      for (const rail of rails) {
-        if (rail.points.length > 0) {
-          lines.push(
-            `      ${strokePath("ribbon-rail", polylinePath(rail.points, true), layer, "round", stroke.cornerJoin)}`,
-          );
-        }
-      }
-    }
-    lines.push("    </g>");
-  });
-  lines.push("  </g>");
-
-  const bridgeItems = interlaced.bridges
-    .map((bridge) => ({
-      d: polylinePath(bridge.points, false),
-      color: colorByStrand.get(bridge.overStrandId) ?? defaultStroke,
-    }))
-    .filter((item) => item.d.length > 0);
-
-  const haloLayer = { color: haloColor, width: railWidth + 2 * effectiveGap };
-  lines.push('  <g class="bridges">');
-  for (const item of bridgeItems) {
-    lines.push(`    ${strokePath("bridge-halo", item.d, haloLayer, "butt", stroke.cornerJoin)}`);
-  }
-  for (const item of bridgeItems) {
-    lines.push(
-      `    ${strokePath("bridge-rail", item.d, { color: item.color, width: railWidth }, "butt", stroke.cornerJoin)}`,
-    );
-  }
-  lines.push("  </g>");
-}
-
 /**
  * Serialize `KnotGeometry` to a standalone, editor-chrome-free SVG document string
  * with a tight computed viewBox, grouped strand paths, and two-pass crossing bridges.
@@ -217,15 +163,17 @@ export function exportToSvg(geometry: KnotGeometry, options?: SvgExportOptions):
     style !== undefined ? resolveStrandColor(style, i, theme, defaultStroke) : defaultStroke,
   );
 
-  if (stroke.ribbonStyle === "interlaced") {
-    appendInterlacedSvgBody(lines, geometry, strandColors, defaultStroke, haloColor, stroke);
-    lines.push("</svg>");
-    return lines.join("\n");
-  }
+  const interlaced =
+    stroke.ribbonStyle === "interlaced"
+      ? buildInterlacedRailGeometry(geometry, {
+          doubleGapRatio: stroke.doubleGapRatio,
+          cornerJoin: stroke.cornerJoin,
+        })
+      : null;
 
   const plan = planKnotPaint({
     strandIds: geometry.strands.map((s) => s.strandId),
-    bridgeOverStrandIds: geometry.bridges.map((b) => b.overStrandId),
+    bridgeOverStrandIds: (interlaced ?? geometry).bridges.map((b) => b.overStrandId),
     strandColors,
     ribbonWidth: params.ribbonWidth,
     crossingGap: params.crossingGap,
@@ -237,8 +185,10 @@ export function exportToSvg(geometry: KnotGeometry, options?: SvgExportOptions):
   lines.push('  <g class="strands">');
   geometry.strands.forEach((strand, i) => {
     lines.push(`    <g id="${escapeXmlAttr(strand.strandId)}">`);
-    if (strand.segments.length > 0) {
-      const d = closedBezierLoopPath(strand.segments);
+    const paths = interlaced
+      ? interlaced.railsByStrand.get(strand.strandId)!.map((rail) => polylinePath(rail.points, true))
+      : [closedBezierLoopPath(strand.segments)];
+    for (const d of paths.filter((path) => path !== "")) {
       for (const layer of plan.strands[i]!) {
         const cls = layer.role === "stroke" ? null : `ribbon-${layer.role}`;
         lines.push(`      ${strokePath(cls, d, layer, "round", stroke.cornerJoin)}`);
@@ -248,7 +198,9 @@ export function exportToSvg(geometry: KnotGeometry, options?: SvgExportOptions):
   });
   lines.push("  </g>");
 
-  const bridgePaths = geometry.bridges.map((bridge) => openBridgePath(bridge.inSegment, bridge.outSegment));
+  const bridgePaths = interlaced
+    ? interlaced.bridges.map((bridge) => polylinePath(bridge.points, false))
+    : geometry.bridges.map((bridge) => openBridgePath(bridge.inSegment, bridge.outSegment));
   lines.push('  <g class="bridges">');
   for (const d of bridgePaths) {
     lines.push(`    ${strokePath("bridge-halo", d, plan.halo, "butt", stroke.cornerJoin)}`);
