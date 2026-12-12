@@ -39,6 +39,9 @@ import type {
   StrandFabricationResult,
 } from "./types.ts";
 
+/** A crossing's cutout can reach 45% along the steps beside it, so the part exposed to it runs to the middle of the step. */
+const MID_STEP = 0.5;
+
 interface RibbonOffsetContext {
   readonly scale: number;
   readonly joinType: ReturnType<typeof toJoinType>;
@@ -257,18 +260,17 @@ function flattenSegmentWithBounds(
   return pts;
 }
 
-/** Subdivide `pts` into chords of at most an eighth of its length, so that vertex counts track distance. */
-function densifyEvenly(pts: readonly Vec2[]): Vec2[] {
+/** `pts` with a vertex at `fraction` of its length, and the index of that vertex. */
+function insertVertexAt(pts: readonly Vec2[], fraction: number): { readonly pts: readonly Vec2[]; readonly index: number } {
   const lengths = pts.slice(1).map((p, i) => dist(pts[i]!, p));
-  const maxChord = lengths.reduce((total, l) => total + l, 0) / 8;
-  const out: Vec2[] = [pts[0]!];
-  lengths.forEach((chordLength, i) => {
-    const parts = Math.max(1, Math.ceil(chordLength / maxChord));
-    for (let k = 1; k <= parts; k++) {
-      out.push(lerp(pts[i]!, pts[i + 1]!, k / parts));
-    }
-  });
-  return out;
+  let remaining = fraction * lengths.reduce((total, l) => total + l, 0);
+  let chord = 0;
+  while (chord < lengths.length - 1 && remaining > lengths[chord]!) {
+    remaining -= lengths[chord]!;
+    chord++;
+  }
+  const vertex = lerp(pts[chord]!, pts[chord + 1]!, remaining / lengths[chord]!);
+  return { pts: [...pts.slice(0, chord + 1), vertex, ...pts.slice(chord + 1)], index: chord + 1 };
 }
 
 /** Indices of `strand`'s segments, grouped by strand step or one by one. */
@@ -429,42 +431,40 @@ function buildStrandSolidPaths64(
       endSplitSpanPos = m - 2;
     }
 
+    const startSplitEndsAtOver = endsAtOver(span[startSplitSpanPos]!);
+    const endSplitStartsAtOver = startsAtOver(span[endSplitSpanPos]!);
     const spanPts: Vec2[] = [];
-    const groupStartVertex: number[] = new Array(m);
-    const groupEndVertex: number[] = new Array(m);
+    let kStart = 0;
+    let kEnd = 0;
 
     for (let pos = 0; pos < m; pos++) {
-      const group = span[pos]!;
-      const pieces = expandSegmentsWithOverBridges(strand.strandId, group, strand.segments, overCrossingsBySegment);
-      const needInterior = pos === startSplitSpanPos || pos === endSplitSpanPos;
-      const isBent = group.length > 1;
-      const flattened = flattenSegmentWithBounds(pieces, offsetCtx.chordTolerance, needInterior && !isBent);
-      const groupPts = needInterior && isBent ? densifyEvenly(flattened) : flattened;
-      if (pos === 0) {
-        groupStartVertex[pos] = 0;
-        spanPts.push(...groupPts);
+      const pieces = expandSegmentsWithOverBridges(strand.strandId, span[pos]!, strand.segments, overCrossingsBySegment);
+      const isStartSplit = pos === startSplitSpanPos;
+      const isEndSplit = pos === endSplitSpanPos;
+      const begin = Math.max(0, spanPts.length - 1);
+      let groupPts: readonly Vec2[];
+      if (offsetCtx.splitByStep && (isStartSplit || isEndSplit)) {
+        const splitsAtOver = isStartSplit ? startSplitEndsAtOver : endSplitStartsAtOver;
+        const fraction = splitsAtOver ? MID_STEP : isStartSplit ? 0.75 : 0.25;
+        const split = insertVertexAt(flattenBezierSegments(pieces, offsetCtx.chordTolerance, false), fraction);
+        groupPts = split.pts;
+        if (isStartSplit) {
+          kStart = begin + split.index;
+        } else {
+          kEnd = begin + split.index - 1;
+        }
       } else {
-        groupStartVertex[pos] = spanPts.length - 1;
-        spanPts.push(...groupPts.slice(1));
+        groupPts = flattenSegmentWithBounds(pieces, offsetCtx.chordTolerance, isStartSplit || isEndSplit);
+        const end = begin + groupPts.length - 1;
+        const vertexAt = (fraction: number): number => Math.min(end - 2, begin + Math.floor((end - begin) * fraction));
+        if (isStartSplit) {
+          kStart = Math.max(begin + 1, vertexAt(startSplitEndsAtOver ? 0.35 : 0.75));
+        } else if (isEndSplit) {
+          kEnd = Math.max(kStart + 1, begin + 1, vertexAt(endSplitStartsAtOver ? 0.65 : 0.25));
+        }
       }
-      groupEndVertex[pos] = spanPts.length - 1;
+      spanPts.push(...(pos === 0 ? groupPts : groupPts.slice(1)));
     }
-
-    const sBegin = groupStartVertex[startSplitSpanPos]!;
-    const sEnd = groupEndVertex[startSplitSpanPos]!;
-    const startFrac = endsAtOver(span[startSplitSpanPos]!) ? 0.35 : 0.75;
-    const kStart = Math.max(
-      sBegin + 1,
-      Math.min(sEnd - 2, sBegin + Math.floor((sEnd - sBegin) * startFrac)),
-    );
-
-    const eBegin = groupStartVertex[endSplitSpanPos]!;
-    const eEnd = groupEndVertex[endSplitSpanPos]!;
-    const endFrac = startsAtOver(span[endSplitSpanPos]!) ? 0.65 : 0.25;
-    const kEnd = Math.max(
-      Math.max(kStart + 1, eBegin + 1),
-      Math.min(eEnd - 2, eBegin + Math.floor((eEnd - eBegin) * endFrac)),
-    );
 
     // Three overlapping sub-polylines sharing 1 chord at kStart and kEnd for a seamless union.
     const startPts = spanPts.slice(0, kStart + 2);
