@@ -771,6 +771,14 @@ form.studio-capsule-main {
   font-size: 12px;
 }
 
+.studio-update-notice {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 4px 12px;
+  font-size: 12px;
+}
+
 .studio-warning-text {
   overflow: hidden;
   text-overflow: ellipsis;

@@ -16,6 +16,7 @@ import {
   PROJECT_STORAGE_KEY,
   UI_PREFS_STORAGE_KEY,
   createAutosaveController,
+  flushOnPageHide,
   loadWorkspace,
   resetWorkspace,
 } from "../persistence.ts";
@@ -778,3 +779,34 @@ describe("exportController - SVG export", () => {
   });
 });
 
+
+describe("persistence - flushOnPageHide", () => {
+  function createPage() {
+    const doc = Object.assign(new EventTarget(), { visibilityState: "visible" });
+    const win = Object.assign(new EventTarget(), { document: doc });
+    let flushes = 0;
+    const stop = flushOnPageHide({ flush: () => void (flushes += 1), dispose: () => {} }, win as unknown as Window);
+    return { doc, win, stop, flushes: () => flushes };
+  }
+
+  test("saves when the page is hidden or left, but not when it comes back", () => {
+    const { doc, win, flushes } = createPage();
+    doc.visibilityState = "hidden";
+    doc.dispatchEvent(new Event("visibilitychange"));
+    expect(flushes()).toBe(1);
+    doc.visibilityState = "visible";
+    doc.dispatchEvent(new Event("visibilitychange"));
+    expect(flushes()).toBe(1);
+    win.dispatchEvent(new Event("pagehide"));
+    expect(flushes()).toBe(2);
+  });
+
+  test("stops listening once released", () => {
+    const { doc, win, stop, flushes } = createPage();
+    stop();
+    doc.visibilityState = "hidden";
+    doc.dispatchEvent(new Event("visibilitychange"));
+    win.dispatchEvent(new Event("pagehide"));
+    expect(flushes()).toBe(0);
+  });
+});

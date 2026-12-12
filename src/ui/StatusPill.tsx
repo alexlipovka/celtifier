@@ -3,6 +3,7 @@ import { useStore } from "zustand";
 import type { EditorContext } from "../editor/index.ts";
 import { CloseIcon } from "./Icons.tsx";
 import { ClassificationLabel } from "./KnotMath.tsx";
+import { UpdateNotice } from "./UpdateNotice.tsx";
 import { formatKnotBadge, isTouchToolDrag, resolveStatusReadout } from "./studioHelpers.ts";
 
 export interface StatusPillProps {
@@ -79,6 +80,7 @@ export function StatusPill({ ctx, children }: StatusPillProps) {
 
   return (
     <div className="studio-floating-bottom-center">
+      <UpdateNotice />
       {warningMessage !== null && (
         <div className="studio-warning-pill" role="status" aria-live="polite">
           <span className="studio-warning-text">{warningMessage}</span>

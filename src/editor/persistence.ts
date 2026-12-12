@@ -339,6 +339,25 @@ export function createAutosaveController(
 }
 
 /**
+ * Save pending edits when the page is hidden or left; returns a function that stops this.
+ * Hiding counts because iPadOS closes a swiped-away app without any later event.
+ */
+export function flushOnPageHide(autosave: AutosaveController, win: Window): () => void {
+  const onPageHide = (): void => autosave.flush();
+  const onVisibilityChange = (): void => {
+    if (win.document.visibilityState === "hidden") {
+      autosave.flush();
+    }
+  };
+  win.addEventListener("pagehide", onPageHide);
+  win.document.addEventListener("visibilitychange", onVisibilityChange);
+  return () => {
+    win.removeEventListener("pagehide", onPageHide);
+    win.document.removeEventListener("visibilitychange", onVisibilityChange);
+  };
+}
+
+/**
  * Reset the workspace to a fresh initial project, clearing undo history, transient interactions,
  * pinned strand, and warnings, and updating persisted project storage.
  */
