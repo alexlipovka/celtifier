@@ -541,6 +541,8 @@ export class HalfEdgeMesh {
         this.halfEdges.delete(twin.id);
         this.unregisterDirectedHalfEdge(he.origin, twin.origin);
         this.unregisterDirectedHalfEdge(twin.origin, he.origin);
+      } else {
+        delete this.requireEdge(he.edge).seam;
       }
     }
 
@@ -718,6 +720,19 @@ export class HalfEdgeMesh {
     const next: CrossingChirality = this.getEdgeChirality(edgeId) === "left" ? "right" : "left";
     this.setEdgeChirality(edgeId, next);
     return next;
+  }
+
+  /** Mark or unmark an interior edge as a welded seam; marking a boundary edge throws. */
+  setEdgeSeam(edgeId: string, seam: boolean): void {
+    const edge = this.requireEdge(edgeId);
+    if (!seam) {
+      delete edge.seam;
+      return;
+    }
+    if (this.isBoundaryEdge(edgeId)) {
+      throw new Error(`A seam requires an interior edge; edge "${edgeId}" is on the boundary`);
+    }
+    edge.seam = true;
   }
 
   getEdgeCornerStyle(edgeId: string): CornerStyle | undefined {
