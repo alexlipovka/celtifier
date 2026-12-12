@@ -1,10 +1,12 @@
 import type { ImageRaster, ProjectData } from "../core/index.ts";
-import type { EditorContext } from "./index.ts";
 
 /** An image opened in this session, as a source for the Image generator and a backdrop on the canvas. */
 export interface ReferenceImage {
   readonly id: string;
   readonly name: string;
+  /** Pixel size of the file; the raster's own size is reduced and rounded. */
+  readonly width: number;
+  readonly height: number;
   readonly raster: ImageRaster;
   readonly picture: CanvasImageSource;
 }
@@ -25,26 +27,4 @@ export function getImagePlacement(project: ProjectData): ImagePlacement | null {
   return typeof imageId === "string" && typeof width === "number" && typeof height === "number"
     ? { imageId, width, height }
     : null;
-}
-
-/**
- * Zoom the camera whenever a mesh changes size but keeps its image (other options, undo, redo), so the
- * image stays put on screen. Returns a function that stops it.
- */
-export function keepImageInPlace(ctx: EditorContext): () => void {
-  return ctx.doc.subscribe(({ project }, { project: previousProject }) => {
-    if (project.generator === previousProject.generator) {
-      return;
-    }
-    const next = getImagePlacement(project);
-    const previous = getImagePlacement(previousProject);
-    if (next === null || previous === null || next.imageId !== previous.imageId) {
-      return;
-    }
-    const scale = Math.max(previous.width, previous.height) / Math.max(next.width, next.height);
-    if (scale !== 1) {
-      const { camera, setCamera } = ctx.transient.getState();
-      setCamera({ ...camera, zoom: camera.zoom * scale });
-    }
-  });
 }

@@ -71,6 +71,12 @@ export function imageGridSize(image: Pick<ImageRaster, "width" | "height">, deta
   };
 }
 
+/** World width and height of `image` when its longer side measures `size`. */
+export function imageWorldSize(image: Pick<ImageRaster, "width" | "height">, size: number): { width: number; height: number } {
+  const scale = size / Math.max(image.width, image.height);
+  return { width: image.width * scale, height: image.height * scale };
+}
+
 /** Average `raster` into a grid with `detail` cells along its longer side, then apply the tone controls. */
 export function sampleInkField(raster: ImageRaster, detail: number, tone: ImageToneOptions = {}): InkField {
   assertPositiveInt(detail, "detail");

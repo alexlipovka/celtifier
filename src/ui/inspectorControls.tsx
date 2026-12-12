@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { DocumentStoreState, EditorContext } from "../editor/index.ts";
 import { createLiveEditCommitter } from "./liveEdit.ts";
 import type { LiveEditCommitter } from "./liveEdit.ts";
@@ -30,6 +30,53 @@ export function NumberField({ label, value, min, max, step = 1, onChange }: Numb
             onChange(parsed);
           }
         }}
+      />
+    </label>
+  );
+}
+
+interface CommittedNumberFieldProps {
+  readonly label: string;
+  readonly value: number;
+  readonly step?: number;
+  readonly disabled?: boolean;
+  readonly onCommit: (value: number) => void;
+}
+
+/** A number field that reports finished values (Enter, blur, stepping), not every keystroke. */
+export function CommittedNumberField({ label, value, step = 1, disabled, onCommit }: CommittedNumberFieldProps) {
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const [draft, setDraft] = useState<string | null>(null);
+
+  const commitRef = useRef<(raw: string) => void>(() => {});
+  commitRef.current = (raw) => {
+    setDraft(null);
+    const parsed = parseNumberInput(raw);
+    if (parsed !== null && parsed !== value) {
+      onCommit(parsed);
+    }
+  };
+
+  // React's onChange is the native `input` event, so the native `change` needs its own listener.
+  useEffect(() => {
+    const input = inputRef.current;
+    const commit = (): void => commitRef.current(input?.value ?? "");
+    input?.addEventListener("change", commit);
+    return () => input?.removeEventListener("change", commit);
+  }, []);
+
+  return (
+    <label className="studio-field-row">
+      <span className="studio-field-label">{label}</span>
+      <input
+        ref={inputRef}
+        type="number"
+        className="studio-input studio-input-sm"
+        value={draft ?? value}
+        step={step}
+        disabled={disabled}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => setDraft(null)}
       />
     </label>
   );
@@ -131,18 +178,20 @@ interface SliderRowProps {
   readonly step: number;
   readonly decimals: number;
   readonly unit?: string;
+  /** Shown instead of the formatted value. */
+  readonly display?: string;
+  readonly title?: string;
   readonly tx?: Pick<SliderTransaction, "start" | "finish">;
   readonly onChange: (value: number) => void;
 }
 
-export function SliderRow({ label, value, min, max, step, decimals, unit, tx, onChange }: SliderRowProps) {
+export function SliderRow({ label, value, min, max, step, decimals, unit, display, title, tx, onChange }: SliderRowProps) {
   return (
-    <label className="studio-slider-row">
+    <label className="studio-slider-row" title={title}>
       <div className="studio-slider-header">
         <span>{label}</span>
         <span className="studio-mono">
-          {value.toFixed(decimals)}
-          {unit ?? ""}
+          {display ?? `${value.toFixed(decimals)}${unit ?? ""}`}
         </span>
       </div>
       <input

@@ -1,13 +1,13 @@
 import { useEffect, useRef } from "react";
 import type { ChangeEvent } from "react";
 import { useStore } from "zustand";
-import { MAX_IMAGE_DETAIL } from "../core/index.ts";
+import { MAX_IMAGE_CELLS, imageGridSize, imageWorldSize, maxImageDetail } from "../core/index.ts";
 import type { ImageMeshStyle } from "../core/index.ts";
 import { getAppliedImageOptions, loadReferenceImage } from "../editor/index.ts";
 import type { EditorContext, ImageGeneratorOptions } from "../editor/index.ts";
 import { createImageLiveUpdater } from "./imageLiveUpdate.ts";
 import type { ImageLiveUpdater } from "./imageLiveUpdate.ts";
-import { Segmented, SliderRow } from "./inspectorControls.tsx";
+import { CommittedNumberField, Segmented, SliderRow } from "./inspectorControls.tsx";
 
 const STYLE_OPTIONS: readonly { readonly id: ImageMeshStyle; readonly label: string }[] = [
   { id: "rings", label: "Rings" },
@@ -16,7 +16,7 @@ const STYLE_OPTIONS: readonly { readonly id: ImageMeshStyle; readonly label: str
 ];
 
 interface ImageSlider {
-  readonly key: "detail" | "brightness" | "contrast" | "background";
+  readonly key: "brightness" | "contrast" | "background";
   readonly label: string;
   readonly min: number;
   readonly max: number;
@@ -24,8 +24,13 @@ interface ImageSlider {
   readonly decimals: number;
 }
 
+const MIN_DETAIL = 10;
+const MIN_SIZE = 100;
+const MAX_SIZE = 10000;
+/** Stands in for the image until one is chosen. */
+const SQUARE = { width: 1, height: 1 };
+
 const SLIDERS: readonly ImageSlider[] = [
-  { key: "detail", label: "Detail", min: 10, max: MAX_IMAGE_DETAIL, step: 1, decimals: 0 },
   { key: "brightness", label: "Brightness", min: -0.5, max: 0.5, step: 0.05, decimals: 2 },
   { key: "contrast", label: "Contrast", min: 0.25, max: 3, step: 0.05, decimals: 2 },
   { key: "background", label: "Background Cutoff", min: 0, max: 0.6, step: 0.01, decimals: 2 },
@@ -81,6 +86,22 @@ export function ImageGeneratorControls({ ctx, options, setOptions, onApplied }: 
     }
   };
 
+  const shape = image ?? SQUARE;
+  const world = imageWorldSize(shape, options.size);
+  const resize = (side: "width" | "height", length: number): void => {
+    const wanted = (length * Math.max(shape.width, shape.height)) / shape[side];
+    const size = Math.min(MAX_SIZE, Math.max(MIN_SIZE, wanted));
+    if (size !== options.size) {
+      update({ size });
+    }
+  };
+
+  const raster = image?.raster ?? SQUARE;
+  const maxDetail = maxImageDetail(raster);
+  const detail = Math.min(options.detail, maxDetail);
+  const grid = imageGridSize(raster, detail);
+  const sliderTx = { start: updater.beginDrag, finish: updater.endDrag };
+
   const handleFileChange = async (e: ChangeEvent<HTMLInputElement>): Promise<void> => {
     const file = e.target.files?.[0];
     e.target.value = "";
@@ -135,12 +156,36 @@ export function ImageGeneratorControls({ ctx, options, setOptions, onApplied }: 
         value={options.style}
         onChange={(style) => update({ style })}
       />
+      <div className="studio-grid-2" title="Proportions follow the image">
+        {(["width", "height"] as const).map((side) => (
+          <CommittedNumberField
+            key={side}
+            label={side === "width" ? "Width" : "Height"}
+            step={10}
+            value={Math.round(world[side])}
+            disabled={image === null}
+            onCommit={(length) => resize(side, length)}
+          />
+        ))}
+      </div>
+      <SliderRow
+        label="Detail"
+        title={`Grid laid over the image. More cells follow it more closely, with finer ribbons; the limit is ${MAX_IMAGE_CELLS} cells, to keep editing responsive.`}
+        min={MIN_DETAIL}
+        max={maxDetail}
+        step={1}
+        decimals={0}
+        display={image === null ? undefined : `${grid.cols} × ${grid.rows} cells`}
+        value={detail}
+        tx={sliderTx}
+        onChange={(value) => update({ detail: value })}
+      />
       {SLIDERS.map(({ key, ...slider }) => (
         <SliderRow
           key={key}
           {...slider}
           value={options[key]}
-          tx={{ start: updater.beginDrag, finish: updater.endDrag }}
+          tx={sliderTx}
           onChange={(value) => update({ [key]: value })}
         />
       ))}

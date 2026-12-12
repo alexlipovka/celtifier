@@ -34,6 +34,8 @@ export async function loadReferenceImage(file: File): Promise<ReferenceImage> {
     return {
       id: `image-${Date.now().toString(36)}`,
       name: file.name,
+      width: bitmap.width,
+      height: bitmap.height,
       raster: rgbaToImageRaster(context.getImageData(0, 0, width, height).data, width, height),
       picture: drawScaled(bitmap, MAX_PICTURE_SIDE).canvas,
     };
