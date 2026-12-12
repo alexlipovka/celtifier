@@ -1,8 +1,14 @@
 import { describe, expect, test } from "bun:test";
+import { DEFAULT_RIBBON_PARAMS, generateMatrixMesh, meshToProjectData, vertexPairKey } from "../../core/index.ts";
 import type { ProjectData } from "../../core/index.ts";
 import { createDocumentStore } from "../documentStore.ts";
 import { createInitialProject } from "../pipeline.ts";
-import { withProjectCornerOverride, withProjectEdgeState, withProjectVertexCornerOverride } from "../projectEdits.ts";
+import {
+  withProjectCornerOverride,
+  withProjectEdgeState,
+  withProjectSeams,
+  withProjectVertexCornerOverride,
+} from "../projectEdits.ts";
 
 function allWallsProject(): ProjectData {
   const base = createInitialProject();
@@ -187,5 +193,84 @@ describe("document topology actions", () => {
       expect(result.error).toMatch(/48 faces/);
     }
     expect(store.getState().canUndo()).toBe(false);
+  });
+});
+
+describe("seam doors", () => {
+  /** Two 3x2 capsules (one strand each) either side of a walled seam down the middle of a 3x4 grid. */
+  function weldedCapsules(): ProjectData {
+    const mesh = generateMatrixMesh({ rows: 3, cols: 4, width: 400, height: 300, margin: 0 });
+    for (const y of [50, 150, 250]) {
+      const edge = mesh.findNearestEdge({ x: 200, y })!.edge;
+      mesh.setEdgeState(edge.id, "wall");
+      mesh.setEdgeSeam(edge.id, true);
+    }
+    return meshToProjectData(mesh, DEFAULT_RIBBON_PARAMS);
+  }
+
+  const seamStates = (project: ProjectData) => project.edgeStates.filter((e) => e.seam).map((e) => e.state);
+  const otherEdges = (project: ProjectData) =>
+    new Map(project.edgeStates.filter((e) => !e.seam).map((e) => [vertexPairKey(e.vertices), e.state]));
+
+  test("openSeamDoors joins two capsules through their seam only, as one undo step", () => {
+    const project = weldedCapsules();
+    const store = createDocumentStore(project);
+    expect(store.getState().getDerived().topology.loopCount).toBe(2);
+
+    const result = store.getState().openSeamDoors();
+    expect(result).toMatchObject({ beforeLoopCount: 2, afterLoopCount: 1, componentCount: 1 });
+    expect(result.flips.map(({ from, to }) => ({ from, to }))).toEqual([{ from: "wall", to: "cross" }]);
+
+    const opened = store.getState().project;
+    expect(store.getState().getDerived().topology.loopCount).toBe(1);
+    expect(seamStates(opened).sort()).toEqual(["cross", "wall", "wall"]);
+    expect(otherEdges(opened)).toEqual(otherEdges(project));
+    expect(store.temporal.getState().pastStates).toHaveLength(1);
+
+    store.getState().undo();
+    expect(store.getState().project).toBe(project);
+    expect(store.getState().getDerived().topology.loopCount).toBe(2);
+    store.getState().redo();
+    expect(store.getState().project).toBe(opened);
+    expect(store.getState().getDerived().topology.loopCount).toBe(1);
+  });
+
+  test("openSeamDoors changes nothing outside the seams even when strands remain", () => {
+    const walls = allWallsProject();
+    const store = createDocumentStore(withProjectSeams(walls, [walls.edgeStates[0]!.vertices]));
+    const before = otherEdges(store.getState().project);
+
+    const result = store.getState().openSeamDoors();
+    expect(result).toMatchObject({ beforeLoopCount: 12, afterLoopCount: 11 });
+    expect(otherEdges(store.getState().project)).toEqual(before);
+  });
+
+  test("openSeamDoors records nothing without seams or when nothing flips", () => {
+    const noSeams = createDocumentStore(allWallsProject());
+    expect(noSeams.getState().openSeamDoors()).toMatchObject({ flips: [], afterLoopCount: 12 });
+    expect(noSeams.getState().canUndo()).toBe(false);
+
+    const store = createDocumentStore(weldedCapsules());
+    store.getState().openSeamDoors();
+    expect(store.getState().openSeamDoors().flips).toEqual([]);
+    expect(store.temporal.getState().pastStates).toHaveLength(1);
+  });
+
+  test("closeSeamDoors walls every seam as one undo step and keeps them seams", () => {
+    const project = weldedCapsules();
+    const store = createDocumentStore(project);
+    store.getState().closeSeamDoors();
+    expect(store.getState().canUndo()).toBe(false);
+
+    store.getState().openSeamDoors();
+    store.getState().closeSeamDoors();
+    expect(store.getState().project.edgeStates).toEqual(project.edgeStates);
+    expect(store.getState().getDerived().topology.loopCount).toBe(2);
+    expect(store.temporal.getState().pastStates).toHaveLength(2);
+
+    store.getState().undo();
+    expect(store.getState().getDerived().topology.loopCount).toBe(1);
+    store.getState().redo();
+    expect(store.getState().getDerived().topology.loopCount).toBe(2);
   });
 });

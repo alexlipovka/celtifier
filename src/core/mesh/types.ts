@@ -53,6 +53,8 @@ export interface Edge {
   chirality?: CrossingChirality;
   /** Per-edge override of the global corner style; only meaningful while the edge acts as a wall. */
   cornerStyle?: CornerStyle;
+  /** Set on an interior edge where two welded pieces meet, whatever its `state`. */
+  seam?: true;
 }
 
 export interface Face {

@@ -58,6 +58,7 @@ interface MeshOverlayPalette {
   readonly flippedCrossEdge: string;
   readonly wallEdge: string;
   readonly straightEdge: string;
+  readonly seamBand: string;
   readonly vertexFill: string;
   readonly vertexStroke: string;
   readonly vertexHighlightFill: string;
@@ -84,6 +85,7 @@ function getMeshOverlayPalette(theme: ResolvedTheme): MeshOverlayPalette {
       flippedCrossEdge: "#f472b6",
       wallEdge: "#fbbf24",
       straightEdge: "#38bdf8",
+      seamBand: "#4d7c0f",
       vertexFill: "#0f172a",
       vertexStroke: "#94a3b8",
       vertexHighlightFill: "#38bdf8",
@@ -108,6 +110,7 @@ function getMeshOverlayPalette(theme: ResolvedTheme): MeshOverlayPalette {
     flippedCrossEdge: "#db2777",
     wallEdge: "#d97706",
     straightEdge: "#0284c7",
+    seamBand: "#84cc16",
     vertexFill: "#ffffff",
     vertexStroke: "#475569",
     vertexHighlightFill: "#0284c7",
@@ -735,6 +738,13 @@ function drawMeshOverlay(
     ctx2d.beginPath();
     ctx2d.moveTo(v0.x, v0.y);
     ctx2d.lineTo(v1.x, v1.y);
+
+    if (edge.seam) {
+      ctx2d.setLineDash([]);
+      ctx2d.lineWidth = 7 / zoom;
+      ctx2d.strokeStyle = palette.seamBand;
+      ctx2d.stroke();
+    }
 
     if (isBoundary) {
       ctx2d.setLineDash([4 / zoom, 4 / zoom]);

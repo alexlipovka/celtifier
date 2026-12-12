@@ -334,4 +334,33 @@ describe("project schema v2", () => {
       }),
     ).toThrow(/cross/i);
   });
+
+  test("seams round-trip in any edge state, and files without them load and save unchanged", () => {
+    const mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 200, height: 200, margin: 0 });
+    const plainJson = serializeProject(meshToProjectData(mesh));
+    expect(plainJson).not.toContain("seam");
+    expect(serializeProject(deserializeProject(plainJson))).toBe(plainJson);
+
+    const [wall, cross] = mesh.getEdges().filter((e) => !mesh.isBoundaryEdge(e.id));
+    mesh.setEdgeState(wall!.id, "wall");
+    mesh.setEdgeSeam(wall!.id, true);
+    mesh.setEdgeChirality(cross!.id, "right");
+    mesh.setEdgeSeam(cross!.id, true);
+
+    const project = meshToProjectData(mesh);
+    expect(project.version).toBe(2);
+    expect(project.edgeStates.filter((e) => e.seam)).toHaveLength(2);
+    const restored = deserializeProject(serializeProject(project));
+    expect(restored).toEqual(project);
+    expect(meshToProjectData(projectDataToMesh(restored))).toEqual(project);
+  });
+
+  test("an explicit false seam is omitted and a non-boolean one is rejected", () => {
+    const base = meshToProjectData(generateMatrixMesh({ rows: 1, cols: 2, width: 200, height: 100, margin: 0 }));
+    const withSeam = (seam: unknown) => ({ ...base, edgeStates: base.edgeStates.map((e) => ({ ...e, seam })) });
+    expect(deserializeProject(withSeam(false))).toEqual(base);
+    for (const bad of ["true", 1, null]) {
+      expect(() => deserializeProject(withSeam(bad))).toThrow(/edgeStates\[0\]\.seam/);
+    }
+  });
 });

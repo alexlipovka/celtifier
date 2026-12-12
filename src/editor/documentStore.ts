@@ -46,6 +46,10 @@ export interface DocumentStoreState {
   resetAllCornerOverrides: () => void;
   /** Flip edges so each mesh component carries one strand; returns the solver report (no step if no flips). */
   applySingleStrandSolver: () => SingleStrandResult;
+  /** Like `applySingleStrandSolver`, but only welded seams may flip, so several strands can remain. */
+  openSeamDoors: () => SingleStrandResult;
+  /** Set every welded seam back to `wall` (no step if they all are). */
+  closeSeamDoors: () => void;
   applyCatmullClarkSubdivision: (options?: CatmullClarkOptions) => SubdivisionResult;
   beginTransaction: () => void;
   updateProjectLive: (next: ProjectData) => void;
@@ -152,6 +156,28 @@ export function createDocumentStore(initialProject?: ProjectData): DocumentStore
               get().setProject(withMesh(project, mesh));
             }
             return result;
+          },
+          openSeamDoors: (): SingleStrandResult => {
+            const project = get().project;
+            const mesh = projectDataToMesh(project);
+            const candidateEdgeIds = new Set(mesh.getEdges().filter((e) => e.seam).map((e) => e.id));
+            const result = solveSingleStrand(mesh, { candidateEdgeIds });
+            if (result.flips.length > 0) {
+              get().setProject(withMesh(project, mesh));
+            }
+            return result;
+          },
+          closeSeamDoors: (): void => {
+            const project = get().project;
+            const mesh = projectDataToMesh(project);
+            const open = mesh.getEdges().filter((e) => e.seam && e.state !== "wall");
+            if (open.length === 0) {
+              return;
+            }
+            for (const edge of open) {
+              mesh.setEdgeState(edge.id, "wall");
+            }
+            get().setProject(withMesh(project, mesh));
           },
           applyCatmullClarkSubdivision: (options?: CatmullClarkOptions): SubdivisionResult => {
             const project = get().project;
