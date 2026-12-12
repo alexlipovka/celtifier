@@ -107,7 +107,7 @@ describe("project schema v2", () => {
     expect(upgraded).toEqual({
       ...v1,
       version: 2,
-      ribbon: { ...v1.ribbon, vertexCornerStyle: "inherit", smoothing: 0 },
+      ribbon: { ...v1.ribbon, vertexCornerStyle: "inherit", smoothing: 0, strandStyle: "curved", crossingAngleMode: "auto" },
       cornerOverrides: [],
       vertexCornerOverrides: [],
       ribbonStroke: DEFAULT_RIBBON_STROKE_STYLE,
@@ -119,15 +119,24 @@ describe("project schema v2", () => {
 
     // A v2 document saved without the optional fields.
     const base = meshToProjectData(generateMatrixMesh({ rows: 1, cols: 2, width: 200, height: 100 }));
-    const { vertexCornerStyle: _vcs, smoothing: _smoothing, ...oldRibbon } = base.ribbon;
+    const { vertexCornerStyle: _vcs, smoothing: _smoothing, strandStyle: _strandStyle, ...oldRibbon } = base.ribbon;
     const { cornerJoin: _cj, ...oldStroke } = base.ribbonStroke;
     const { vertexCornerOverrides: _vco, ...oldBase } = base;
     const legacyV2 = { ...oldBase, ribbon: oldRibbon, ribbonStroke: oldStroke };
     const migratedV2 = deserializeProject(legacyV2);
     expect(migratedV2.ribbon.vertexCornerStyle).toBe("inherit");
     expect(migratedV2.ribbon.smoothing).toBe(0);
+    expect(migratedV2.ribbon.strandStyle).toBe("curved");
     expect(migratedV2.ribbonStroke.cornerJoin).toBe("round");
     expect(migratedV2.vertexCornerOverrides).toEqual([]);
+  });
+
+  test("a project saved without a crossing angle mode loads as automatic and keeps its strand style", () => {
+    const base = meshToProjectData(generateMatrixMesh({ rows: 1, cols: 2, width: 200, height: 100 }));
+    for (const strandStyle of ["curved", "straight"] as const) {
+      const { crossingAngleMode: _mode, ...oldRibbon } = { ...base.ribbon, strandStyle, smoothing: 0.5 };
+      expect(deserializeProject({ ...base, ribbon: oldRibbon }).ribbon).toEqual({ ...oldRibbon, crossingAngleMode: "auto" });
+    }
   });
 
   test("rejects malformed v2 styling, invalid corner overrides, and invalid vertex corner overrides", () => {
@@ -183,6 +192,12 @@ describe("project schema v2", () => {
     ).toThrow(/vertexCornerStyle/);
     for (const smoothing of [null, 2, "0.5"]) {
       expect(() => deserializeProject({ ...base, ribbon: { ...base.ribbon, smoothing } })).toThrow(/smoothing/);
+    }
+    for (const strandStyle of [null, "arabic"]) {
+      expect(() => deserializeProject({ ...base, ribbon: { ...base.ribbon, strandStyle } })).toThrow(/strandStyle/);
+    }
+    for (const crossingAngleMode of [null, "fixed"]) {
+      expect(() => deserializeProject({ ...base, ribbon: { ...base.ribbon, crossingAngleMode } })).toThrow(/crossingAngleMode/);
     }
     expect(() =>
       deserializeProject({ ...base, ribbonStroke: { ...base.ribbonStroke, cornerJoin: null } }),

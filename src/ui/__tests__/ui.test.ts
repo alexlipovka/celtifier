@@ -829,6 +829,38 @@ describe("Inspector RibbonSection", () => {
     expect(smoothingRow()).toContain('value="0.4"');
   });
 
+  test("offers a Strand Style choice bound to the ribbon, curved by default", () => {
+    const ctx = createEditorContext(createInitialProject());
+    const strandStyleGroup = (): string => {
+      const html = renderWithLiveState(ctx, createElement(RibbonSection, { ctx }));
+      const start = html.indexOf('aria-label="Strand Style"');
+      expect(start).toBeGreaterThanOrEqual(0);
+      return html.slice(start, html.indexOf("</div>", start));
+    };
+    expect(strandStyleGroup()).toContain('aria-pressed="true">Curved</button>');
+    expect(strandStyleGroup()).toContain('aria-pressed="false">Straight</button>');
+
+    ctx.doc.getState().setRibbonParams({ strandStyle: "straight" });
+    expect(strandStyleGroup()).toContain('aria-pressed="true">Straight</button>');
+  });
+
+  test("offers Crossing Angle for straight strands only, and Smoothing only where it applies", () => {
+    const ctx = createEditorContext(createInitialProject());
+    const render = (): string => renderWithLiveState(ctx, createElement(RibbonSection, { ctx }));
+    const shown = (html: string): boolean[] =>
+      ['aria-label="Crossing Angle"', "<span>Smoothing</span>", "<span>Weave Angle</span>"].map((part) => html.includes(part));
+
+    expect(shown(render())).toEqual([false, true, true]);
+
+    ctx.doc.getState().setRibbonParams({ strandStyle: "straight" });
+    expect(shown(render())).toEqual([true, false, true]);
+    expect(segmentedGroup(render(), "Crossing Angle")).toContain('aria-pressed="true">Auto</button>');
+
+    ctx.doc.getState().setRibbonParams({ crossingAngleMode: "manual" });
+    expect(shown(render())).toEqual([true, true, true]);
+    expect(segmentedGroup(render(), "Crossing Angle")).toContain('aria-pressed="true">Manual</button>');
+  });
+
   test("the global Corner Style offers Arc and shows it selected", () => {
     const ctx = createEditorContext(createInitialProject());
     ctx.doc.getState().setRibbonParams({ cornerStyle: "arc" });

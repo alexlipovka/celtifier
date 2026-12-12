@@ -1,19 +1,26 @@
 export { ARC_SAGITTA_RATIO, buildStrandCurves, getReachedVertices } from "./buildStrandCurves.ts";
 export {
   CORNER_STYLES,
+  CROSSING_ANGLE_MODES,
   DEFAULT_RIBBON_PARAMS,
   MAX_RIBBON_WIDTH,
   MIN_RIBBON_WIDTH,
+  STRAND_STYLES,
   VERTEX_CORNER_STYLES,
+  hasAutoCrossingAngles,
   isCornerStyle,
+  isCrossingAngleMode,
+  isStrandStyle,
   isVertexCornerSetting,
   isVertexCornerStyle,
   resolveRibbonParams,
 } from "./params.ts";
 export type {
   CornerStyle,
+  CrossingAngleMode,
   RibbonParams,
   StrandCurve,
+  StrandStyle,
   VertexCornerSetting,
   VertexCornerStyle,
 } from "./types.ts";

@@ -1,5 +1,15 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
-import { DEFAULT_RIBBON_PARAMS, HalfEdgeMesh, STRAND_PALETTES, generateMatrixMesh, meshToProjectData } from "../../../core/index.ts";
+import {
+  DEFAULT_RIBBON_PARAMS,
+  HalfEdgeMesh,
+  STRAND_PALETTES,
+  bridgeSegments,
+  buildKnotGeometry,
+  generateMatrixMesh,
+  generatePerspectiveMesh,
+  meshToProjectData,
+  solveKnot,
+} from "../../../core/index.ts";
 import { createInitialProject } from "../../../editor/pipeline.ts";
 import { withProjectEdgeChirality } from "../../../editor/projectEdits.ts";
 import { screenToWorld } from "../../../editor/tools/coords.ts";
@@ -7,7 +17,7 @@ import { EditorToolController } from "../../../editor/tools/toolController.ts";
 import { DEFAULT_IMAGE_GENERATOR_OPTIONS, applyImageGenerator, createEditorContext } from "../../../editor/index.ts";
 import type { ReferenceImage } from "../../../editor/index.ts";
 import { createCoonsDraft } from "../../../editor/transientStore.ts";
-import { Canvas2DPathCache } from "../pathCache.ts";
+import { Canvas2DPathCache, buildKnotPaths } from "../pathCache.ts";
 import { Canvas2DRenderer } from "../renderer.ts";
 import { ViewportController } from "../viewportController.ts";
 
@@ -113,6 +123,21 @@ describe("Canvas2DPathCache", () => {
     const cached2 = cache.getPaths(derived2);
     expect(cached2).not.toBe(cached1);
     expect(cached2.geometryVersion).toBe(derived2.geometryVersion);
+  });
+
+  test("draws a bridge round a bend in a straight over-strand", () => {
+    const mesh = generatePerspectiveMesh({ rows: 4, cols: 5, width: 600, height: 450 });
+    const geometry = buildKnotGeometry(mesh, solveKnot(mesh), { strandStyle: "straight", crossingAngleMode: "manual" });
+    const { bridges } = buildKnotPaths(geometry);
+    const bent = geometry.bridges.findIndex((b) => b.leadSegment || b.trailSegment);
+    expect(bent).toBeGreaterThanOrEqual(0);
+    const { commands } = bridges[bent]!.path as unknown as FakePath2D;
+    const path = bridgeSegments(geometry.bridges[bent]!);
+    expect(commands.map((c) => c.op)).toEqual(["moveTo", ...path.map(() => "bezierCurveTo" as const)]);
+    expect(commands.map((c) => c.args.slice(-2))).toEqual([
+      [path[0]!.p0.x, path[0]!.p0.y],
+      ...path.map((seg) => [seg.p3.x, seg.p3.y]),
+    ]);
   });
 });
 
