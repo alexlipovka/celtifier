@@ -316,6 +316,22 @@ export function findSymmetricEdges(
   return result;
 }
 
+/**
+ * Symmetric interior `"cross"` partners of `edgeId` across all transforms in `config`.
+ * Crossing chirality is preserved across all symmetry partners (both rotations and reflections)
+ * so alternating Celtic symmetry stays consistent under `D1`/`D2`/`Cn`/`Dn`.
+ */
+export function findSymmetricCrossEdges(
+  mesh: HalfEdgeMesh,
+  edgeId: string,
+  config: SymmetryConfig,
+  tolerance: number,
+): string[] {
+  return findSymmetricEdges(mesh, edgeId, config, tolerance).filter(
+    (id) => mesh.getEffectiveEdgeState(id) === "cross",
+  );
+}
+
 /** `vertexId` followed by the distinct vertices at its symmetric images; missing images are skipped. */
 export function findSymmetricVertices(
   mesh: HalfEdgeMesh,

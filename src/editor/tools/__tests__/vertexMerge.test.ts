@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_RIBBON_PARAMS, HalfEdgeMesh, meshToProjectData, projectDataToMesh } from "../../../core/index.ts";
 import type { Vec2 } from "../../../core/index.ts";
-import { createEditorContext } from "../../index.ts";
+import { createEditorContext, withProjectEdgeChirality } from "../../index.ts";
 import { EditorToolController } from "../toolController.ts";
 import { withMergedVertices } from "../vertexMerge.ts";
 
@@ -169,5 +169,36 @@ describe("withMergedVertices", () => {
     const edge = mesh.findEdgeBetween("b0", "b3")!;
     expect(mesh.isBoundaryEdge(edge.id)).toBe(false);
     expect(mesh.getEffectiveEdgeState(edge.id)).toBe("cross");
+  });
+
+  test("preserves existing 'right' crossing chiralities across vertex merges", () => {
+    const mesh = new HalfEdgeMesh();
+    const a0 = mesh.addVertex({ x: 0, y: 0 }, 0, "a0").id;
+    const a1 = mesh.addVertex({ x: 100, y: 0 }, 0, "a1").id;
+    const a2 = mesh.addVertex({ x: 100, y: 100 }, 0, "a2").id;
+    const a3 = mesh.addVertex({ x: 0, y: 100 }, 0, "a3").id;
+    const b1 = mesh.addVertex({ x: 200, y: 0 }, 0, "b1").id;
+    const b2 = mesh.addVertex({ x: 200, y: 100 }, 0, "b2").id;
+    mesh.addFace([a0, a1, a2, a3], "f0");
+    mesh.addFace([a1, b1, b2, a2], "f1");
+    // Disconnected square c next to b to merge into b1/b2
+    const c0 = mesh.addVertex({ x: 250, y: 0 }, 0, "c0").id;
+    const c1 = mesh.addVertex({ x: 350, y: 0 }, 0, "c1").id;
+    const c2 = mesh.addVertex({ x: 350, y: 100 }, 0, "c2").id;
+    const c3 = mesh.addVertex({ x: 250, y: 100 }, 0, "c3").id;
+    mesh.addFace([c0, c1, c2, c3], "f2");
+
+    let project = meshToProjectData(mesh, DEFAULT_RIBBON_PARAMS);
+    project = withProjectEdgeChirality(project, ["a1", "a2"], "right");
+
+    const merged = withMergedVertices(
+      project,
+      new Map([
+        ["c0", "b1"],
+        ["c3", "b2"],
+      ]),
+    );
+    const mergedMesh = projectDataToMesh(merged);
+    expect(mergedMesh.getEdgeChirality(mergedMesh.findEdgeBetween("a1", "a2")!.id)).toBe("right");
   });
 });

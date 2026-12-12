@@ -4,6 +4,7 @@ import { createInitialProject } from "../pipeline.ts";
 import {
   pruneProjectVertexCornerOverrides,
   withProjectCornerOverride,
+  withProjectEdgeChirality,
   withProjectEdgeState,
   withProjectVertexCornerOverride,
 } from "../projectEdits.ts";
@@ -85,6 +86,59 @@ describe("project edits", () => {
 
       const clean = withProjectVertexCornerOverride(base, corner, "sharp");
       expect(pruneProjectVertexCornerOverrides(clean, mesh)).toBe(clean);
+    });
+  });
+
+  describe("crossing chirality", () => {
+    it("sets 'right', omits 'left', handles reverse vertex order, and returns same ref when unchanged", () => {
+      expect(withProjectEdgeChirality(base, crossPair, "left")).toBe(base);
+
+      const right = withProjectEdgeChirality(base, [crossPair[1], crossPair[0]], "right");
+      const entry = right.edgeStates.find((e) => e.vertices[0] === crossPair[0] && e.vertices[1] === crossPair[1]);
+      expect(entry?.chirality).toBe("right");
+      expect(withProjectEdgeChirality(right, crossPair, "right")).toBe(right);
+      expect(projectDataToMesh(right).getEdgeChirality(projectDataToMesh(right).findEdgeBetween(crossPair[0], crossPair[1])!.id)).toBe("right");
+
+      const backToLeft = withProjectEdgeChirality(right, crossPair, "left");
+      const leftEntry = backToLeft.edgeStates.find((e) => e.vertices[0] === crossPair[0] && e.vertices[1] === crossPair[1]);
+      expect(leftEntry).toEqual({ vertices: crossPair, state: "cross" });
+      expect("chirality" in leftEntry!).toBe(false);
+    });
+
+    it("adds a 'cross' entry when edge is absent and chirality is 'right', and returns same ref for 'left'", () => {
+      const stripped = {
+        ...base,
+        edgeStates: base.edgeStates.filter((e) => e.vertices !== crossPair),
+      };
+      expect(withProjectEdgeChirality(stripped, crossPair, "left")).toBe(stripped);
+
+      const added = withProjectEdgeChirality(stripped, crossPair, "right");
+      expect(added.edgeStates.at(-1)).toEqual({
+        vertices: [crossPair[0], crossPair[1]],
+        state: "cross",
+        chirality: "right",
+      });
+    });
+
+    it("rejects setting chirality on a non-cross edge or invalid chirality", () => {
+      const walled = withProjectEdgeState(base, crossPair, "wall");
+      expect(() => withProjectEdgeChirality(walled, crossPair, "right")).toThrow(/cross/i);
+      expect(() => withProjectEdgeChirality(base, crossPair, "up" as never)).toThrow(/chirality/i);
+    });
+
+    it("drops chirality when leaving 'cross' and preserves it when staying 'cross'", () => {
+      const right = withProjectEdgeChirality(base, crossPair, "right");
+      expect(withProjectEdgeState(right, crossPair, "cross")).toBe(right);
+
+      const walled = withProjectEdgeState(right, crossPair, "wall");
+      const wallEntry = walled.edgeStates.find((e) => e.vertices === crossPair)!;
+      expect(wallEntry).toEqual({ vertices: crossPair, state: "wall" });
+      expect("chirality" in wallEntry).toBe(false);
+
+      const straight = withProjectEdgeState(right, crossPair, "straight");
+      const straightEntry = straight.edgeStates.find((e) => e.vertices === crossPair)!;
+      expect(straightEntry).toEqual({ vertices: crossPair, state: "straight" });
+      expect("chirality" in straightEntry).toBe(false);
     });
   });
 });

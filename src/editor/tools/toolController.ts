@@ -1,15 +1,16 @@
 import { dist, pointInPolygon, projectDataToMesh } from "../../core/index.ts";
-import type { Edge, EdgeState, HalfEdgeMesh, ProjectData, Vec2, Vertex } from "../../core/index.ts";
+import type { CrossingChirality, Edge, EdgeState, HalfEdgeMesh, ProjectData, Vec2, Vertex } from "../../core/index.ts";
 import type { EditorContext } from "../index.ts";
 import { hitTestStrand } from "../pipeline.ts";
 import {
   withMesh,
   withProjectCornerOverride,
+  withProjectEdgeChirality,
   withProjectEdgeState,
   withProjectVertexCornerOverride,
 } from "../projectEdits.ts";
 import { isDirectInput, normalizeZero } from "../transientStore.ts";
-import type { BrushKind, CameraState, DrawDraftPoint, HoverState, PointerKind } from "../transientStore.ts";
+import type { BrushKind, BrushStrokeState, CameraState, DrawDraftPoint, HoverState, PointerKind } from "../transientStore.ts";
 import type { BreaklineMode, UiStoreState } from "../uiStore.ts";
 import { screenToWorld, worldToScreen } from "./coords.ts";
 import {
@@ -32,6 +33,7 @@ import {
   addSymmetricFaces,
   EXACT_WELD_TOLERANCE,
   computeSymmetricVertexMoves,
+  findSymmetricCrossEdges,
   findSymmetricEdges,
   findSymmetricFaces,
   findSymmetricVertices,
@@ -185,10 +187,18 @@ function findInteriorEdgeAt(
 }
 
 function resolveBreaklineTargetState(mode: BreaklineMode, currentState: EdgeState): EdgeState {
-  if (mode === "toggle" || mode === "corner") {
+  if (mode === "toggle" || mode === "corner" || mode === "flip") {
     return currentState === "cross" ? "wall" : "cross";
   }
   return mode;
+}
+
+function findCrossEdgeAt(mesh: HalfEdgeMesh, worldPt: Vec2, maxWorldDist: number): Edge | null {
+  const hit = mesh.findNearestEdge(worldPt, maxWorldDist);
+  if (hit === null || mesh.getEffectiveEdgeState(hit.edge.id) !== "cross") {
+    return null;
+  }
+  return hit.edge;
 }
 
 function withUpdatedEdgeState(
@@ -958,13 +968,14 @@ export class EditorToolController {
     toHoverPatch: (targetId: string | null) => HoverState;
     applyTarget: (
       targetId: string,
-      latchedEdgeState: EdgeState | null,
+      stroke: Pick<BrushStrokeState, "latchedEdgeState" | "latchedChirality">,
       mesh: HalfEdgeMesh,
       project: ProjectData,
       ui: UiStoreState,
     ) => {
       readonly nextProject: ProjectData;
       readonly latchedEdgeState: EdgeState | null;
+      readonly latchedChirality?: CrossingChirality | null;
       readonly touchedIds: readonly string[];
     };
   } {
@@ -1030,18 +1041,42 @@ export class EditorToolController {
       };
     }
 
+    if (kind === "breakline" && this.ctx.ui.getState().breaklineMode === "flip") {
+      return {
+        findTargetId: (mesh, worldPt, camera) =>
+          findCrossEdgeAt(mesh, worldPt, edgePickPx / camera.zoom)?.id ?? null,
+        toHoverPatch: edgeHover,
+        applyTarget: (edgeId, stroke, mesh, project) => {
+          const targetChirality: CrossingChirality =
+            stroke.latchedChirality ?? (mesh.getEdgeChirality(edgeId) === "left" ? "right" : "left");
+          const edgeIds = findSymmetricCrossEdges(mesh, edgeId, symmetry, tolerance);
+          let nextProject = project;
+          for (const id of edgeIds) {
+            const [v0, v1] = mesh.getEdgeEndpoints(id);
+            nextProject = withProjectEdgeChirality(nextProject, [v0.id, v1.id], targetChirality);
+          }
+          return {
+            nextProject,
+            latchedEdgeState: null,
+            latchedChirality: targetChirality,
+            touchedIds: edgeIds,
+          };
+        },
+      };
+    }
+
     if (kind === "breakline") {
       return {
         findTargetId: (mesh, worldPt, camera) =>
           findInteriorEdgeAt(mesh, worldPt, edgePickPx / camera.zoom)?.id ?? null,
         toHoverPatch: edgeHover,
-        applyTarget: (edgeId, latchedEdgeState, mesh, project, ui) => {
+        applyTarget: (edgeId, stroke, mesh, project, ui) => {
           const edge = mesh.getEdge(edgeId);
           if (edge === undefined) {
-            return { nextProject: project, latchedEdgeState, touchedIds: [] };
+            return { nextProject: project, latchedEdgeState: stroke.latchedEdgeState, touchedIds: [] };
           }
           const targetState =
-            latchedEdgeState ?? resolveBreaklineTargetState(ui.breaklineMode, edge.state);
+            stroke.latchedEdgeState ?? resolveBreaklineTargetState(ui.breaklineMode, edge.state);
           const edgeIds = findSymmetricEdges(mesh, edgeId, symmetry, tolerance).filter(
             (id) => !mesh.isBoundaryEdge(id),
           );
@@ -1083,18 +1118,26 @@ export class EditorToolController {
     doc.beginTransaction();
     const visitedIds = new Set<string>();
     let latchedEdgeState: EdgeState | null = null;
+    let latchedChirality: CrossingChirality | null = null;
     const targetId = behavior.findTargetId(derived.mesh, worldPt, transient.camera);
 
     if (targetId !== null) {
       visitedIds.add(targetId);
-      const applied = behavior.applyTarget(targetId, null, derived.mesh, doc.project, ui);
+      const applied = behavior.applyTarget(
+        targetId,
+        { latchedEdgeState: null, latchedChirality: null },
+        derived.mesh,
+        doc.project,
+        ui,
+      );
       applied.touchedIds.forEach((id) => visitedIds.add(id));
       latchedEdgeState = applied.latchedEdgeState;
+      latchedChirality = applied.latchedChirality ?? null;
       doc.updateProjectLive(applied.nextProject);
     }
 
     transient.setHover(behavior.toHoverPatch(targetId));
-    transient.setBrushStroke({ kind, visitedIds, latchedEdgeState });
+    transient.setBrushStroke({ kind, visitedIds, latchedEdgeState, latchedChirality });
     ui.clearWarning();
   }
 
@@ -1118,7 +1161,7 @@ export class EditorToolController {
 
     const applied = behavior.applyTarget(
       targetId,
-      stroke.latchedEdgeState,
+      stroke,
       derived.mesh,
       doc.project,
       ui,
@@ -1130,6 +1173,7 @@ export class EditorToolController {
       kind,
       visitedIds: nextVisited,
       latchedEdgeState: applied.latchedEdgeState,
+      latchedChirality: applied.latchedChirality ?? null,
     });
     doc.updateProjectLive(applied.nextProject);
   }

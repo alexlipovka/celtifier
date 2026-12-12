@@ -1,6 +1,7 @@
-import { meshToProjectData, projectDataToMesh, sameVertexPair } from "../core/index.ts";
+import { isCrossingChirality, meshToProjectData, projectDataToMesh, sameVertexPair } from "../core/index.ts";
 import type {
   CornerStyle,
+  CrossingChirality,
   EdgeState,
   HalfEdgeMesh,
   ProjectData,
@@ -46,6 +47,49 @@ export function withProjectEdgeState(project: ProjectData, pair: VertexPair, sta
     return next;
   }
   return pruneProjectVertexCornerOverrides(next, projectDataToMesh({ ...next, vertexCornerOverrides: [] }));
+}
+
+/**
+ * Set crossing chirality on the interior `"cross"` edge `pair`, omitting `"chirality"` when `"left"`.
+ * Returns `project` unchanged if the edge already has `chirality`.
+ */
+export function withProjectEdgeChirality(
+  project: ProjectData,
+  pair: VertexPair,
+  chirality: CrossingChirality,
+): ProjectData {
+  if (!isCrossingChirality(chirality)) {
+    throw new Error(`Invalid crossing chirality "${String(chirality)}"; expected "left" or "right"`);
+  }
+  let found = false;
+  let changed = false;
+  const edgeStates = project.edgeStates.map((entry) => {
+    if (!sameVertexPair(entry.vertices, pair)) {
+      return entry;
+    }
+    found = true;
+    if (entry.state !== "cross") {
+      throw new Error(
+        `Cannot set crossing chirality on non-"cross" edge [${pair[0]}, ${pair[1]}] (state is "${entry.state}")`,
+      );
+    }
+    const current: CrossingChirality = entry.chirality ?? "left";
+    if (current === chirality && (chirality === "right" || entry.chirality === undefined)) {
+      return entry;
+    }
+    changed = true;
+    return chirality === "right"
+      ? { vertices: entry.vertices, state: "cross" as const, chirality: "right" as const }
+      : { vertices: entry.vertices, state: "cross" as const };
+  });
+  if (!found) {
+    if (chirality === "left") {
+      return project;
+    }
+    changed = true;
+    edgeStates.push({ vertices: [pair[0], pair[1]], state: "cross", chirality: "right" });
+  }
+  return changed ? { ...project, edgeStates } : project;
 }
 
 /** Set (or clear with `null`) the corner override of the vertex `vertexId`. */

@@ -616,6 +616,43 @@ describe("exportController - SVG export", () => {
     expect(loaded.project).not.toHaveProperty("showFabricationOutlines");
   });
 
+  test("loadWorkspace and autosave persist showTaitGraph and showRedundantCrossings in UiPreferences", () => {
+    const storage = createMemoryStorage({
+      [UI_PREFS_STORAGE_KEY]: JSON.stringify({
+        showTaitGraph: true,
+        showRedundantCrossings: true,
+      }),
+    });
+    const loaded = loadWorkspace(storage);
+    expect(loaded.uiPrefs.showTaitGraph).toBe(true);
+    expect(loaded.uiPrefs.showRedundantCrossings).toBe(true);
+    expect(loaded.project).not.toHaveProperty("showTaitGraph");
+    expect(loaded.project).not.toHaveProperty("showRedundantCrossings");
+
+    // Non-boolean values are ignored cleanly
+    const badStorage = createMemoryStorage({
+      [UI_PREFS_STORAGE_KEY]: JSON.stringify({
+        showTaitGraph: "yes",
+        showRedundantCrossings: 1,
+      }),
+    });
+    const badLoaded = loadWorkspace(badStorage);
+    expect(badLoaded.uiPrefs.showTaitGraph).toBeUndefined();
+    expect(badLoaded.uiPrefs.showRedundantCrossings).toBeUndefined();
+
+    const ctx = createEditorContext();
+    const saveStorage = createMemoryStorage();
+    const controller = createAutosaveController(ctx, saveStorage, { debounceMs: 50 });
+    ctx.ui.getState().setShowTaitGraph(true);
+    ctx.ui.getState().setShowRedundantCrossings(true);
+
+    const saved = JSON.parse(saveStorage.getItem(UI_PREFS_STORAGE_KEY)!) as Record<string, unknown>;
+    expect(saved.showTaitGraph).toBe(true);
+    expect(saved.showRedundantCrossings).toBe(true);
+    expect(saveStorage.getItem(PROJECT_STORAGE_KEY)).toBeNull();
+    controller.dispose();
+  });
+
   test("loadWorkspace restores and sanitizes extrusion3d in UiPreferences without altering ProjectData schema v2", () => {
     const storage = createMemoryStorage({
       [UI_PREFS_STORAGE_KEY]: JSON.stringify({
