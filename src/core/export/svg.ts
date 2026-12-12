@@ -1,6 +1,7 @@
 import { resolveRibbonParams } from "../curves/index.ts";
 import { cubicBezierBounds } from "../math/index.ts";
-import type { BoundingBox, CubicBezier } from "../math/index.ts";
+import type { BoundingBox, CubicBezier, Vec2 } from "../math/index.ts";
+import { buildInterlacedRailGeometry } from "../ribbon/index.ts";
 import type { KnotGeometry } from "../ribbon/index.ts";
 import {
   DEFAULT_MITER_LIMIT,
@@ -105,6 +106,76 @@ function openBridgePath(inSeg: CubicBezier, outSeg: CubicBezier): string {
   ].join(" ");
 }
 
+function polylinePath(points: readonly Vec2[], closed: boolean): string {
+  const first = points[0];
+  if (!first) {
+    return "";
+  }
+  const parts: string[] = [`M ${formatSvgNumber(first.x)} ${formatSvgNumber(first.y)}`];
+  for (let i = 1; i < points.length; i++) {
+    const p = points[i]!;
+    parts.push(`L ${formatSvgNumber(p.x)} ${formatSvgNumber(p.y)}`);
+  }
+  if (closed) {
+    parts.push("Z");
+  }
+  return parts.join(" ");
+}
+
+function appendInterlacedSvgBody(
+  lines: string[],
+  geometry: KnotGeometry,
+  strandColors: readonly string[],
+  defaultStroke: string,
+  haloColor: string,
+  stroke: RibbonStrokeStyle,
+): void {
+  const interlaced = buildInterlacedRailGeometry(geometry, {
+    doubleGapRatio: stroke.doubleGapRatio,
+    cornerJoin: stroke.cornerJoin,
+  });
+  const { railWidth, effectiveGap } = interlaced.metrics;
+  const colorByStrand = new Map<string, string>();
+  geometry.strands.forEach((s, i) => colorByStrand.set(s.strandId, strandColors[i] ?? defaultStroke));
+
+  lines.push('  <g class="strands">');
+  geometry.strands.forEach((strand, i) => {
+    lines.push(`    <g id="${escapeXmlAttr(strand.strandId)}">`);
+    const rails = interlaced.railsByStrand.get(strand.strandId);
+    if (rails) {
+      const layer = { color: strandColors[i] ?? defaultStroke, width: railWidth };
+      for (const rail of rails) {
+        if (rail.points.length > 0) {
+          lines.push(
+            `      ${strokePath("ribbon-rail", polylinePath(rail.points, true), layer, "round", stroke.cornerJoin)}`,
+          );
+        }
+      }
+    }
+    lines.push("    </g>");
+  });
+  lines.push("  </g>");
+
+  const bridgeItems = interlaced.bridges
+    .map((bridge) => ({
+      d: polylinePath(bridge.points, false),
+      color: colorByStrand.get(bridge.overStrandId) ?? defaultStroke,
+    }))
+    .filter((item) => item.d.length > 0);
+
+  const haloLayer = { color: haloColor, width: railWidth + 2 * effectiveGap };
+  lines.push('  <g class="bridges">');
+  for (const item of bridgeItems) {
+    lines.push(`    ${strokePath("bridge-halo", item.d, haloLayer, "butt", stroke.cornerJoin)}`);
+  }
+  for (const item of bridgeItems) {
+    lines.push(
+      `    ${strokePath("bridge-rail", item.d, { color: item.color, width: railWidth }, "butt", stroke.cornerJoin)}`,
+    );
+  }
+  lines.push("  </g>");
+}
+
 /**
  * Serialize `KnotGeometry` to a standalone, editor-chrome-free SVG document string
  * with a tight computed viewBox, grouped strand paths, and two-pass crossing bridges.
@@ -142,12 +213,20 @@ export function exportToSvg(geometry: KnotGeometry, options?: SvgExportOptions):
     );
   }
 
+  const strandColors = geometry.strands.map((_, i) =>
+    style !== undefined ? resolveStrandColor(style, i, theme, defaultStroke) : defaultStroke,
+  );
+
+  if (stroke.ribbonStyle === "interlaced") {
+    appendInterlacedSvgBody(lines, geometry, strandColors, defaultStroke, haloColor, stroke);
+    lines.push("</svg>");
+    return lines.join("\n");
+  }
+
   const plan = planKnotPaint({
     strandIds: geometry.strands.map((s) => s.strandId),
     bridgeOverStrandIds: geometry.bridges.map((b) => b.overStrandId),
-    strandColors: geometry.strands.map((_, i) =>
-      style !== undefined ? resolveStrandColor(style, i, theme, defaultStroke) : defaultStroke,
-    ),
+    strandColors,
     ribbonWidth: params.ribbonWidth,
     crossingGap: params.crossingGap,
     stroke,
