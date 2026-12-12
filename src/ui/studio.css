@@ -161,11 +161,14 @@
   padding: 0;
 }
 
-.studio-btn:hover:not(:disabled),
-.studio-pill-btn:hover:not(:disabled),
-.studio-seg-btn:hover:not(:disabled),
-.studio-section-toggle:hover:not(:disabled) {
-  background: var(--studio-hover);
+/* Touch screens keep :hover on the last tapped button, which would mask its active accent. */
+@media (hover: hover) {
+  .studio-btn:hover:not(:disabled):not(.is-active),
+  .studio-pill-btn:hover:not(:disabled):not(.is-active),
+  .studio-seg-btn:hover:not(:disabled):not(.is-active),
+  .studio-section-toggle:hover:not(:disabled) {
+    background: var(--studio-hover);
+  }
 }
 
 .studio-btn:disabled {
@@ -270,6 +273,23 @@
   min-height: 26px;
   padding: 3px 6px;
   line-height: 1.2;
+}
+
+/* Phone-only overflow menu for the action bar's secondary actions. */
+.studio-more-anchor {
+  display: none;
+}
+
+.studio-menu {
+  width: 220px;
+  gap: 2px;
+  padding: 6px;
+}
+
+.studio-menu-item {
+  justify-content: flex-start;
+  width: 100%;
+  gap: 8px;
 }
 
 .studio-popover-title {
@@ -546,6 +566,8 @@
   border-radius: 999px;
   font-size: 12px;
   white-space: nowrap;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .studio-status-zoom {
@@ -560,6 +582,7 @@
 }
 
 .studio-status-hint {
+  min-width: 0;
   color: var(--studio-text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -791,6 +814,10 @@
     justify-content: flex-end;
   }
 
+  .studio-submode-pill .studio-pill-btn {
+    padding: 0 6px;
+  }
+
   /* Icon-only buttons; labels stay readable to screen readers. */
   .studio-tool-rail .studio-btn-label,
   .studio-action-bar .studio-btn-label {
@@ -802,9 +829,10 @@
     white-space: nowrap;
   }
 
-  .studio-tool-rail .studio-btn,
-  .studio-action-bar .studio-btn {
-    min-width: 30px;
+  .studio-tool-rail > .studio-btn,
+  .studio-action-bar > .studio-btn,
+  .studio-action-bar > .studio-popover-anchor > .studio-btn {
+    min-width: 26px;
     padding: 0;
   }
 
@@ -818,11 +846,92 @@
   .studio-action-bar .studio-divider {
     display: none;
   }
+
+  /* The Export button sits mid-bar, so a popover hung from it runs off the left edge:
+     hang popovers from the whole bar instead and scroll what does not fit below it. */
+  .studio-action-bar {
+    position: relative;
+  }
+
+  .studio-popover-anchor {
+    position: static;
+  }
+
+  .studio-popover,
+  .studio-popover-export {
+    left: 0;
+    right: 0;
+    width: auto;
+    max-height: calc(100dvh - var(--studio-top-chrome-bottom, 52px) - 20px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+@media (max-width: 640px) {
+  /* Secondary actions move into the More menu so the bar fits one row. */
+  .studio-action-bar .studio-secondary-action {
+    display: none;
+  }
+
+  .studio-more-anchor {
+    display: block;
+  }
+
+  /* One row each: buttons give up a little width rather than wrap onto a near-empty row. */
+  .studio-tool-rail,
+  .studio-action-bar {
+    flex-wrap: nowrap;
+    max-width: 100%;
+  }
+
+  .studio-tool-rail > .studio-btn,
+  .studio-action-bar > .studio-btn,
+  .studio-action-bar > .studio-popover-anchor > .studio-btn {
+    flex: 0 1 auto;
+    width: 30px;
+  }
+
+  .studio-view-switch {
+    grid-template-columns: repeat(2, 36px);
+    flex-shrink: 0;
+  }
+
+  .studio-view-switch .studio-seg-btn {
+    padding: 0;
+  }
+
+  /* The inspector docks as a bottom sheet so the drawing keeps the top of the screen. */
+  .studio-inspector {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    max-height: 50dvh;
+    border-bottom: none;
+    border-radius: 14px 14px 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .studio-inspector-header .studio-icon-btn svg {
+    transform: rotate(90deg);
+  }
+
+  .studio-floating-bottom-center {
+    bottom: calc(var(--studio-inspector-height, 0px) + 12px);
+  }
 }
 
 @media (max-width: 640px) and (pointer: coarse) {
-  .studio-tool-rail .studio-btn,
-  .studio-action-bar .studio-btn {
-    min-width: 44px;
+  .studio-tool-rail > .studio-btn,
+  .studio-action-bar > .studio-btn,
+  .studio-action-bar > .studio-popover-anchor > .studio-btn {
+    width: 44px;
+    min-width: 34px;
+  }
+
+  .studio-view-switch {
+    grid-template-columns: repeat(2, 40px);
   }
 }

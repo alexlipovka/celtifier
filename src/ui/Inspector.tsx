@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useStore } from "zustand";
 import type { CoonsPatchPreset } from "../core/index.ts";
 import {
@@ -53,6 +53,9 @@ const PATTERN_KINDS: readonly { readonly id: PatternKind; readonly label: string
   { id: "coonsPatch", label: "Coons Patch" },
 ];
 
+/** Matches the `max-width: 640px` phone layout in studio.css. */
+const PHONE_WIDTH_QUERY = "(max-width: 640px)";
+
 interface CoonsSetup {
   readonly rows: number;
   readonly cols: number;
@@ -83,6 +86,35 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
     perspective: { ...DEFAULT_GENERATOR_OPTIONS.perspective },
     hexagonal: { ...DEFAULT_GENERATOR_OPTIONS.hexagonal },
   }));
+
+  const panelRef = useRef<HTMLElement | null>(null);
+
+  // Publishes the panel's height so the status pill clears the phone bottom sheet. Phone width only: on desktop
+  // the top chrome's observer resizes this panel, and observing it too trips a ResizeObserver loop error.
+  useEffect(() => {
+    const el = panelRef.current;
+    if (!el || typeof ResizeObserver === "undefined" || typeof window.matchMedia !== "function") return;
+    const root = document.documentElement;
+    const phone = window.matchMedia(PHONE_WIDTH_QUERY);
+    const observer = new ResizeObserver(() => {
+      root.style.setProperty("--studio-inspector-height", `${el.getBoundingClientRect().height}px`);
+    });
+    const sync = (): void => {
+      if (phone.matches) {
+        observer.observe(el);
+      } else {
+        observer.disconnect();
+        root.style.removeProperty("--studio-inspector-height");
+      }
+    };
+    sync();
+    phone.addEventListener("change", sync);
+    return () => {
+      phone.removeEventListener("change", sync);
+      observer.disconnect();
+      root.style.removeProperty("--studio-inspector-height");
+    };
+  }, [inspectorOpen]);
 
   if (!inspectorOpen) {
     return (
@@ -127,7 +159,7 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
   };
 
   return (
-    <aside className="studio-panel studio-inspector" aria-label="Inspector">
+    <aside ref={panelRef} className="studio-panel studio-inspector" aria-label="Inspector">
       <header className="studio-inspector-header">
         <div className="studio-inspector-title-group">
           <span className="studio-inspector-title">Inspector</span>

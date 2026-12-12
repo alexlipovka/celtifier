@@ -34,18 +34,20 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
   const viewMode = useStore(ctx.ui, (s) => s.viewMode);
   const open = useStore(ctx.ui, (s) => s.actionBarOpen);
 
-  const [exportPopoverOpen, setExportPopoverOpen] = useState(false);
+  const [openMenu, setOpenMenu] = useState<"export" | "more" | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const popoverWrapRef = useRef<HTMLDivElement | null>(null);
+  const exportWrapRef = useRef<HTMLDivElement | null>(null);
+  const moreWrapRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!exportPopoverOpen) {
+    if (openMenu === null) {
       return;
     }
+    const wrap = openMenu === "export" ? exportWrapRef : moreWrapRef;
     const handlePointerDown = (e: PointerEvent): void => {
-      if (popoverWrapRef.current && !popoverWrapRef.current.contains(e.target as Node)) {
-        setExportPopoverOpen(false);
+      if (wrap.current && !wrap.current.contains(e.target as Node)) {
+        setOpenMenu(null);
       }
     };
     const handleKeyDown = (e: KeyboardEvent): void => {
@@ -53,7 +55,7 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
         e.preventDefault();
         e.stopPropagation();
         e.stopImmediatePropagation();
-        setExportPopoverOpen(false);
+        setOpenMenu(null);
       }
     };
     window.addEventListener("pointerdown", handlePointerDown);
@@ -62,7 +64,7 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
       window.removeEventListener("pointerdown", handlePointerDown);
       window.removeEventListener("keydown", handleKeyDown, true);
     };
-  }, [exportPopoverOpen]);
+  }, [openMenu]);
 
   const themeLabel = getThemeLabel(themePreference);
 
@@ -94,6 +96,19 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
     const storage = typeof window !== "undefined" ? window.localStorage : null;
     resetWorkspace(ctx, storage);
     fitToView();
+  };
+
+  const toggleMenu = (menu: "export" | "more"): void => {
+    setOpenMenu((open) => (open === menu ? null : menu));
+  };
+
+  const handleCycleTheme = (): void => {
+    ctx.ui.getState().setThemePreference(cycleThemePreference(themePreference));
+  };
+
+  const handleCollapse = (): void => {
+    setOpenMenu(null);
+    ctx.ui.getState().setActionBarOpen(false);
   };
 
   const handleSwitchViewMode = (mode: ViewMode): void => {
@@ -179,22 +194,20 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
 
         <button
           type="button"
-          className="studio-btn"
+          className="studio-btn studio-secondary-action"
           title={`Theme: ${themeLabel} (click to cycle)`}
           aria-label={`Theme: ${themeLabel}`}
-          onClick={() =>
-            ctx.ui.getState().setThemePreference(cycleThemePreference(themePreference))
-          }
+          onClick={handleCycleTheme}
         >
           <ThemeIcon preference={themePreference} />
           <span className="studio-btn-label">{themeLabel}</span>
         </button>
 
-        <span className="studio-divider" aria-hidden="true" />
+        <span className="studio-divider studio-secondary-action" aria-hidden="true" />
 
         <button
           type="button"
-          className="studio-btn"
+          className="studio-btn studio-secondary-action"
           title="Save project JSON"
           onClick={handleSaveJson}
         >
@@ -204,7 +217,7 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
 
         <button
           type="button"
-          className="studio-btn"
+          className="studio-btn studio-secondary-action"
           title="Load project JSON"
           onClick={() => fileInputRef.current?.click()}
         >
@@ -220,26 +233,26 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
           onChange={handleLoadFileChange}
         />
 
-        <div className="studio-popover-anchor" ref={popoverWrapRef}>
+        <div className="studio-popover-anchor" ref={exportWrapRef}>
           <button
             type="button"
-            className={`studio-btn${exportPopoverOpen ? " is-active" : ""}`}
-            aria-expanded={exportPopoverOpen}
+            className={`studio-btn${openMenu === "export" ? " is-active" : ""}`}
+            aria-expanded={openMenu === "export"}
             title="Export"
-            onClick={() => setExportPopoverOpen((open) => !open)}
+            onClick={() => toggleMenu("export")}
           >
             <ExportSvgIcon />
             <span className="studio-btn-label">Export</span>
           </button>
 
-          {exportPopoverOpen && (
-            <ExportPopover ctx={ctx} onClose={() => setExportPopoverOpen(false)} />
+          {openMenu === "export" && (
+            <ExportPopover ctx={ctx} onClose={() => setOpenMenu(null)} />
           )}
         </div>
 
         <button
           type="button"
-          className="studio-btn"
+          className="studio-btn studio-secondary-action"
           title="Reset workspace"
           onClick={handleReset}
         >
@@ -247,20 +260,80 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
           <span className="studio-btn-label">Reset</span>
         </button>
 
-        <span className="studio-divider" aria-hidden="true" />
+        <span className="studio-divider studio-secondary-action" aria-hidden="true" />
         <button
           type="button"
-          className="studio-btn studio-icon-btn"
+          className="studio-btn studio-icon-btn studio-secondary-action"
           aria-expanded={true}
           aria-label="Collapse workspace actions"
           title="Collapse workspace actions"
-          onClick={() => {
-            setExportPopoverOpen(false);
-            ctx.ui.getState().setActionBarOpen(false);
-          }}
+          onClick={handleCollapse}
         >
           <ChevronUpIcon />
         </button>
+
+        {/* Phone widths fold the secondary actions above into this menu. */}
+        <div className="studio-popover-anchor studio-more-anchor" ref={moreWrapRef}>
+          <button
+            type="button"
+            className={`studio-btn studio-icon-btn${openMenu === "more" ? " is-active" : ""}`}
+            aria-expanded={openMenu === "more"}
+            aria-label="More actions"
+            title="More actions"
+            onClick={() => toggleMenu("more")}
+          >
+            <MoreIcon />
+          </button>
+
+          {openMenu === "more" && (
+            <div className="studio-panel studio-popover studio-menu" role="menu" aria-label="More actions">
+              <button type="button" role="menuitem" className="studio-btn studio-menu-item" onClick={handleCycleTheme}>
+                <ThemeIcon preference={themePreference} />
+                <span>Theme: {themeLabel}</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="studio-btn studio-menu-item"
+                onClick={() => {
+                  setOpenMenu(null);
+                  handleSaveJson();
+                }}
+              >
+                <SaveIcon />
+                <span>Save project</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="studio-btn studio-menu-item"
+                onClick={() => {
+                  setOpenMenu(null);
+                  fileInputRef.current?.click();
+                }}
+              >
+                <LoadIcon />
+                <span>Load project</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="studio-btn studio-menu-item"
+                onClick={() => {
+                  setOpenMenu(null);
+                  handleReset();
+                }}
+              >
+                <ResetIcon />
+                <span>Reset workspace</span>
+              </button>
+              <button type="button" role="menuitem" className="studio-btn studio-menu-item" onClick={handleCollapse}>
+                <ChevronUpIcon />
+                <span>Hide toolbar</span>
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
