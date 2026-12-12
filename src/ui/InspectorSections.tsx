@@ -34,7 +34,7 @@ import {
   useLiveEditCommitter,
   useSliderTransaction,
 } from "./inspectorControls.tsx";
-import { formatClassificationLabel } from "./studioHelpers.ts";
+import { ClassificationLabel, JonesPolynomial, formatSignedInteger } from "./KnotMath.tsx";
 
 interface SectionProps {
   readonly ctx: EditorContext;
@@ -316,14 +316,12 @@ const BOUNDARY_OPTIONS: readonly { readonly id: SubdivisionBoundaryMode; readonl
   { id: "smooth", label: "Smooth" },
 ];
 
-function formatTopologyClassification(invariants: KnotInvariants): string {
+function renderTopologyClassification(invariants: KnotInvariants) {
   if (invariants.strandCount === 0) {
     return "Empty";
   }
-  const { classification } = invariants;
-  if (classification !== null) {
-    const base = formatClassificationLabel(classification);
-    return classification.isMirror && !classification.amphichiral ? `${base} (mirror)` : base;
+  if (invariants.classification !== null) {
+    return <ClassificationLabel classification={invariants.classification} showMirror />;
   }
   return invariants.exactWithinBudget ? "Unidentified" : `Skipped (> ${MAX_JONES_REDUCED_CROSSINGS} reduced)`;
 }
@@ -351,7 +349,7 @@ export function TopologySection({ ctx }: SectionProps) {
         <div className="studio-topology-readout" data-testid="topology-readout">
           <div className="studio-topology-row">
             <span className="studio-field-label">Knot / Link</span>
-            <span>{formatTopologyClassification(invariants)}</span>
+            <span>{renderTopologyClassification(invariants)}</span>
           </div>
           <div className="studio-topology-row">
             <span className="studio-field-label">Strands</span>
@@ -362,14 +360,18 @@ export function TopologySection({ ctx }: SectionProps) {
             <span>{crossingsText}</span>
           </div>
           <div className="studio-topology-row">
-            <span className="studio-field-label">Writhe w</span>
-            <span className="studio-mono">{invariants.writhe}</span>
+            <span className="studio-field-label">
+              Writhe <var className="studio-math">w</var>
+            </span>
+            <span className="studio-mono">{formatSignedInteger(invariants.writhe)}</span>
           </div>
           {invariants.strandCount > 0 && (
-            <div className="studio-topology-row">
-              <span className="studio-field-label">V(t)</span>
-              {invariants.exactWithinBudget && invariants.jonesFormatted !== null ? (
-                <span className="studio-mono studio-topology-poly">{invariants.jonesFormatted}</span>
+            <div className="studio-topology-row studio-topology-row-poly">
+              <span className="studio-field-label studio-math">
+                <var>V</var>(<var>t</var>)
+              </span>
+              {invariants.exactWithinBudget && invariants.jonesPolynomial !== null ? (
+                <JonesPolynomial poly={invariants.jonesPolynomial} />
               ) : (
                 <span className="studio-field-label">{`Skipped (> ${MAX_JONES_REDUCED_CROSSINGS} reduced crossings)`}</span>
               )}

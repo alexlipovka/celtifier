@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { useStore } from "zustand";
 import type { EditorContext } from "../editor/index.ts";
 import { CloseIcon } from "./Icons.tsx";
+import { ClassificationLabel } from "./KnotMath.tsx";
 import { formatKnotBadge, isDirectToolDrag, resolveStatusReadout } from "./studioHelpers.ts";
 
 export interface StatusPillProps {
@@ -12,7 +13,8 @@ export interface StatusPillProps {
 
 export function StatusPill({ ctx, children }: StatusPillProps) {
   const warningMessage = useStore(ctx.ui, (s) => s.warningMessage);
-  const knotBadge = useStore(ctx.doc, (s) => formatKnotBadge(s.getDerived().invariants));
+  const invariants = useStore(ctx.doc, (s) => s.getDerived().invariants);
+  const knotBadge = formatKnotBadge(invariants);
 
   const zoomRef = useRef<HTMLSpanElement | null>(null);
   const strandRef = useRef<HTMLSpanElement | null>(null);
@@ -87,7 +89,11 @@ export function StatusPill({ ctx, children }: StatusPillProps) {
           </span>
           {knotBadge !== null && (
             <span className="studio-status-knot" data-testid="status-knot-badge">
-              {knotBadge}
+              {invariants.classification !== null ? (
+                <ClassificationLabel classification={invariants.classification} />
+              ) : (
+                knotBadge
+              )}
             </span>
           )}
           <span ref={strandRef} className="studio-status-strand" hidden />
