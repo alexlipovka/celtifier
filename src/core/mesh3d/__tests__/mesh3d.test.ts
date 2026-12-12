@@ -11,7 +11,7 @@ import {
 } from "../../generators/index.ts";
 import { solveKnot, solveSingleStrand } from "../../knot/index.ts";
 import { HalfEdgeMesh, subdivideCatmullClark } from "../../mesh/index.ts";
-import { buildInterlacedRailGeometry, buildKnotGeometry } from "../../ribbon/index.ts";
+import { buildInterlacedRailGeometry, buildKnotGeometry, fitRibbonWidth } from "../../ribbon/index.ts";
 import type { TriangleMesh } from "../index.ts";
 import {
   BASEPLATE_MODES,
@@ -663,18 +663,43 @@ describe("mesh3d — ribbonStyle mapping (solid, outlined, double, interlaced)",
   test.each([...STRAND_STYLES])("interlaced rails with sharp corners never share space: %s strands", (strandStyle) => {
     const mesh = generatePolarRingMesh({ rings: 2, sectors: 8, innerRadius: 40, outerRadius: 160 });
     const topology = solveKnot(mesh);
-    const geometry = buildKnotGeometry(mesh, topology, { ribbonWidth: 12, cornerStyle: "sharp", strandStyle });
-    for (const cornerJoin of ["round", "miter"] as const) {
+    const buildShells = (ribbonWidth: number, cornerJoin: "round" | "miter"): TriangleMesh[] => {
+      const geometry = buildKnotGeometry(mesh, topology, { ribbonWidth, cornerStyle: "sharp", strandStyle });
       const { strands } = buildKnotMesh3d(geometry, {
         profile: "flat",
         ribbonStroke: { ribbonStyle: "interlaced", doubleGapRatio: 0.4, cornerJoin },
         topology,
       });
-      const shells = strands.flatMap((s) => s.shells);
-      expect(findOverlaps(shells, 0.25)).toEqual([]);
-      // The grid is fine enough to find a rail that overlaps a copy of itself.
-      expect(findOverlaps([...shells, shells[0]!], 0.25).length).toBeGreaterThan(100);
-    }
+      return strands.flatMap((s) => s.shells);
+    };
+
+    const widest = fitRibbonWidth(mesh, topology, { strandStyle, cornerStyle: "sharp" }).ribbonWidth!;
+    const widths = [8, 10, 11, 12, 12.2, 13, 14, 15, 16, 17, 18, 20, 22, 22.5, 24, widest];
+    const overlapping = widths.filter((width) => findOverlaps(buildShells(width, "miter"), 0.25).length > 0);
+    expect(overlapping).toEqual([]);
+    expect(Math.max(...widths)).toBe(widest);
+
+    const shells = buildShells(12, "round");
+    expect(findOverlaps(shells, 0.25)).toEqual([]);
+    // The grid is fine enough to find a rail that overlaps a copy of itself.
+    expect(findOverlaps([...shells, shells[0]!], 0.25).length).toBeGreaterThan(100);
+  }, 30_000);
+
+  test.each([...STRAND_STYLES])("interlaced rails keep their material around tight corners: %s strands", (strandStyle) => {
+    const mesh = generatePolarRingMesh({ rings: 2, sectors: 7, outerRadius: 120 });
+    const topology = solveKnot(mesh);
+    const thickness = 6;
+    const ribbonStroke = { ribbonStyle: "interlaced", doubleGapRatio: 0.15, cornerJoin: "miter" } as const;
+    const ribbonWidth = fitRibbonWidth(mesh, topology, { strandStyle, cornerStyle: "pinched" }).ribbonWidth!;
+    const geometry = buildKnotGeometry(mesh, topology, { ribbonWidth, cornerStyle: "pinched", strandStyle });
+    const { rails, metrics } = buildInterlacedRailGeometry(geometry, { ...ribbonStroke, topology });
+    const { strands } = buildKnotMesh3d(geometry, { profile: "flat", thickness, ribbonStroke, topology });
+    const shells = strands.flatMap((s) => s.shells);
+    expect(shells).toHaveLength(rails.length);
+    shells.forEach((shell, i) => {
+      const straightVolume = rails[i]!.loopLen * metrics.railWidth * thickness;
+      expect(Math.abs(computeTriangleMeshSignedVolume(shell) / straightVolume - 1)).toBeLessThan(0.1);
+    });
   });
 
   test("interlaced rails survive a ribbon far too wide for the mesh", () => {

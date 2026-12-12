@@ -1,19 +1,21 @@
 import type { CrossingParity } from "../knot/index.ts";
-import { add, cross, dot, lerp, normalize, scale, sub } from "../math/index.ts";
+import { add, cross, dot, len, lerp, normalize, scale, sub } from "../math/index.ts";
 import type { Vec2 } from "../math/index.ts";
-import { pointAtArcLen, wrapArcLen } from "../ribbon/index.ts";
+import { cutFolds, pointAtArcLen, wrapArcLen } from "../ribbon/index.ts";
 import type { ArcLengthLoop, ArcSample, InterlacedKnotGeometry, InterlacedRailCurve } from "../ribbon/index.ts";
 import type { MeshQualityConfig } from "./params.ts";
 import { buildCrossSectionProfile } from "./profiles.ts";
-import { buildSweepRingsForSpans, sweepRingsWithProfile, type SpanSample } from "./sweep.ts";
+import { buildSweepRingsForSpans, sweepRingsWithProfile, type SpanSample, type SweepRing } from "./sweep.ts";
 import type { ExtrusionProfile, TriangleMesh } from "./types.ts";
 
 const CORNER_COS = Math.cos(Math.PI / 6);
 const MAX_SKEW = 4;
 /** Share of the free run between two crossed rails added to each plateau, to absorb curvature. */
 const PLATEAU_MARGIN = 0.1;
-/** Closest spacing of rail points that gets a ring each, in rail half-widths; a turn between closer rings pinches them. */
+/** Closest spacing of rail points that gets a ring each, in rail half-widths; corners closer together have no room to join. */
 const MIN_RING_SPACING = 0.2;
+/** How far from a fold in a rail's edge its two sides may meet, in rail half-widths. */
+const MAX_FOLD_REACH = 12;
 
 /** One of the two rails that meet at a bridge. */
 interface RailPassage {
@@ -239,6 +241,48 @@ function buildRailSpans(
   return spans;
 }
 
+/** Reshape rings that cross at tight bends so that they fan out from a point on the inner edge, at full width outside it. */
+function fanOutRings(rings: readonly SweepRing[], halfWidth: number): SweepRing[] {
+  const count = rings.length;
+  const edges = ([1, -1] as const).map((side) =>
+    rings.map(({ cx, cy, nx, ny }) => add({ x: cx, y: cy }, scale({ x: nx, y: ny }, side * halfWidth))),
+  ) as [Vec2[], Vec2[]];
+  const aheadOf = (i: number): Vec2 => {
+    const across = sub(edges[0][i]!, edges[1][i]!);
+    return { x: across.y, y: -across.x };
+  };
+
+  const cuts = edges.map((points) => {
+    const folds = points.map((pt, i) => {
+      const next = (i + 1) % count;
+      return dot(sub(points[next]!, pt), add(aheadOf(i), aheadOf(next))) < 0;
+    });
+    return cutFolds({ points, folds }, MAX_FOLD_REACH * halfWidth);
+  });
+  cuts.forEach(({ points, indexOf }, e) => {
+    edges[e] = indexOf.map((i) => points[i]!);
+  });
+
+  // Cutting one edge tilts the rings, which can leave the other edge slightly behind; the second lap settles the seam.
+  // An edge held back for longer than `halfWidth` would never catch up and take the rest of the rail with it.
+  for (let k = 0; k < 2 * count; k++) {
+    const i = k % count;
+    const next = (k + 1) % count;
+    for (const edge of edges) {
+      const step = sub(edge[next]!, edge[i]!);
+      const isBehind = dot(step, aheadOf(i)) < 0 || dot(step, aheadOf(next)) < 0;
+      if (isBehind && len(step) < halfWidth) edge[next] = edge[i]!;
+    }
+  }
+
+  return rings.map((ring, i) => {
+    const [left, right] = [edges[0][i]!, edges[1][i]!];
+    const center = lerp(left, right, 0.5);
+    const lateral = scale(sub(left, right), 0.5 / halfWidth);
+    return { ...ring, cx: center.x, cy: center.y, nx: lateral.x, ny: lateral.y, widthScale: 1 };
+  });
+}
+
 /**
  * Sweep every interlaced rail into a closed shell whose height alternates between
  * `+weaveHeight` and `-weaveHeight` at successive rail crossings, keyed by strand id.
@@ -270,7 +314,7 @@ export function sweepInterlacedRailMeshes(
     if (rail.points.length < 3) continue;
     const plateaus = buildPlateaus(rail, railsByBridge, railHalfWidth, weaveHeight);
     const spans = buildRailSpans(rail, plateaus, Math.max(6, quality.minSamplesPerSpan), railHalfWidth);
-    const rings = buildSweepRingsForSpans(spans, railWidth, quality);
+    const rings = fanOutRings(buildSweepRingsForSpans(spans, railWidth, quality), railHalfWidth);
     if (rings.length >= 3) {
       strandShells.push(sweepRingsWithProfile(rings, section, 0));
     }
