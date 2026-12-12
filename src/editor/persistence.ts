@@ -19,6 +19,15 @@ export interface StorageAdapter {
   removeItem(key: string): void;
 }
 
+/** The page's local storage, or null where the browser blocks it (reading the property then throws). */
+export function getBrowserStorage(): StorageAdapter | null {
+  try {
+    return typeof window !== "undefined" ? window.localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
 export const PROJECT_STORAGE_KEY = "celtifier:v2:project";
 export const UI_PREFS_STORAGE_KEY = "celtifier:v2:ui-prefs";
 
