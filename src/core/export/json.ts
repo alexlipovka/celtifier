@@ -1,7 +1,7 @@
 import { isCornerStyle, isVertexCornerStyle, resolveRibbonParams } from "../curves/index.ts";
 import type { CornerStyle, RibbonParams, VertexCornerStyle } from "../curves/index.ts";
-import { HalfEdgeMesh } from "../mesh/index.ts";
-import type { EdgeState } from "../mesh/index.ts";
+import { HalfEdgeMesh, isCrossingChirality } from "../mesh/index.ts";
+import type { CrossingChirality, EdgeState } from "../mesh/index.ts";
 import { resolveProjectStyle, resolveRibbonStrokeStyle } from "../style/index.ts";
 import type { ProjectStyle, RibbonStrokeStyle } from "../style/index.ts";
 
@@ -34,6 +34,7 @@ export function sameVertexPair(a: VertexPair, b: VertexPair): boolean {
 export interface ProjectEdgeState {
   readonly vertices: VertexPair;
   readonly state: EdgeState;
+  readonly chirality?: CrossingChirality;
 }
 
 export interface ProjectCornerOverride {
@@ -309,9 +310,26 @@ function validateProjectStructure(raw: unknown): ProjectData {
         `Invalid edge state "${String(item.state)}" at edgeStates[${i}]; expected "cross", "wall", or "straight"`,
       );
     }
+    let chirality: CrossingChirality | undefined;
+    if (item.chirality !== undefined) {
+      if (!isCrossingChirality(item.chirality)) {
+        throw new Error(
+          `Invalid crossing chirality "${String(item.chirality)}" at edgeStates[${i}]; expected "left" or "right"`,
+        );
+      }
+      if (item.state !== "cross") {
+        throw new Error(
+          `edgeStates[${i}].chirality is only allowed when state is "cross" (got "${item.state}")`,
+        );
+      }
+      if (item.chirality === "right") {
+        chirality = "right";
+      }
+    }
     edgeStates.push({
       vertices: [vA, vB],
       state: item.state as EdgeState,
+      ...(chirality === "right" ? { chirality: "right" as const } : {}),
     });
   }
 
@@ -374,6 +392,7 @@ export function meshToProjectData(
     edgeStates.push({
       vertices: [v0.id, v1.id],
       state: edge.state,
+      ...(edge.state === "cross" && edge.chirality === "right" ? { chirality: "right" as const } : {}),
     });
   }
 
@@ -424,6 +443,9 @@ function buildMeshFromValidatedProject(validated: ProjectData): HalfEdgeMesh {
       );
     }
     mesh.setEdgeState(edge.id, entry.state);
+    if (entry.state === "cross" && entry.chirality === "right") {
+      mesh.setEdgeChirality(edge.id, "right");
+    }
   }
   for (const entry of validated.cornerOverrides) {
     const [vA, vB] = entry.vertices;
