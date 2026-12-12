@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { generateMatrixMesh, meshToProjectData, DEFAULT_RIBBON_PARAMS } from "../../core/index.ts";
 import type { ProjectData } from "../../core/index.ts";
 import { KnotPipeline, createInitialProject } from "../pipeline.ts";
-import { withProjectEdgeChirality, withProjectEdgeState } from "../projectEdits.ts";
+import { withProjectEdgeChirality, withProjectEdgeState, withProjectSeams } from "../projectEdits.ts";
 
 /** A border edge away from the matrix corners, so strands single-bounce off it. */
 function boundaryPair(project: ProjectData): [string, string] {
@@ -477,5 +477,21 @@ describe("KnotPipeline invariants caching", () => {
     const sWalled = pipeline.evaluate(withProjectEdgeState(project, pair, "wall"));
     expect(sWalled.invariants.crossingCount).toBe(2);
     expect(sWalled.invariants.classification?.rolfsen).toBe("0_1");
+  });
+
+  it("syncs seams onto the cached mesh without re-solving the knot", () => {
+    const pipeline = new KnotPipeline();
+    const plain = createInitialProject();
+    const pair = plain.edgeStates[0]!.vertices;
+    const marked = withProjectSeams(plain, [pair]);
+    const seamCount = (project: ProjectData) => pipeline.evaluate(project).mesh.getEdges().filter((e) => e.seam).length;
+
+    const s1 = pipeline.evaluate(plain);
+    expect(seamCount(marked)).toBe(1);
+    expect(pipeline.evaluate(marked).topology).toBe(s1.topology);
+    expect(pipeline.evaluate(marked).geometry).toBe(s1.geometry);
+    expect(seamCount(plain)).toBe(0);
+    expect(seamCount(withProjectEdgeState(marked, pair, "wall"))).toBe(1);
+    expect(seamCount(withProjectEdgeState(plain, pair, "wall"))).toBe(0);
   });
 });

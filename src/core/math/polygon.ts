@@ -1,5 +1,5 @@
 import { pointToSegmentDistance, segmentSegmentIntersection } from "./segment.ts";
-import { cross, dot, len, scale, sub } from "./vec2.ts";
+import { cross, dot, len, perp, scale, sub } from "./vec2.ts";
 import type { Vec2 } from "./vec2.ts";
 
 const DEFAULT_EPS = 1e-9;
@@ -191,4 +191,32 @@ export function pointInPolygon(p: Vec2, pts: readonly Vec2[], eps?: number): boo
     }
   }
   return inside;
+}
+
+/** Convex polygons overlap with positive area (touching edges or corners does not count). */
+export function convexPolygonsOverlap(a: readonly Vec2[], b: readonly Vec2[], eps: number): boolean {
+  for (const poly of [a, b]) {
+    for (let i = 0; i < poly.length; i++) {
+      const axis = perp(sub(poly[(i + 1) % poly.length]!, poly[i]!));
+      let minA = Infinity;
+      let maxA = -Infinity;
+      let minB = Infinity;
+      let maxB = -Infinity;
+      for (const p of a) {
+        const d = dot(p, axis);
+        minA = Math.min(minA, d);
+        maxA = Math.max(maxA, d);
+      }
+      for (const p of b) {
+        const d = dot(p, axis);
+        minB = Math.min(minB, d);
+        maxB = Math.max(maxB, d);
+      }
+      const axisLen = Math.hypot(axis.x, axis.y);
+      if (Math.min(maxA, maxB) - Math.max(minA, minB) <= eps * axisLen) {
+        return false;
+      }
+    }
+  }
+  return true;
 }

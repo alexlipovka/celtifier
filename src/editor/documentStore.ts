@@ -12,11 +12,13 @@ import {
 } from "../core/index.ts";
 import type {
   CatmullClarkOptions,
+  HalfEdgeMesh,
   KnotFabricationResult,
   ProjectData,
   ProjectStyle,
   RibbonParams,
   RibbonStrokeStyle,
+  SingleStrandOptions,
   SingleStrandResult,
 } from "../core/index.ts";
 import { FabricationOutlineCache } from "./fabricationCache.ts";
@@ -46,6 +48,10 @@ export interface DocumentStoreState {
   resetAllCornerOverrides: () => void;
   /** Flip edges so each mesh component carries one strand; returns the solver report (no step if no flips). */
   applySingleStrandSolver: () => SingleStrandResult;
+  /** Like `applySingleStrandSolver`, but only welded seams may flip, so several strands can remain. */
+  openSeamDoors: () => SingleStrandResult;
+  /** Set every welded seam back to `wall` (no step if they all are). */
+  closeSeamDoors: () => void;
   applyCatmullClarkSubdivision: (options?: CatmullClarkOptions) => SubdivisionResult;
   beginTransaction: () => void;
   updateProjectLive: (next: ProjectData) => void;
@@ -114,6 +120,18 @@ export function createDocumentStore(initialProject?: ProjectData): DocumentStore
           }
         };
 
+        const joinStrands = (
+          optionsFor: (mesh: HalfEdgeMesh) => SingleStrandOptions | undefined,
+        ): SingleStrandResult => {
+          const project = get().project;
+          const mesh = projectDataToMesh(project);
+          const result = solveSingleStrand(mesh, optionsFor(mesh));
+          if (result.flips.length > 0) {
+            get().setProject(withMesh(project, mesh));
+          }
+          return result;
+        };
+
         return {
           project: initial,
           inTransaction: false,
@@ -144,14 +162,22 @@ export function createDocumentStore(initialProject?: ProjectData): DocumentStore
               get().setProject({ ...project, cornerOverrides: [], vertexCornerOverrides: [] });
             }
           },
-          applySingleStrandSolver: (): SingleStrandResult => {
+          applySingleStrandSolver: (): SingleStrandResult => joinStrands(() => undefined),
+          openSeamDoors: (): SingleStrandResult =>
+            joinStrands((mesh) => ({
+              candidateEdgeIds: new Set(mesh.getEdges().filter((e) => e.seam).map((e) => e.id)),
+            })),
+          closeSeamDoors: (): void => {
             const project = get().project;
             const mesh = projectDataToMesh(project);
-            const result = solveSingleStrand(mesh);
-            if (result.flips.length > 0) {
-              get().setProject(withMesh(project, mesh));
+            const open = mesh.getEdges().filter((e) => e.seam && e.state !== "wall");
+            if (open.length === 0) {
+              return;
             }
-            return result;
+            for (const edge of open) {
+              mesh.setEdgeState(edge.id, "wall");
+            }
+            get().setProject(withMesh(project, mesh));
           },
           applyCatmullClarkSubdivision: (options?: CatmullClarkOptions): SubdivisionResult => {
             const project = get().project;

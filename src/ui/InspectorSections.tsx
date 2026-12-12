@@ -26,18 +26,25 @@ import {
   MAX_SYMMETRY_ORDER,
   MIN_SYMMETRY_ORDER,
   applyCoonsStaging,
+  applyStampStaging,
   cancelCoonsStaging,
+  cancelStampStaging,
+  flipStamp,
   getVisibleWidthPinch,
   resolveStrandColors,
   resolveUiCanvasColors,
+  rotateStampQuarter,
   setCoonsGrid,
   setCoonsPreset,
+  setStampRotation,
+  setStampScale,
 } from "../editor/index.ts";
 import type { EditorContext, SymmetryMode } from "../editor/index.ts";
 import { CORNER_JOIN_OPTIONS, CORNER_STYLE_OPTIONS, VERTEX_CORNER_STYLE_OPTIONS } from "./cornerStyleOptions.ts";
 import { centerSymmetryOnMesh, countCornerOverrides, findStrandIndex, fitRibbonWidthToMesh, subdivideMesh } from "./inspectorActions.ts";
 import {
   ColorField,
+  CommittedNumberField,
   NumberField,
   Segmented,
   SliderRow,
@@ -601,6 +608,49 @@ export function CoonsStagingControls({ ctx, onApplied }: CoonsStagingControlsPro
         </button>
       </div>
     </>
+  );
+}
+
+/** Controls bound to the staged stamp (shown while staging). */
+export function StampSection({ ctx }: SectionProps) {
+  const placement = useStore(ctx.transient, (s) => s.stampDraft?.placement);
+  if (placement === undefined) {
+    return null;
+  }
+  return (
+    <section className="studio-section" aria-label="Stamp">
+      <div className="studio-section-heading">Stamp</div>
+      <div className="studio-section-content">
+        <div className="studio-grid-2">
+          <CommittedNumberField
+            label="Rotation"
+            step={15}
+            value={Number(placement.rotationDeg.toFixed(2))}
+            onCommit={(deg) => setStampRotation(ctx, deg)}
+          />
+          <CommittedNumberField
+            label="Scale"
+            step={0.1}
+            value={Number(placement.scale.toFixed(3))}
+            onCommit={(scale) => setStampScale(ctx, scale)}
+          />
+        </div>
+        <div className="studio-grid-2">
+          <button type="button" className="studio-btn" onClick={() => rotateStampQuarter(ctx)}>
+            Rotate 90°
+          </button>
+          <button type="button" className="studio-btn" onClick={() => flipStamp(ctx)}>
+            Flip
+          </button>
+          <button type="button" className="studio-btn studio-btn-primary" onClick={() => applyStampStaging(ctx)}>
+            Apply
+          </button>
+          <button type="button" className="studio-btn studio-btn-subtle" onClick={() => cancelStampStaging(ctx)}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    </section>
   );
 }
 

@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { HalfEdgeMesh } from "../../../core/index.ts";
+import { HalfEdgeMesh, generateMatrixMesh, meshToProjectData } from "../../../core/index.ts";
 import { screenToWorld, worldToScreen } from "../../../editor/tools/coords.ts";
 import { createCoonsDraft } from "../../../editor/transientStore.ts";
+import type { StampDraftState } from "../../../editor/transientStore.ts";
 import {
   DEFAULT_MAX_ZOOM,
   DEFAULT_MIN_ZOOM,
@@ -146,6 +147,23 @@ describe("camera - computeFitBounds", () => {
       minY: -150,
       maxX: 200,
       maxY: 150,
+    });
+  });
+
+  test("fits the knot together with a staged stamp", () => {
+    const source = meshToProjectData(generateMatrixMesh({ rows: 1, cols: 1, width: 100, height: 100 }));
+    const draft: StampDraftState = {
+      source,
+      placement: { position: { x: 0, y: 0 }, rotationDeg: 90, scale: 2, mirrored: false },
+      drag: null,
+    };
+    const derived = { bounds: { minX: 50, minY: -20, maxX: 600, maxY: 60 }, mesh: new HalfEdgeMesh() };
+    expect(computeFitBounds(derived, null, draft)).toEqual({ minX: -100, minY: -100, maxX: 600, maxY: 100 });
+    expect(computeFitBounds({ ...derived, bounds: null }, null, draft)).toEqual({
+      minX: -100,
+      minY: -100,
+      maxX: 100,
+      maxY: 100,
     });
   });
 

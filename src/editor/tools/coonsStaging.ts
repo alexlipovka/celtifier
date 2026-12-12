@@ -1,14 +1,14 @@
 import { dist, generateCoonsPatchMesh, meshToProjectData, validateCoonsPatch } from "../../core/index.ts";
 import type { CoonsPatchControls, CoonsPatchPreset, CoonsPatchValidation, Vec2 } from "../../core/index.ts";
+import { fail } from "../actionResult.ts";
+import type { ActionResult } from "../actionResult.ts";
 import type { EditorContext } from "../index.ts";
-import { createCoonsDraft, normalizeZero } from "../transientStore.ts";
+import { createCoonsDraft } from "../transientStore.ts";
 import type { CameraState, CoonsDraftState, CoonsHandleRef } from "../transientStore.ts";
 import { worldToScreen } from "./coords.ts";
-import type { SnapUiSettings } from "./snap.ts";
+import { snapToGrid } from "./snap.ts";
 
 export const COONS_HANDLE_PICK_RADIUS_PX = 12;
-
-export type CoonsStagingResult = { readonly ok: true } | { readonly ok: false; readonly error: string };
 
 type Side = "top" | "right" | "bottom" | "left";
 
@@ -84,14 +84,6 @@ export function moveCoonsHandle(controls: CoonsPatchControls, ref: CoonsHandleRe
   return next;
 }
 
-function snapToGrid(p: Vec2, ui: SnapUiSettings): Vec2 {
-  if (!ui.gridSnapEnabled || ui.gridSpacing <= 0) {
-    return { x: normalizeZero(p.x), y: normalizeZero(p.y) };
-  }
-  const s = ui.gridSpacing;
-  return { x: normalizeZero(Math.round(p.x / s) * s), y: normalizeZero(Math.round(p.y / s) * s) };
-}
-
 const previewCache = new WeakMap<CoonsDraftState, CoonsPatchValidation>();
 
 /** Live `rows x cols` preview grid and invalid cells of `draft` (cached per draft object). */
@@ -111,7 +103,7 @@ export interface StartCoonsStagingOptions {
 }
 
 /** Enter Coons Patch staging, dropping any in-progress interaction. */
-export function startCoonsStaging(ctx: EditorContext, options: StartCoonsStagingOptions = {}): CoonsStagingResult {
+export function startCoonsStaging(ctx: EditorContext, options: StartCoonsStagingOptions = {}): ActionResult {
   let draft: CoonsDraftState;
   try {
     draft = createCoonsDraft(options.preset, options.rows, options.cols);
@@ -128,12 +120,6 @@ export function startCoonsStaging(ctx: EditorContext, options: StartCoonsStaging
   return { ok: true };
 }
 
-function fail(ctx: EditorContext, err: unknown): CoonsStagingResult {
-  const error = err instanceof Error ? err.message : String(err);
-  ctx.ui.getState().setWarningMessage(error);
-  return { ok: false, error };
-}
-
 function requireDraft(ctx: EditorContext): CoonsDraftState {
   const draft = ctx.transient.getState().coonsDraft;
   if (draft === null) {
@@ -143,7 +129,7 @@ function requireDraft(ctx: EditorContext): CoonsDraftState {
 }
 
 /** Change the staged grid size, keeping the controls. */
-export function setCoonsGrid(ctx: EditorContext, rows: number, cols: number): CoonsStagingResult {
+export function setCoonsGrid(ctx: EditorContext, rows: number, cols: number): ActionResult {
   try {
     const draft = requireDraft(ctx);
     createCoonsDraft("rectangle", rows, cols);
@@ -156,7 +142,7 @@ export function setCoonsGrid(ctx: EditorContext, rows: number, cols: number): Co
 }
 
 /** Reset the staged controls to `preset`, keeping rows and cols. */
-export function setCoonsPreset(ctx: EditorContext, preset: CoonsPatchPreset): CoonsStagingResult {
+export function setCoonsPreset(ctx: EditorContext, preset: CoonsPatchPreset): ActionResult {
   try {
     const draft = requireDraft(ctx);
     ctx.transient.getState().setCoonsDraft(createCoonsDraft(preset, draft.rows, draft.cols));
@@ -168,7 +154,7 @@ export function setCoonsPreset(ctx: EditorContext, preset: CoonsPatchPreset): Co
 }
 
 /** Replace the mesh with the staged patch as one undo step; an invalid patch stays staged with a warning. */
-export function applyCoonsStaging(ctx: EditorContext): CoonsStagingResult {
+export function applyCoonsStaging(ctx: EditorContext): ActionResult {
   try {
     const draft = requireDraft(ctx);
     const preview = getCoonsDraftPreview(draft);

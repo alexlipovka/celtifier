@@ -69,9 +69,10 @@ export class ViewportController {
     canvas.addEventListener("pointercancel", this.handlePointerCancel);
   }
 
-  /** Fit the staged Coons Patch, else the active knot (or mesh vertices fallback), inside the canvas viewport. */
+  /** Fit the staged Coons Patch, else the active knot (or mesh vertices fallback) and any staged stamp, in the canvas. */
   fitToView(): CameraState {
-    const bounds = computeFitBounds(this.ctx.doc.getState().getDerived(), this.ctx.transient.getState().coonsDraft);
+    const { coonsDraft, stampDraft } = this.ctx.transient.getState();
+    const bounds = computeFitBounds(this.ctx.doc.getState().getDerived(), coonsDraft, stampDraft);
     const rect = this.canvas.getBoundingClientRect();
     const width = rect.width > 0 ? rect.width : this.canvas.clientWidth;
     const height = rect.height > 0 ? rect.height : this.canvas.clientHeight;

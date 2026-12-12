@@ -1,9 +1,12 @@
-import type { KnotClassification, KnotInvariants } from "../core/index.ts";
+import type { KnotClassification, KnotInvariants, ProjectData } from "../core/index.ts";
 import { formatRolfsenUnicode } from "./KnotMath.tsx";
 import {
+  getStampError,
   isDirectInput,
+  startStampStagingFromJson,
   type BreaklineMode,
   type DrawMode,
+  type EditorContext,
   type EditorTool,
   type PointerKind,
   type ThemePreference,
@@ -38,6 +41,10 @@ export interface StatusReadout {
 const COONS_STAGING_HINT: Wording = {
   mouse: "Drag handles to shape the patch · Enter applies · Esc cancels",
   touch: "Drag handles to shape the patch · Apply or Cancel to finish",
+};
+const STAMP_STAGING_HINT: Wording = {
+  mouse: "Drag to place the stamp · R rotates · F flips · Enter applies · Esc cancels",
+  touch: "Drag to place the stamp · Apply or Cancel to finish",
 };
 const VIEWPORT_3D_HINT: Wording = {
   mouse: "Drag to orbit · Right-drag or Shift-drag to pan · Scroll to zoom · F fits view",
@@ -170,8 +177,11 @@ export function isDirectToolDrag(toolDrag: TransientStoreState["toolDrag"]): boo
 /** What a second finger (Shift) does in the current drag, or null when the drag ignores Shift. */
 export function getModifierFingerHint(
   ui: Pick<UiStoreState, "snapAngle" | "lockToNormal">,
-  transient: Pick<TransientStoreState, "extrudeDraft" | "symmetryGizmoDrag">,
+  transient: Pick<TransientStoreState, "extrudeDraft" | "symmetryGizmoDrag" | "stampDraft">,
 ): string | null {
+  if (transient.stampDraft?.drag?.kind === "rotate") {
+    return "+ finger: snap angle";
+  }
   if (transient.symmetryGizmoDrag?.kind === "angle") {
     return ui.snapAngle ? "+ finger: free angle" : "+ finger: snap angle";
   }
@@ -181,7 +191,7 @@ export function getModifierFingerHint(
   return null;
 }
 
-/** Resolve the live status-pill zoom, strand readout, and contextual/error hint text. */
+/** Resolve the live status-pill zoom, strand readout, and contextual/error hint text; `project` is what a stamp is checked against. */
 export function resolveStatusReadout(
   ui: Pick<
     UiStoreState,
@@ -195,11 +205,13 @@ export function resolveStatusReadout(
     | "hoveredStrandId"
     | "drawDraft"
     | "coonsDraft"
+    | "stampDraft"
     | "lastPointerType"
     | "extrudeDraft"
     | "symmetryGizmoDrag"
   >,
   directToolDrag = false,
+  project: ProjectData | null = null,
 ): StatusReadout {
   const input = hintInputFor(transient.lastPointerType);
   if (ui.viewMode === "3d") {
@@ -226,6 +238,19 @@ export function resolveStatusReadout(
     return { zoomText, strandText: null, hintText: COONS_STAGING_HINT[input], isHintError: false };
   }
 
+  const fingerHint = directToolDrag ? getModifierFingerHint(ui, transient) : null;
+  const withFingerHint = (hint: string): string => (fingerHint === null ? hint : `${hint} · ${fingerHint}`);
+
+  if (transient.stampDraft !== null) {
+    const error = project === null ? null : getStampError(transient.stampDraft, project);
+    return {
+      zoomText,
+      strandText: null,
+      hintText: error ?? withFingerHint(STAMP_STAGING_HINT[input]),
+      isHintError: error !== null,
+    };
+  }
+
   const isHintError =
     ui.activeTool === "draw" &&
     !transient.drawDraft.previewValid &&
@@ -239,10 +264,27 @@ export function resolveStatusReadout(
         pinnedStrandId: ui.pinnedStrandId,
         input,
       });
-  const fingerHint = directToolDrag ? getModifierFingerHint(ui, transient) : null;
-  const hintText = fingerHint !== null && !isHintError ? `${toolHint} · ${fingerHint}` : toolHint;
+  const hintText = isHintError ? toolHint : withFingerHint(toolHint);
 
   return { zoomText, strandText, hintText, isHintError };
+}
+
+/** Pass the text of `file` to `use`; if reading or `use` throws, only leave a warning. */
+export async function withFileText(
+  ctx: EditorContext,
+  file: Pick<File, "text">,
+  use: (raw: string) => void,
+): Promise<void> {
+  try {
+    use(await file.text());
+  } catch (err) {
+    ctx.ui.getState().setWarningMessage(err instanceof Error ? err.message : "Could not read selected file");
+  }
+}
+
+/** Stage the project in `file` as a stamp; a bad or unreadable file only leaves a warning. */
+export async function stageStampFile(ctx: EditorContext, file: Pick<File, "text">): Promise<void> {
+  await withFileText(ctx, file, (raw) => startStampStagingFromJson(ctx, raw));
 }
 
 /** Below this width a coarse-pointer device (tablet) needs the canvas more than the open Inspector. */

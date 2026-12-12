@@ -39,7 +39,7 @@ function average(points: readonly Vec2[]): Vec2 {
   return { x: x / points.length, y: y / points.length };
 }
 
-/** One planar Catmull-Clark step into a new mesh; split edges keep their state and corner override. */
+/** One planar Catmull-Clark step into a new mesh; split edges keep their state, seam flag and corner override. */
 export function subdivideCatmullClark(
   mesh: HalfEdgeMesh,
   options: CatmullClarkOptions = {},
@@ -168,6 +168,9 @@ export function subdivideCatmullClark(
         continue;
       }
       out.setEdgeState(child.id, edge.state);
+      if (edge.seam) {
+        out.setEdgeSeam(child.id, true);
+      }
       if (edge.chirality === "right" && out.getEffectiveEdgeState(child.id) === "cross") {
         out.setEdgeChirality(child.id, "right");
       }

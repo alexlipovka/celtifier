@@ -32,6 +32,10 @@ bun start    # serve in production mode
 
 Other shortcuts: `F` fit to view, `M` toggle mesh overlay, `G` toggle grid, `Ctrl/Cmd+Z` undo, `Ctrl/Cmd+Shift+Z` or `Ctrl/Cmd+Y` redo, `Enter` / `Esc` / `Backspace` to finish, cancel or step back while drawing.
 
+**Stamping**: *Stamp from file* places a saved project on the canvas as a ghost. Drag it to move, or use its handles to rotate (`Shift` for 15° steps) and scale; it snaps to matching boundary edges. `R` rotates by 90°, `F` flips, `Enter` welds it in with walls along the shared edges and `Esc` cancels.
+
+**Capsules**: *Capsules* in the inspector keeps motifs in the browser. Save the current design under a name or add a project file, then stamp, rename or delete it from the list. The library is separate from the project, so undo, loading and reset leave it alone.
+
 **Symmetry**: D1, D2, Cn and Dn modes. Edits are mirrored across the mesh.
 
 **Knot styling**
@@ -39,6 +43,7 @@ Other shortcuts: `F` fit to view, `M` toggle mesh overlay, `G` toggle grid, `Ctr
 - Corner styles (Round, Sharp, Pike, Pinched, Arc, Bevel), set project-wide, per edge or per vertex, plus a stroke corner join.
 - Strand palettes, per-strand colors, ink and background colors, and light/dark/system theme.
 - **Make Single Strand** button: flips edges until the knot is one continuous strand.
+- **Open doors** / **Close doors** buttons, on projects with welded seams: join the pieces through their seams only, or wall the seams up again.
 - **Fit Width** button: sets the widest ribbon that clears mesh vertices and neighbouring strands, and rings the spot that limits it.
 
 **3D view**: Extrudes the knot with Flat, Bevel, Dome or Tube profiles, a raised weave at crossings, and an optional baseplate (silhouette, rectangle or circle).
@@ -64,8 +69,9 @@ src/
     style/       palettes, layers, style params
     fabrication/ cut contours (Clipper2 offsetting)
     mesh3d/      sweep profiles, weave, baseplate, triangulation
+    stamp/       placing, snapping and welding one project into another
     export/      SVG, fabrication SVG, STL, JSON (schema v2)
-  editor/      stores (document / UI / transient), derived pipeline, tools, persistence
+  editor/      stores (document / UI / transient / capsules), derived pipeline, tools, persistence
   renderers/   canvas2d (2D studio), three3d (3D viewport and GLB export)
   ui/          React studio chrome: tool rail, inspector, action bar, export popover
 ```

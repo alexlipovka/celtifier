@@ -4,6 +4,7 @@ import {
   validateEdgeChirality as validateCoreEdgeChirality,
 } from "../../index.ts";
 import { signedArea } from "../../math/index.ts";
+import { generateMatrixMesh } from "../../generators/index.ts";
 import { HalfEdgeMesh, isCrossingChirality, validateEdgeChirality } from "../index.ts";
 import type { CrossingChirality } from "../../index.ts";
 
@@ -721,5 +722,32 @@ describe("HalfEdgeMesh crossing chirality", () => {
     expect(() => validateEdgeChirality("wall", "right", "edgeStates[1]")).toThrow(/cross/i);
     expect(() => validateEdgeChirality("straight", "left", "edgeStates[3]")).toThrow(/cross/i);
   });
-});
 
+  test("a welded seam survives state changes and is dropped when the edge becomes a boundary", () => {
+    const mesh = generateMatrixMesh({ rows: 1, cols: 2, width: 200, height: 100, margin: 0 });
+    const shared = mesh.getEdges().find((e) => !mesh.isBoundaryEdge(e.id))!;
+    const boundary = mesh.getEdges().find((e) => mesh.isBoundaryEdge(e.id))!;
+    expect(shared.seam).toBeUndefined();
+
+    mesh.setEdgeSeam(shared.id, true);
+    for (const state of ["wall", "cross", "straight"] as const) {
+      mesh.setEdgeState(shared.id, state);
+      expect(shared.seam).toBe(true);
+    }
+    mesh.setEdgeSeam(shared.id, false);
+    expect("seam" in shared).toBe(false);
+    expect(() => mesh.setEdgeSeam(boundary.id, true)).toThrow(/boundary/);
+
+    mesh.setEdgeSeam(shared.id, true);
+    const face = mesh.getFaces()[1]!;
+    const corners = mesh.getFaceVertices(face.id).map((v) => ({ id: v.id, x: v.x, y: v.y }));
+    mesh.deleteFace(face.id);
+    expect(mesh.isBoundaryEdge(shared.id)).toBe(true);
+    for (const c of corners) {
+      mesh.addVertex(c, 0, c.id);
+    }
+    mesh.addFace(corners.map((c) => c.id));
+    expect(mesh.isBoundaryEdge(shared.id)).toBe(false);
+    expect(shared.seam).toBeUndefined();
+  });
+});

@@ -14,11 +14,12 @@ import {
 } from "../../../core/index.ts";
 import { exportProjectSvg } from "../../../editor/exportController.ts";
 import { createInitialProject } from "../../../editor/pipeline.ts";
-import { withProjectEdgeChirality } from "../../../editor/projectEdits.ts";
+import { withProjectEdgeChirality, withProjectEdgeState, withProjectSeams } from "../../../editor/projectEdits.ts";
 import { screenToWorld } from "../../../editor/tools/coords.ts";
 import { EditorToolController } from "../../../editor/tools/toolController.ts";
 import { DEFAULT_IMAGE_GENERATOR_OPTIONS, applyImageGenerator, createEditorContext } from "../../../editor/index.ts";
 import type { ReferenceImage } from "../../../editor/index.ts";
+import { getStampFrame, startStampStaging } from "../../../editor/tools/index.ts";
 import { createCoonsDraft } from "../../../editor/transientStore.ts";
 import { Canvas2DPathCache, buildInterlacedKnotPaths, buildKnotPaths } from "../pathCache.ts";
 import { Canvas2DRenderer } from "../renderer.ts";
@@ -941,6 +942,42 @@ describe("Canvas2DRenderer", () => {
     }
   });
 
+  test("mesh overlay underlines seams with a wide band, whether their door is closed or open", () => {
+    const origRaf = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = (() => 1) as unknown as typeof requestAnimationFrame;
+    try {
+      const base = createInitialProject();
+      const [closed, open, plainWall] = base.edgeStates.map((e) => e.vertices);
+      let project = withProjectEdgeState(base, closed!, "wall");
+      project = withProjectEdgeState(project, plainWall!, "wall");
+      project = withProjectEdgeState(project, open!, "cross");
+      const ctx = createEditorContext(withProjectSeams(project, [closed!, open!]));
+      ctx.ui.getState().setShowGrid(false);
+      ctx.ui.getState().setShowMeshOverlay(true);
+      ctx.transient.getState().setCamera({ x: 0, y: 0, zoom: 2 });
+
+      const { canvas, calls } = createMockCanvas(800, 600);
+      const renderer = new Canvas2DRenderer(canvas, ctx);
+      const strokesOf = (style: string) => {
+        calls.length = 0;
+        renderer.renderNow();
+        return calls.filter((c) => c.op === "stroke" && c.state.strokeStyle === style);
+      };
+
+      const bands = strokesOf("#84cc16");
+      expect(bands).toHaveLength(2);
+      expect(bands.every((c) => c.state.lineWidth === 3.5 && c.state.lineDash.length === 0)).toBe(true);
+      // The walls themselves are still drawn, on top of the band for the closed seam.
+      expect(strokesOf("#d97706")).toHaveLength(2);
+
+      ctx.ui.getState().setShowMeshOverlay(false);
+      expect(strokesOf("#84cc16")).toHaveLength(0);
+      renderer.dispose();
+    } finally {
+      globalThis.requestAnimationFrame = origRaf;
+    }
+  });
+
   test("draws Tait graph overlay (solid left, dashed right, parallel quadratic curves, self-loop) only when showTaitGraph is enabled", () => {
     const origRaf = globalThis.requestAnimationFrame;
     globalThis.requestAnimationFrame = (() => 1) as unknown as typeof requestAnimationFrame;
@@ -1245,6 +1282,87 @@ describe("Canvas2DRenderer", () => {
     } finally {
       globalThis.requestAnimationFrame = origRaf;
     }
+  });
+
+  describe("stamp staging", () => {
+    const INVALID = "#ef4444";
+    const SEAM = "#84cc16";
+    const origRaf = globalThis.requestAnimationFrame;
+    beforeEach(() => {
+      globalThis.requestAnimationFrame = (() => 1) as unknown as typeof requestAnimationFrame;
+    });
+    afterEach(() => {
+      globalThis.requestAnimationFrame = origRaf;
+    });
+
+    /** A 2x2 grid on (0, 0)-(200, 200) with a same-sized ghost centred at `(x, y)`. */
+    function renderGhost(x: number, y: number) {
+      const project = meshToProjectData(
+        generateMatrixMesh({ rows: 2, cols: 2, width: 200, height: 200 }),
+        DEFAULT_RIBBON_PARAMS,
+      );
+      const ctx = createEditorContext(project);
+      ctx.ui.getState().setShowGrid(false);
+      ctx.ui.getState().setShowMeshOverlay(false);
+      ctx.ui.getState().setSymmetry({ mode: "d2" });
+      const { canvas, calls } = createMockCanvas(800, 600);
+      const renderer = new Canvas2DRenderer(canvas, ctx);
+      startStampStaging(ctx, project);
+      const transient = ctx.transient.getState();
+      const draft = transient.stampDraft!;
+      transient.setStampDraft({ ...draft, placement: { ...draft.placement, position: { x, y } } });
+      calls.length = 0;
+      renderer.renderNow();
+      renderer.dispose();
+      const frame = getStampFrame(ctx.transient.getState().stampDraft!, transient.camera);
+      return { ctx, calls, frame };
+    }
+
+    /** Segments stroked in the seam colour, as `[from, to]` points. */
+    const seamSegments = (calls: readonly RecordedDrawCall[]) =>
+      calls.flatMap((c, i) =>
+        c.op === "stroke" && c.state.strokeStyle === SEAM ? [calls.slice(i - 2, i).map((p) => p.args)] : [],
+      );
+
+    test("draws the ghost where it is placed, with its frame and both handles", () => {
+      const { calls, frame } = renderGhost(400, 300);
+      const visits = (x: number, y: number) =>
+        calls.some((c) => (c.op === "moveTo" || c.op === "lineTo") && c.args[0] === x && c.args[1] === y);
+      for (const [x, y] of [[300, 200], [400, 300], [500, 400]] as const) {
+        expect(visits(x, y)).toBe(true);
+      }
+      for (const p of [...frame.corners, frame.rotateAnchor]) {
+        expect(visits(p.x, p.y)).toBe(true);
+      }
+      for (const p of [frame.rotateHandle, frame.scaleHandle]) {
+        expect(calls.some((c) => c.op === "arc" && c.args[0] === p.x && c.args[1] === p.y)).toBe(true);
+      }
+      expect(calls.some((c) => c.state.strokeStyle === INVALID)).toBe(false);
+    });
+
+    test("highlights the edges it would weld", () => {
+      expect(seamSegments(renderGhost(400, 300).calls)).toEqual([]);
+      expect(seamSegments(renderGhost(300, 100).calls)).toEqual([
+        [[200, 0], [200, 100]],
+        [[200, 100], [200, 200]],
+      ]);
+    });
+
+    test("looks invalid while it overlaps the knot", () => {
+      const { calls } = renderGhost(150, 150);
+      expect(calls.some((c) => c.op === "stroke" && c.state.strokeStyle === INVALID)).toBe(true);
+    });
+
+    test("suspends the symmetry overlay", () => {
+      const { ctx, calls } = renderGhost(400, 300);
+      const { origin } = ctx.ui.getState().symmetry;
+      expect(calls.some((c) => c.op === "arc" && c.args[0] === origin.x && c.args[1] === origin.y)).toBe(false);
+    });
+
+    test("the renderer publishes the canvas size the ghost is centred in", () => {
+      const { ctx } = renderGhost(400, 300);
+      expect(ctx.transient.getState().viewportSize).toEqual({ width: 800, height: 600 });
+    });
   });
 });
 

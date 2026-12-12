@@ -6,6 +6,10 @@ export type ActionStripActionId =
   | "cancelDraw"
   | "applyCoons"
   | "cancelCoons"
+  | "rotateStamp"
+  | "flipStamp"
+  | "applyStamp"
+  | "cancelStamp"
   | "unpin";
 
 export interface ActionStripAction {
@@ -21,6 +25,7 @@ export interface ActionStripState {
   readonly drawMode: UiStoreState["drawMode"];
   readonly hasPinnedStrand: boolean;
   readonly hasCoonsDraft: boolean;
+  readonly hasStampDraft: boolean;
   readonly drawPointCount: number;
 }
 
@@ -28,7 +33,7 @@ const MIN_POLYGON_POINTS = 3;
 
 export function readActionStripState(
   ui: Pick<UiStoreState, "viewMode" | "activeTool" | "drawMode" | "pinnedStrandId">,
-  transient: Pick<TransientStoreState, "coonsDraft" | "drawDraft">,
+  transient: Pick<TransientStoreState, "coonsDraft" | "stampDraft" | "drawDraft">,
 ): ActionStripState {
   return {
     viewMode: ui.viewMode,
@@ -36,11 +41,12 @@ export function readActionStripState(
     drawMode: ui.drawMode,
     hasPinnedStrand: ui.pinnedStrandId !== null,
     hasCoonsDraft: transient.coonsDraft !== null,
+    hasStampDraft: transient.stampDraft !== null,
     drawPointCount: transient.drawDraft.points.length,
   };
 }
 
-/** Buttons for the in-progress interaction, matching what Enter/Backspace/Esc would do. */
+/** Buttons for the in-progress interaction, matching what its keys would do. */
 export function resolveActionStrip(state: ActionStripState): readonly ActionStripAction[] {
   if (state.viewMode !== "2d") {
     return [];
@@ -49,6 +55,14 @@ export function resolveActionStrip(state: ActionStripState): readonly ActionStri
     return [
       { id: "applyCoons", label: "Apply", enabled: true },
       { id: "cancelCoons", label: "Cancel", enabled: true },
+    ];
+  }
+  if (state.hasStampDraft) {
+    return [
+      { id: "rotateStamp", label: "Rotate", enabled: true },
+      { id: "flipStamp", label: "Flip", enabled: true },
+      { id: "applyStamp", label: "Apply", enabled: true },
+      { id: "cancelStamp", label: "Cancel", enabled: true },
     ];
   }
   if (state.activeTool === "draw" && state.drawMode === "polygon" && state.drawPointCount > 0) {
@@ -70,6 +84,10 @@ const ACTION_KEYS: Readonly<Record<ActionStripActionId, string>> = {
   cancelDraw: "Escape",
   applyCoons: "Enter",
   cancelCoons: "Escape",
+  rotateStamp: "r",
+  flipStamp: "f",
+  applyStamp: "Enter",
+  cancelStamp: "Escape",
   unpin: "Escape",
 };
 

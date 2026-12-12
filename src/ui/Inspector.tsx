@@ -27,8 +27,9 @@ import {
   ChevronRightIcon,
   InspectorToggleIcon,
 } from "./Icons.tsx";
+import { CapsulesSection } from "./CapsulesSection.tsx";
 import { ImageGeneratorControls } from "./ImageGeneratorControls.tsx";
-import { canMakeSingleStrand, makeSingleStrand } from "./inspectorActions.ts";
+import { canMakeSingleStrand, closeSeamDoors, hasSeams, makeSingleStrand, openSeamDoors } from "./inspectorActions.ts";
 import { NumberField, Segmented } from "./inspectorControls.tsx";
 import {
   AppearanceSection,
@@ -36,6 +37,7 @@ import {
   CoonsStagingControls,
   Extrusion3dSection,
   RibbonSection,
+  StampSection,
   SymmetrySection,
   TopologySection,
 } from "./InspectorSections.tsx";
@@ -476,6 +478,7 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
 
   const loopCount = useStore(ctx.doc, (s) => s.getDerived().topology.loopCount);
   const singleStrandAvailable = useStore(ctx.doc, (s) => canMakeSingleStrand(s.getDerived()));
+  const seamDoorsAvailable = useStore(ctx.doc, (s) => hasSeams(s.project));
 
   const panelRef = useRef<HTMLElement | null>(null);
 
@@ -541,6 +544,26 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
           >
             Make Single Strand
           </button>
+          {seamDoorsAvailable && (
+            <>
+              <button
+                type="button"
+                className="studio-btn studio-btn-subtle studio-btn-compact"
+                title="Open welded seams until the joined pieces share one strand"
+                onClick={() => openSeamDoors(ctx)}
+              >
+                Open doors
+              </button>
+              <button
+                type="button"
+                className="studio-btn studio-btn-subtle studio-btn-compact"
+                title="Turn every welded seam back into a wall"
+                onClick={() => closeSeamDoors(ctx)}
+              >
+                Close doors
+              </button>
+            </>
+          )}
         </div>
         <button
           type="button"
@@ -557,7 +580,9 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
       <div className="studio-inspector-body">
         {viewMode === "3d" && <Extrusion3dSection ctx={ctx} />}
 
+        <StampSection ctx={ctx} />
         <GeneratorControls ctx={ctx} fitToView={fitToView} />
+        <CapsulesSection ctx={ctx} />
 
         <RibbonSection ctx={ctx} />
         <AppearanceSection ctx={ctx} />

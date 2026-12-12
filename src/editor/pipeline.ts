@@ -200,6 +200,14 @@ const CHIRALITY_ATTRIBUTE: EdgeAttribute<CrossingChirality> = {
   write: (mesh, edgeId, chirality) => mesh.setEdgeChirality(edgeId, chirality ?? "left"),
 };
 
+const SEAM_ATTRIBUTE: EdgeAttribute<true> = {
+  collection: "edgeStates",
+  appliesTo: (mesh, edgeId) => !mesh.isBoundaryEdge(edgeId),
+  resolve: (desired, edgeId) => desired.get(edgeId),
+  read: (mesh, edgeId) => mesh.getEdge(edgeId)!.seam,
+  write: (mesh, edgeId, seam) => mesh.setEdgeSeam(edgeId, seam === true),
+};
+
 const CORNER_ATTRIBUTE: EdgeAttribute<CornerStyle> = {
   collection: "cornerOverrides",
   appliesTo: () => true,
@@ -246,8 +254,13 @@ function resolveDesired<T, E extends { readonly vertices: VertexPair }>(
 function resolveDesiredEdgeStates(
   mesh: HalfEdgeMesh,
   edgeStates: readonly ProjectEdgeState[],
-): { readonly states: Map<string, EdgeState>; readonly chiralities: Map<string, CrossingChirality> } {
+): {
+  readonly states: Map<string, EdgeState>;
+  readonly chiralities: Map<string, CrossingChirality>;
+  readonly seams: Map<string, true>;
+} {
   const chiralities = new Map<string, CrossingChirality>();
+  const seams = new Map<string, true>();
   const states = resolveDesired(mesh, EDGE_STATE_ATTRIBUTE, edgeStates, (e) => e.state, (entry, i, edgeId) => {
     if (mesh.isBoundaryEdge(edgeId)) {
       const [vA, vB] = entry.vertices;
@@ -260,8 +273,11 @@ function resolveDesiredEdgeStates(
     if (entry.state === "cross") {
       chiralities.set(edgeId, chirality ?? "left");
     }
+    if (entry.seam) {
+      seams.set(edgeId, true);
+    }
   });
-  return { states, chiralities };
+  return { states, chiralities, seams };
 }
 
 function needsUpdate<T>(mesh: HalfEdgeMesh, attribute: EdgeAttribute<T>, desired: ReadonlyMap<string, T>): boolean {
@@ -436,12 +452,14 @@ export class KnotPipeline {
 
     let desiredEdgeStates: Map<string, EdgeState> | null = null;
     let desiredChiralities: Map<string, CrossingChirality> | null = null;
+    let desiredSeams: Map<string, true> | null = null;
     let edgeStatesChanged = false;
     let chiralityChanged = false;
     if (project.edgeStates !== prev.project.edgeStates) {
       const resolved = resolveDesiredEdgeStates(prev.mesh, project.edgeStates);
       desiredEdgeStates = resolved.states;
       desiredChiralities = resolved.chiralities;
+      desiredSeams = resolved.seams;
       edgeStatesChanged = needsUpdate(prev.mesh, EDGE_STATE_ATTRIBUTE, desiredEdgeStates);
       chiralityChanged = edgeStatesChanged || needsUpdate(prev.mesh, CHIRALITY_ATTRIBUTE, desiredChiralities);
     }
@@ -473,6 +491,9 @@ export class KnotPipeline {
       !vertexCornersChanged &&
       !ribbonChanged
     ) {
+      if (desiredSeams !== null) {
+        applyDesired(prev.mesh, SEAM_ATTRIBUTE, desiredSeams);
+      }
       const nextState: DerivedKnotState = {
         ...prev,
         project,
@@ -525,6 +546,10 @@ export class KnotPipeline {
 
       const geometry = buildKnotGeometry(prev.mesh, topology, project.ribbon);
       const { strandPolylines, bounds } = buildPolylinesAndBounds(geometry);
+      // Seams do not affect the solve, so they are written last and need no rollback.
+      if (desiredSeams !== null) {
+        applyDesired(prev.mesh, SEAM_ATTRIBUTE, desiredSeams);
+      }
       this.topologyVersion = nextTopologyVersion;
       this.geometryVersion += 1;
 
