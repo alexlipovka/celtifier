@@ -1,18 +1,27 @@
 import {
+  DEFAULT_IMAGE_TONE,
   generateHexagonalMesh,
+  generateImageMesh,
   generateMatrixMesh,
   generatePerspectiveMesh,
   generatePolarRingMesh,
+  imageGridSize,
   meshToProjectData,
 } from "../../core/index.ts";
 import type {
   HalfEdgeMesh,
   HexagonalMeshOptions,
+  ImageMeshOptions,
+  ImageMeshStyle,
   MatrixMeshOptions,
   PerspectiveMeshOptions,
   PolarRingMeshOptions,
+  ProjectData,
+  ProjectGeneratorMetadata,
 } from "../../core/index.ts";
 import type { EditorContext } from "../index.ts";
+import { getImagePlacement } from "../referenceImage.ts";
+import type { ImagePlacement, ReferenceImage } from "../referenceImage.ts";
 
 export type GeneratorKind = "matrix" | "polarRing" | "perspective" | "hexagonal";
 
@@ -109,31 +118,38 @@ function buildMeshForGenerator<K extends GeneratorKind>(
 }
 
 /**
- * Generate a fresh mesh centered around `(0, 0)`, preserve current ribbon parameters,
- * commit as a single undoable step, and clear transient/pin/warning state.
+ * Commit the mesh from `build` as a single undoable step, preserve current ribbon parameters,
+ * and clear transient/pin/warning state. A failing `build` becomes an inline warning.
+ * With `live`, the mesh joins the open transaction instead of replacing it.
  */
-export function applyGenerator<K extends GeneratorKind>(
+function commitGeneratedMesh(
   ctx: EditorContext,
-  kind: K,
-  options: GeneratorOptionsMap[K],
+  build: () => HalfEdgeMesh,
+  generator: ProjectGeneratorMetadata,
+  live = false,
 ): ApplyGeneratorResult {
   try {
-    const mesh = buildMeshForGenerator(kind, options);
+    const mesh = build();
     const doc = ctx.doc.getState();
     const ui = ctx.ui.getState();
     const transient = ctx.transient.getState();
 
-    if (doc.inTransaction) {
+    const joinsTransaction = live && doc.inTransaction;
+    if (doc.inTransaction && !joinsTransaction) {
       doc.cancelTransaction();
     }
 
     const nextProject = meshToProjectData(
       mesh,
       doc.project.ribbon,
-      { kind, options: { ...options } },
+      generator,
       doc.project,
     );
-    doc.setProject(nextProject);
+    if (joinsTransaction) {
+      doc.updateProjectLive(nextProject);
+    } else {
+      doc.setProject(nextProject);
+    }
     ui.setPinnedStrandId(null);
     ui.clearWarning();
     transient.resetTransientInteractions();
@@ -143,4 +159,59 @@ export function applyGenerator<K extends GeneratorKind>(
     ctx.ui.getState().setWarningMessage(error);
     return { ok: false, error };
   }
+}
+
+/** Generate a fresh mesh centered around `(0, 0)` and commit it to the document. */
+export function applyGenerator<K extends GeneratorKind>(
+  ctx: EditorContext,
+  kind: K,
+  options: GeneratorOptionsMap[K],
+): ApplyGeneratorResult {
+  return commitGeneratedMesh(ctx, () => buildMeshForGenerator(kind, options), { kind, options: { ...options } });
+}
+
+export type ImageGeneratorOptions = Required<Omit<ImageMeshOptions, "cellSize" | "draft">>;
+
+export const DEFAULT_IMAGE_GENERATOR_OPTIONS: ImageGeneratorOptions = {
+  style: "dots",
+  detail: 40,
+  ...DEFAULT_IMAGE_TONE,
+};
+
+/** Options the open project was generated with, or null when it did not come from `image`. */
+export function getAppliedImageOptions(project: ProjectData, image: ReferenceImage | null): ImageGeneratorOptions | null {
+  if (image === null || getImagePlacement(project)?.imageId !== image.id) {
+    return null;
+  }
+  const { imageId: _id, width: _width, height: _height, ...options } = project.generator!.options!;
+  return options as unknown as ImageGeneratorOptions;
+}
+
+/** Cell size in ribbon widths: narrower cells clog the dark areas, wider ones look wiry. */
+const CELL_SIZE_IN_RIBBON_WIDTHS: Record<ImageMeshStyle, number> = { rings: 5, dots: 6.5, stipple: 6.5 };
+
+export interface ApplyImageOptions {
+  /** Join the open transaction, for updates while a control is being dragged. */
+  readonly live?: boolean;
+  readonly draft?: boolean;
+}
+
+/** Build a mesh from `image`, sized to the current ribbon width, and commit it to the document. */
+export function applyImageGenerator(
+  ctx: EditorContext,
+  image: ReferenceImage,
+  options: ImageGeneratorOptions,
+  { live = false, draft = false }: ApplyImageOptions = {},
+): ApplyGeneratorResult {
+  const { project } = ctx.doc.getState();
+  const cellSize = project.ribbon.ribbonWidth * CELL_SIZE_IN_RIBBON_WIDTHS[options.style];
+  const { cols, rows } = imageGridSize(image.raster, options.detail);
+  const placement: ImagePlacement = { imageId: image.id, width: cols * cellSize, height: rows * cellSize };
+
+  return commitGeneratedMesh(
+    ctx,
+    () => generateImageMesh(image.raster, { ...options, cellSize, draft }),
+    { kind: "image", options: { ...options, ...placement } },
+    live,
+  );
 }

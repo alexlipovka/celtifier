@@ -1,16 +1,26 @@
 import { describe, expect, test } from "bun:test";
-import { HalfEdgeMesh, DEFAULT_RIBBON_PARAMS, meshToProjectData, generateMatrixMesh } from "../../../core/index.ts";
-import { createEditorContext } from "../../index.ts";
+import {
+  HalfEdgeMesh,
+  DEFAULT_RIBBON_PARAMS,
+  deserializeProject,
+  generateMatrixMesh,
+  meshToProjectData,
+  serializeProject,
+} from "../../../core/index.ts";
+import { createEditorContext, getAppliedImageOptions, keepImageInPlace } from "../../index.ts";
 import {
   DEFAULT_GENERATOR_OPTIONS,
   EditorToolController,
+  DEFAULT_IMAGE_GENERATOR_OPTIONS,
   applyGenerator,
+  applyImageGenerator,
   resolveSnap,
   screenToWorld,
   validateCandidateFace,
   worldToScreen,
 } from "../index.ts";
 import type { GeneratorKind } from "../index.ts";
+import type { ReferenceImage } from "../../index.ts";
 
 describe("coords", () => {
   test("screenToWorld and worldToScreen convert accurately with pan and zoom and round-trip", () => {
@@ -646,6 +656,20 @@ describe("EditorToolController - deleteFace and tool isolation", () => {
   });
 });
 
+function flatImage(darkness: number): ReferenceImage {
+  return {
+    id: "image-1",
+    name: "flat.png",
+    raster: {
+      width: 10,
+      height: 10,
+      darkness: new Float32Array(100).fill(darkness),
+      alpha: new Float32Array(100).fill(1),
+    },
+    picture: {} as CanvasImageSource,
+  };
+}
+
 describe("generators", () => {
   test("applyGenerator centers all 4 generator kinds around (0, 0), preserves ribbon, clears transient/pin/warning, and records 1 undo step", () => {
     const ctx = createEditorContext();
@@ -703,5 +727,55 @@ describe("generators", () => {
     }
     expect(ctx.doc.getState().project).toBe(initialProject);
     expect(ctx.doc.getState().canUndo()).toBe(false);
+  });
+
+  test("applyImageGenerator scales cells to the ribbon, centers the mesh, and round-trips through project JSON", () => {
+    const ctx = createEditorContext();
+    ctx.doc.getState().setRibbonParams({ ribbonWidth: 12 });
+    const options = { ...DEFAULT_IMAGE_GENERATOR_OPTIONS, style: "rings", detail: 10 } as const;
+    expect(applyImageGenerator(ctx, flatImage(1), options)).toEqual({ ok: true });
+
+    const { project } = ctx.doc.getState();
+    expect(project.faces).toHaveLength(100);
+    expect(Math.min(...project.vertices.map((v) => v.x))).toBeCloseTo(-300, 6);
+    expect(Math.max(...project.vertices.map((v) => v.y))).toBeCloseTo(300, 6);
+    expect(project.generator).toEqual({
+      kind: "image",
+      options: { ...options, imageId: "image-1", width: 600, height: 600 },
+    });
+    expect(deserializeProject(serializeProject(project))).toEqual(project);
+
+    ctx.doc.getState().undo();
+    expect(ctx.doc.getState().project.generator?.kind).toBe("matrix");
+  });
+
+  test("applyImageGenerator warns about a blank image and leaves the project untouched", () => {
+    const ctx = createEditorContext();
+    const { project } = ctx.doc.getState();
+    expect(applyImageGenerator(ctx, flatImage(0), DEFAULT_IMAGE_GENERATOR_OPTIONS).ok).toBe(false);
+    expect(ctx.ui.getState().warningMessage).toContain("too light");
+    expect(ctx.doc.getState().project).toBe(project);
+  });
+
+  test("an image keeps its place on screen when its mesh changes size, also through undo", () => {
+    const ctx = createEditorContext();
+    const stop = keepImageInPlace(ctx);
+    const options = { ...DEFAULT_IMAGE_GENERATOR_OPTIONS, style: "rings", detail: 10 } as const;
+    ctx.transient.getState().setCamera({ x: 300, y: 200, zoom: 1 });
+
+    applyImageGenerator(ctx, flatImage(1), options);
+    expect(ctx.transient.getState().camera.zoom).toBe(1);
+
+    applyImageGenerator(ctx, flatImage(1), { ...options, detail: 20 });
+    expect(ctx.transient.getState().camera).toEqual({ x: 300, y: 200, zoom: 0.5 });
+
+    ctx.doc.getState().undo();
+    expect(ctx.transient.getState().camera).toEqual({ x: 300, y: 200, zoom: 1 });
+    expect(getAppliedImageOptions(ctx.doc.getState().project, flatImage(1))).toEqual(options);
+
+    applyGenerator(ctx, "matrix", { rows: 2, cols: 2 });
+    expect(ctx.transient.getState().camera.zoom).toBe(1);
+    expect(getAppliedImageOptions(ctx.doc.getState().project, flatImage(1))).toBeNull();
+    stop();
   });
 });

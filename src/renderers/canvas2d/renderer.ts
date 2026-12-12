@@ -7,12 +7,15 @@ import type {
   KnotFabricationResult,
   KnotGeometry,
   KnotInvariants,
+  ProjectData,
   RibbonParams,
   Vec2,
   VertexCornerStyle,
 } from "../../core/index.ts";
 import type { EditorContext } from "../../editor/index.ts";
 import type { DerivedKnotState } from "../../editor/pipeline.ts";
+import { getImagePlacement } from "../../editor/referenceImage.ts";
+import type { ReferenceImage } from "../../editor/referenceImage.ts";
 import { resolveStrandColors, resolveUiCanvasColors } from "../../editor/theme.ts";
 import type { ResolvedCanvasColors, ResolvedTheme } from "../../editor/theme.ts";
 import { getCoonsDraftPreview, getCoonsHandlePoints } from "../../editor/tools/coonsStaging.ts";
@@ -911,6 +914,24 @@ function drawToolOverlays(
   }
 }
 
+const REFERENCE_IMAGE_OPACITY = 0.35;
+
+function drawReferenceImage(
+  ctx2d: CanvasRenderingContext2D,
+  project: ProjectData,
+  image: ReferenceImage | null,
+): void {
+  const placement = getImagePlacement(project);
+  if (image === null || placement?.imageId !== image.id) {
+    return;
+  }
+  const { width, height } = placement;
+  ctx2d.save();
+  ctx2d.globalAlpha = REFERENCE_IMAGE_OPACITY;
+  ctx2d.drawImage(image.picture, -width / 2, -height / 2, width, height);
+  ctx2d.restore();
+}
+
 /**
  * Imperative Canvas 2D renderer subscribing directly to document, UI, and transient stores,
  * coalescing repaints with `requestAnimationFrame` without triggering React re-renders.
@@ -1042,6 +1063,9 @@ export class Canvas2DRenderer {
       this.dpr * camera.y,
     );
 
+    if (ui.showReferenceImage) {
+      drawReferenceImage(ctx2d, derived.project, transient.referenceImage);
+    }
     if (ui.showGrid) {
       drawGrid(ctx2d, camera, this.cssWidth, this.cssHeight, ui.gridSpacing, colors.resolvedTheme);
     }

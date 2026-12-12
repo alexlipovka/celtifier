@@ -76,6 +76,7 @@ export interface UiPreferences {
   readonly gridSpacing: number;
   readonly showMeshOverlay: boolean;
   readonly showGrid: boolean;
+  readonly showReferenceImage: boolean;
   readonly showFabricationOutlines: boolean;
   readonly showTaitGraph: boolean;
   readonly showRedundantCrossings: boolean;
@@ -122,6 +123,7 @@ export interface UiStoreState extends UiPreferences {
   setShowMeshOverlay: (show: boolean) => void;
   toggleShowMeshOverlay: () => void;
   setShowGrid: (show: boolean) => void;
+  setShowReferenceImage: (show: boolean) => void;
   toggleShowGrid: () => void;
   setShowFabricationOutlines: (show: boolean) => void;
   toggleShowFabricationOutlines: () => void;
@@ -228,6 +230,7 @@ export function createUiStore() {
     gridSpacing: 25,
     showMeshOverlay: true,
     showGrid: true,
+    showReferenceImage: true,
     showFabricationOutlines: false,
     showTaitGraph: false,
     showRedundantCrossings: false,
@@ -264,6 +267,7 @@ export function createUiStore() {
     setShowMeshOverlay: (showMeshOverlay) => set({ showMeshOverlay }),
     toggleShowMeshOverlay: () => set((state) => ({ showMeshOverlay: !state.showMeshOverlay })),
     setShowGrid: (showGrid) => set({ showGrid }),
+    setShowReferenceImage: (showReferenceImage) => set({ showReferenceImage }),
     toggleShowGrid: () => set((state) => ({ showGrid: !state.showGrid })),
     setShowFabricationOutlines: (showFabricationOutlines) => set({ showFabricationOutlines }),
     toggleShowFabricationOutlines: () =>
@@ -316,6 +320,7 @@ export function createUiStore() {
         gridSpacing: s.gridSpacing,
         showMeshOverlay: s.showMeshOverlay,
         showGrid: s.showGrid,
+        showReferenceImage: s.showReferenceImage,
         showFabricationOutlines: s.showFabricationOutlines,
         showTaitGraph: s.showTaitGraph,
         showRedundantCrossings: s.showRedundantCrossings,
@@ -339,6 +344,7 @@ export function createUiStore() {
       }
       if (prefs.showMeshOverlay !== undefined) next.showMeshOverlay = prefs.showMeshOverlay;
       if (prefs.showGrid !== undefined) next.showGrid = prefs.showGrid;
+      if (prefs.showReferenceImage !== undefined) next.showReferenceImage = prefs.showReferenceImage;
       if (prefs.showFabricationOutlines !== undefined) {
         next.showFabricationOutlines = prefs.showFabricationOutlines;
       }

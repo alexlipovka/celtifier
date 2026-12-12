@@ -4,7 +4,8 @@ import { createInitialProject } from "../../../editor/pipeline.ts";
 import { withProjectEdgeChirality } from "../../../editor/projectEdits.ts";
 import { screenToWorld } from "../../../editor/tools/coords.ts";
 import { EditorToolController } from "../../../editor/tools/toolController.ts";
-import { createEditorContext } from "../../../editor/index.ts";
+import { DEFAULT_IMAGE_GENERATOR_OPTIONS, applyImageGenerator, createEditorContext } from "../../../editor/index.ts";
+import type { ReferenceImage } from "../../../editor/index.ts";
 import { createCoonsDraft } from "../../../editor/transientStore.ts";
 import { Canvas2DPathCache } from "../pathCache.ts";
 import { Canvas2DRenderer } from "../renderer.ts";
@@ -167,6 +168,9 @@ function createMockCanvas2DContext() {
     fillRect(...args: unknown[]) {
       calls.push({ op: "fillRect", args, state: this.snapshot() });
     },
+    drawImage(...args: unknown[]) {
+      calls.push({ op: "drawImage", args, state: this.snapshot() });
+    },
     beginPath() {
       calls.push({ op: "beginPath", args: [], state: this.snapshot() });
     },
@@ -250,6 +254,37 @@ function createMockCanvas(width = 800, height = 600) {
 }
 
 describe("Canvas2DRenderer", () => {
+  test("draws the reference image faintly behind its own mesh only, and respects the toggle", () => {
+    const ctx = createEditorContext(createInitialProject());
+    const image: ReferenceImage = {
+      id: "image-1",
+      name: "black.png",
+      raster: { width: 2, height: 1, darkness: new Float32Array(2).fill(1), alpha: new Float32Array(2).fill(1) },
+      picture: {} as CanvasImageSource,
+    };
+    const { canvas, calls } = createMockCanvas(800, 600);
+    const renderer = new Canvas2DRenderer(canvas, ctx);
+    const imageCalls = () => {
+      calls.length = 0;
+      renderer.renderNow();
+      return calls.filter((c) => c.op === "drawImage");
+    };
+
+    ctx.transient.getState().setReferenceImage(image);
+    expect(imageCalls()).toHaveLength(0);
+
+    applyImageGenerator(ctx, image, { ...DEFAULT_IMAGE_GENERATOR_OPTIONS, style: "rings", detail: 10 });
+    const [drawn, ...others] = imageCalls();
+    expect(others).toHaveLength(0);
+    expect(drawn!.args).toEqual([image.picture, -250, -125, 500, 250]);
+    expect(drawn!.state.globalAlpha).toBeLessThan(0.5);
+    expect(calls.indexOf(drawn!)).toBeLessThan(calls.findIndex((c) => c.op === "stroke"));
+
+    ctx.ui.getState().setShowReferenceImage(false);
+    expect(imageCalls()).toHaveLength(0);
+    renderer.dispose();
+  });
+
   test("renders background, camera transform, two-pass knot ribbons, and coalesces rAF repaints", async () => {
     const rafQueue: FrameRequestCallback[] = [];
     const origRaf = globalThis.requestAnimationFrame;

@@ -36,4 +36,6 @@ export * from "./transientStore.ts";
 export * from "./projectEdits.ts";
 export * from "./persistence.ts";
 export * from "./exportController.ts";
+export * from "./imageFile.ts";
+export * from "./referenceImage.ts";
 export * from "./tools/index.ts";

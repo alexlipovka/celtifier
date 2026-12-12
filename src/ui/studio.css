@@ -196,7 +196,7 @@
   font-weight: 600;
 }
 
-.studio-btn-primary:hover:not(:disabled) {
+.studio-btn-primary:hover:not(:disabled):not(.is-active) {
   background: var(--studio-accent-hover);
 }
 
@@ -207,6 +207,11 @@
 
 .studio-btn-block {
   width: 100%;
+}
+
+.studio-file-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .studio-pill-btn {
