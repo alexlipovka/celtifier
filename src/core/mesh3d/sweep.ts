@@ -20,16 +20,18 @@ interface Vec3 {
   readonly z: number;
 }
 
-interface SpanSample {
+export interface SpanSample {
   readonly x: number;
   readonly y: number;
   readonly z: number;
   readonly tx: number;
   readonly ty: number;
   readonly tz: number;
+  /** Forward shift of the cross-section per unit of lateral offset; 0 when omitted. */
+  readonly skew?: number;
 }
 
-interface SweepRing {
+export interface SweepRing {
   readonly cx: number;
   readonly cy: number;
   readonly cz: number;
@@ -248,13 +250,14 @@ function makeFrameFromTangent(sample: SpanSample, isMiter = false): SweepRing {
   const by = sample.tz * nx;
   const bz = sample.tx * ny - sample.ty * nx;
   const bLen = Math.hypot(bx, by, bz);
+  const skew = sample.skew ?? 0;
 
   return {
     cx: sample.x,
     cy: sample.y,
     cz: sample.z,
-    nx,
-    ny,
+    nx: nx + skew * ny,
+    ny: ny - skew * nx,
     bx: bLen > 1e-12 ? bx / bLen : 0,
     by: bLen > 1e-12 ? by / bLen : 0,
     bz: bLen > 1e-12 ? bz / bLen : 1,
@@ -376,7 +379,16 @@ function buildSweepRingsForStrand(
       quality.minSamplesPerSpan,
     );
   }
+  return buildSweepRingsForSpans(rawSpans, ribbonWidth, quality);
+}
 
+/** Join consecutive spans of a closed sweep path, mitering or filleting the corners between them. */
+export function buildSweepRingsForSpans(
+  rawSpans: readonly (readonly SpanSample[])[],
+  ribbonWidth: number,
+  quality: MeshQualityConfig,
+): SweepRing[] {
+  const n = rawSpans.length;
   const maxLateralReach = ribbonWidth * 0.5;
   const spanLengths = rawSpans.map(spanArcLength);
 
@@ -595,7 +607,7 @@ function buildSweepRingsForStrand(
   return rings;
 }
 
-function sweepRingsWithProfile(
+export function sweepRingsWithProfile(
   rings: readonly SweepRing[],
   profile: readonly ProfileVertex2d[],
   uOffset: number,
