@@ -455,6 +455,8 @@ export class EditorToolController {
         } else if (ui.pinnedStrandId !== null) {
           ui.setPinnedStrandId(null);
           ui.clearWarning();
+        } else if (transient.widthPinch !== null) {
+          transient.setWidthPinch(null);
         }
         this.pendingStrandClick = null;
         return;
