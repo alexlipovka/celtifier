@@ -118,6 +118,7 @@ function validateRibbonObject(raw: unknown): RibbonParams {
     ...(raw.vertexCornerStyle !== undefined
       ? { vertexCornerStyle: raw.vertexCornerStyle as RibbonParams["vertexCornerStyle"] }
       : {}),
+    ...(raw.smoothing !== undefined ? { smoothing: raw.smoothing as RibbonParams["smoothing"] } : {}),
   });
 }
 

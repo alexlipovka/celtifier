@@ -38,6 +38,35 @@ function assertFiniteBezier(b: CubicBezier): void {
   assertFiniteVec2(b.p3);
 }
 
+describe("bridges over smoothed crossings", () => {
+  for (const [name, mesh] of [
+    ["polar ring", generatePolarRingMesh({ rings: 4, sectors: 12, innerRadius: 400, outerRadius: 800 })],
+    ["stretched grid", generateMatrixMesh({ rows: 5, cols: 4, width: 1800, height: 900 })],
+  ] as const) {
+    test(`${name}: every bridge reaches past the under-strand's band, however shallow the crossing`, () => {
+      const topo = solveKnot(mesh);
+      const params = { ribbonWidth: 10, crossingGap: 2, smoothing: 1 };
+      const { strands, bridges } = buildKnotGeometry(mesh, topo, params);
+      const strandById = new Map(strands.map((s) => [s.strandId, s]));
+      let shallowest = 90;
+      bridges.forEach((bridge, i) => {
+        const { underStrandId, underStepIndex } = topo.crossings[i]!;
+        const under = cubicBezierTangent(strandById.get(underStrandId)!.segments[underStepIndex]!, 1);
+        const over = cubicBezierTangent(bridge.inSegment, 1);
+        const offUnder = (p: Vec2): number =>
+          Math.abs((p.x - bridge.crossingPoint.x) * under.y - (p.y - bridge.crossingPoint.y) * under.x);
+        const angle = Math.acos(Math.min(1, Math.abs(dot(over, under))));
+        shallowest = Math.min(shallowest, (angle * 180) / Math.PI);
+        // The near corner of the bridge's butt end must clear the under-ribbon's 5px half width.
+        for (const end of [bridge.inSegment.p0, bridge.outSegment.p3]) {
+          expect(offUnder(end) - 5 * Math.cos(angle)).toBeGreaterThan(5);
+        }
+      });
+      expect(shallowest).toBeLessThan(45);
+    });
+  }
+});
+
 describe("buildCrossingBridges & buildKnotGeometry", () => {
   test("returns empty bridges when topology has no crossings", () => {
     const emptyMesh = new HalfEdgeMesh();

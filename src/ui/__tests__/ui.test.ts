@@ -651,6 +651,20 @@ describe("Inspector RibbonSection", () => {
     expect(group).toContain('aria-pressed="true">Bevel</button>');
   });
 
+  test("offers a Smoothing slider bound to the ribbon, off by default", () => {
+    const ctx = createEditorContext(createInitialProject());
+    const smoothingRow = (): string => {
+      const html = renderWithLiveState(ctx, createElement(RibbonSection, { ctx }));
+      const start = html.indexOf("<span>Smoothing</span>");
+      expect(start).toBeGreaterThanOrEqual(0);
+      return html.slice(start, html.indexOf("</label>", start));
+    };
+    expect(smoothingRow()).toContain('min="0" max="1" step="0.05" value="0"');
+
+    ctx.doc.getState().setRibbonParams({ smoothing: 0.4 });
+    expect(smoothingRow()).toContain('value="0.4"');
+  });
+
   test("the global Corner Style offers Arc and shows it selected", () => {
     const ctx = createEditorContext(createInitialProject());
     ctx.doc.getState().setRibbonParams({ cornerStyle: "arc" });

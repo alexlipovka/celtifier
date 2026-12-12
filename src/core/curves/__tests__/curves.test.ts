@@ -77,6 +77,7 @@ describe("buildStrandCurves — empty & validation", () => {
       tension: 0.55,
       cornerStyle: "round",
       vertexCornerStyle: "inherit",
+      smoothing: 0,
     });
     expect(CORNER_STYLES).toEqual(["round", "sharp", "pike", "pinched", "arc"]);
     expect(VERTEX_CORNER_STYLES).toEqual(["round", "sharp", "pike", "pinched", "bevel"]);
@@ -118,6 +119,9 @@ describe("buildStrandCurves — empty & validation", () => {
     expect(() => buildStrandCurves(mesh, topology, { tension: -0.2 })).toThrow();
     expect(() => buildStrandCurves(mesh, topology, { tension: Number.NaN })).toThrow();
     expect(() => buildStrandCurves(mesh, topology, { tension: 2 })).toThrow();
+    for (const smoothing of [-0.1, 1.1, Number.NaN, null as unknown as number, "1" as unknown as number]) {
+      expect(() => buildStrandCurves(mesh, topology, { smoothing })).toThrow(/smoothing/);
+    }
     expect(() =>
       buildStrandCurves(mesh, topology, { cornerStyle: "bevel" as "round" }),
     ).toThrow();
