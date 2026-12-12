@@ -307,6 +307,27 @@ describe("buildInterlacedRailGeometry — knots & links", () => {
     expect(jogs).toEqual([]);
   });
 
+  test("one pair of rails passes over at the left and right of a crossing, the other pair at its y extremes", () => {
+    const mesh = generateMatrixMesh({ rows: 1, cols: 2, width: 200, height: 100 });
+    const topology = solveKnot(mesh);
+    const geometry = buildKnotGeometry(mesh, topology, { ribbonWidth: 10, crossingGap: 2 });
+    expect(geometry.bridges.map((b) => b.crossingPoint)).toEqual([{ x: 100, y: 50 }]);
+
+    const overByPosition = buildInterlacedRailGeometry(geometry, { topology }).bridges.map((b) => {
+      const dx = b.crossingPoint.x - 100;
+      const dy = b.crossingPoint.y - 50;
+      const position = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? "left" : "right") : dy < 0 ? "low y" : "high y";
+      const run = sub(b.points[b.points.length - 1]!, b.points[0]!);
+      return [position, run.x * run.y > 0 ? "x and y grow together" : "x grows as y shrinks"];
+    });
+    expect(Object.fromEntries(overByPosition)).toEqual({
+      left: "x and y grow together",
+      right: "x and y grow together",
+      "low y": "x grows as y shrinks",
+      "high y": "x grows as y shrinks",
+    });
+  });
+
   test("over-bridges stay strictly shorter than distance to adjacent under-crossings' halos and handle zero crossingGap", () => {
     expect(buildFromCore).toBe(buildInterlacedRailGeometry);
     expect(computeFromCore).toBe(computeRailMetrics);
