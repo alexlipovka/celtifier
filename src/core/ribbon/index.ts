@@ -8,6 +8,7 @@ export {
   stepSegmentRange,
 } from "./crossingLookup.ts";
 export type { BridgeSegmentIndices } from "./crossingLookup.ts";
+export { cutFolds } from "./cutFolds.ts";
 export { buildInterlacedRailGeometry } from "./interlacedRails.ts";
 export type {
   InterlacedKnotGeometry,

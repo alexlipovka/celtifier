@@ -215,7 +215,7 @@ function buildRailForStrandSide(
     };
   });
   const junctionPoints = spans.map((span, j) => {
-    const corner = corners[j]!;
+    const corner = corners[j] ?? null;
     if (j === 0 || corner) {
       if (j > 0) corner?.fill.forEach((pt) => pushPoint(pt));
       pushPoint(offsetPoint(span[0]!), corner?.isInner);

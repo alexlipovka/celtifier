@@ -410,10 +410,7 @@ describe("buildInterlacedRailGeometry — knots & links", () => {
 });
 
 describe("buildInterlacedRailGeometry — tight corners", () => {
-  /**
-   * Rail segments that do not run alongside their strand. Stepping from a rail segment back across the rail offset,
-   * square to the way the segment runs, lands on the centerline unless the rail doubles back or leaves the strand.
-   */
+  /** Rail segments that do not run alongside their strand. */
   function findStraySegments(geometry: KnotGeometry, { rails, metrics }: InterlacedKnotGeometry): string[] {
     const stray: string[] = [];
     for (const { strandId, side, points } of rails) {
