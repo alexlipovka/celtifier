@@ -282,6 +282,18 @@ export function addSymmetricFaces(
   return { ok: true, faceIds: newFaces.map((f) => f.id) };
 }
 
+function findEdgeImage(
+  mesh: HalfEdgeMesh,
+  edgeId: string,
+  transform: SymmetryTransform,
+  tolerance: number,
+): string | null {
+  const [a, b] = mesh.getEdgeEndpoints(edgeId);
+  const va = findVertexNear(mesh, transform.apply(a), tolerance);
+  const vb = findVertexNear(mesh, transform.apply(b), tolerance);
+  return va === null || vb === null || va.id === vb.id ? null : (mesh.findEdgeBetween(va.id, vb.id)?.id ?? null);
+}
+
 /** `edgeId` followed by the distinct edges at its symmetric images; images without a matching edge are skipped. */
 export function findSymmetricEdges(
   mesh: HalfEdgeMesh,
@@ -289,17 +301,29 @@ export function findSymmetricEdges(
   config: SymmetryConfig,
   tolerance: number,
 ): string[] {
-  const [a, b] = mesh.getEdgeEndpoints(edgeId);
   const result: string[] = [edgeId];
   for (const transform of getSymmetryTransforms(config)) {
-    const va = findVertexNear(mesh, transform.apply(a), tolerance);
-    const vb = findVertexNear(mesh, transform.apply(b), tolerance);
-    if (va === null || vb === null || va.id === vb.id) {
-      continue;
+    const image = findEdgeImage(mesh, edgeId, transform, tolerance);
+    if (image !== null && !result.includes(image)) {
+      result.push(image);
     }
-    const edge = mesh.findEdgeBetween(va.id, vb.id);
-    if (edge !== null && !result.includes(edge.id)) {
-      result.push(edge.id);
+  }
+  return result;
+}
+
+/** `pair` followed by its symmetric images, each under one transform; images missing an edge are skipped. */
+export function findSymmetricEdgePairs(
+  mesh: HalfEdgeMesh,
+  pair: readonly [string, string],
+  config: SymmetryConfig,
+  tolerance: number,
+): (readonly [string, string])[] {
+  const result = [pair];
+  for (const transform of getSymmetryTransforms(config)) {
+    const a = findEdgeImage(mesh, pair[0], transform, tolerance);
+    const b = findEdgeImage(mesh, pair[1], transform, tolerance);
+    if (a !== null && b !== null) {
+      result.push([a, b]);
     }
   }
   return result;

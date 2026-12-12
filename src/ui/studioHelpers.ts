@@ -21,6 +21,8 @@ export interface ToolHintContext {
   readonly sketchMode?: SketchMode;
   readonly breaklineMode: BreaklineMode;
   readonly pinnedStrandId: string | null;
+  /** Whether Link mode has its first edge and waits for the second. */
+  readonly linkPicked?: boolean;
   readonly input?: HintInput;
 }
 
@@ -95,10 +97,13 @@ export function formatClassificationLabel(classification: KnotClassification): s
     : `${classification.name} (${rolfsen})`;
 }
 
-/** Format compact knot/link badge for the status pill, or `null` when empty. */
-export function formatKnotBadge(invariants: KnotInvariants): string | null {
+/** Format compact knot/link badge for the status pill, or `null` when empty; overlapping links leave the knot undefined. */
+export function formatKnotBadge(invariants: KnotInvariants, linksOverlap = false): string | null {
   if (invariants.strandCount === 0) {
     return null;
+  }
+  if (linksOverlap) {
+    return `${formatStrandCount(invariants.strandCount)} · links overlap`;
   }
   const unit = invariants.reducedCrossingCount === 1 ? "crossing" : "crossings";
   if (invariants.openStrandCount > 0) {
@@ -155,6 +160,12 @@ function toolHintWording(ctx: ToolHintContext): Wording {
             touch: "Drag to draw a stroke; each one is a crossing",
           };
     case "breakline": {
+      if (ctx.breaklineMode === "link" && ctx.linkPicked) {
+        return {
+          mouse: "Click a second boundary edge to link · Esc cancels",
+          touch: "Tap a second boundary edge to link · Tap the first again to cancel",
+        };
+      }
       const rest = breaklineHintRest(ctx.breaklineMode);
       return { mouse: `Click ${rest}`, touch: `Tap ${rest}` };
     }
@@ -187,6 +198,9 @@ function breaklineHintRest(mode: BreaklineMode): string {
   }
   if (mode === "cut") {
     return "or brush boundary edges to cut or rejoin strands";
+  }
+  if (mode === "link") {
+    return "two boundary edges to link them, or a linked one to unlink";
   }
   return mode === "toggle"
     ? "or brush interior edges to toggle wall/cross"
@@ -234,7 +248,8 @@ export function resolveStatusReadout(
     | "lastPointerType"
     | "extrudeDraft"
     | "symmetryGizmoDrag"
-  >,
+  > &
+    Partial<Pick<TransientStoreState, "linkStart">>,
   touchToolDrag = false,
   project: ProjectData | null = null,
 ): StatusReadout {
@@ -288,6 +303,7 @@ export function resolveStatusReadout(
         sketchMode: ui.sketchMode,
         breaklineMode: ui.breaklineMode,
         pinnedStrandId: ui.pinnedStrandId,
+        linkPicked: (transient.linkStart ?? null) !== null,
         input,
       });
   const hintText = isHintError ? toolHint : withFingerHint(toolHint);

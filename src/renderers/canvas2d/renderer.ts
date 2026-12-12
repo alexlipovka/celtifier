@@ -7,6 +7,7 @@ import type {
   KnotFabricationResult,
   KnotGeometry,
   KnotInvariants,
+  LinkOverlap,
   ProjectData,
   RibbonParams,
   RibbonPinch,
@@ -803,6 +804,50 @@ function drawWidthPinch(
   }
 }
 
+function drawLinkOverlaps(
+  ctx2d: CanvasRenderingContext2D,
+  overlaps: readonly LinkOverlap[],
+  zoom: number,
+  backgroundColor: string,
+): void {
+  ctx2d.setLineDash([]);
+  ctx2d.globalAlpha = 1;
+  for (const { point } of overlaps) {
+    for (const [color, widthPx] of [[backgroundColor, 6], [PINCH_COLOR, 2.5]] as const) {
+      ctx2d.strokeStyle = color;
+      ctx2d.lineWidth = widthPx / zoom;
+      ctx2d.beginPath();
+      ctx2d.arc(point.x, point.y, 12 / zoom, 0, Math.PI * 2);
+      ctx2d.stroke();
+    }
+  }
+}
+
+/** The edge picked first in Link mode, with a line to the pointer. */
+function drawLinkDraft(
+  ctx2d: CanvasRenderingContext2D,
+  mesh: HalfEdgeMesh,
+  zoom: number,
+  { linkStart, pointerWorld }: Pick<TransientStoreState, "linkStart" | "pointerWorld">,
+): void {
+  const edge = linkStart && mesh.findEdgeBetween(...linkStart);
+  if (!edge) {
+    return;
+  }
+  const [a, b] = mesh.getEdgeEndpoints(edge.id);
+  ctx2d.lineCap = "round";
+  ctx2d.strokeStyle = VALID_DRAW_COLOR;
+  ctx2d.setLineDash([]);
+  ctx2d.lineWidth = 5 / zoom;
+  strokeSegment(ctx2d, a, b);
+  if (pointerWorld !== null) {
+    ctx2d.setLineDash([6 / zoom, 5 / zoom]);
+    ctx2d.lineWidth = 2 / zoom;
+    strokeSegment(ctx2d, mesh.getEdgeMidpoint(edge.id), pointerWorld);
+    ctx2d.setLineDash([]);
+  }
+}
+
 function drawMeshOverlay(
   ctx2d: CanvasRenderingContext2D,
   mesh: HalfEdgeMesh,
@@ -1317,7 +1362,12 @@ export class Canvas2DRenderer {
       drawWidthPinch(ctx2d, widthPinch, camera.zoom, colors.backgroundColor);
     }
 
+    if (coonsDraft === null) {
+      drawLinkOverlaps(ctx2d, derived.linkOverlaps, camera.zoom, colors.backgroundColor);
+    }
+
     drawToolOverlays(ctx2d, derived.mesh, camera.zoom, ui, transient, overlayPalette);
+    drawLinkDraft(ctx2d, derived.mesh, camera.zoom, transient);
 
     if (ui.activeTool === "sketch" && !isStaging(transient)) {
       drawSketchOverlay(ctx2d, getSketchOverlayModel(derived.project, ui, transient), camera.zoom, overlayPalette);

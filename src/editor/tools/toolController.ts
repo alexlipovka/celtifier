@@ -48,6 +48,7 @@ import {
   hitTestSymmetryGizmo,
   SYMMETRY_GIZMO_PICK_RADIUS_PX,
 } from "./symmetryGizmo.ts";
+import { pickLinkEdge } from "./strandLinks.ts";
 import {
   addSymmetricFaces,
   EXACT_WELD_TOLERANCE,
@@ -207,7 +208,7 @@ function findEdgeAtMatching(
 }
 
 function resolveBreaklineTargetState(mode: BreaklineMode, currentState: EdgeState): EdgeState {
-  if (mode === "toggle" || mode === "corner" || mode === "flip" || mode === "cut") {
+  if (mode === "toggle" || mode === "corner" || mode === "flip" || mode === "cut" || mode === "link") {
     return currentState === "cross" ? "wall" : "cross";
   }
   return mode;
@@ -328,6 +329,7 @@ export class EditorToolController {
   /** The live project without a merge preview: unsnapping from a merge resumes from it. */
   private dragBaseProject: ProjectData | null = null;
   private pendingStrandClick: PendingStrandClick | null = null;
+  private linkPressed = false;
 
   constructor(ctx: EditorContext) {
     this.ctx = ctx;
@@ -371,14 +373,18 @@ export class EditorToolController {
     }
   }
 
-  /** A system cancel: a finger or pen in draw drops only the corner it was placing; anything else cancels the tool. */
+  /**
+   * A system cancel: a finger or pen in draw drops only the corner it was placing, and in Link mode only the
+   * press; anything else cancels the tool.
+   */
   onPointerCancel(modifiers: PointerModifiers = {}): void {
-    const directDraw =
-      !isStaging(this.ctx.transient.getState()) &&
-      this.ctx.ui.getState().activeTool === "draw" &&
-      isDirectInput(modifiers.pointerType);
-    if (directDraw) {
+    const ui = this.ctx.ui.getState();
+    const isDirect = !isStaging(this.ctx.transient.getState()) && isDirectInput(modifiers.pointerType);
+    this.linkPressed = false;
+    if (isDirect && ui.activeTool === "draw") {
       this.clearDrawPreview();
+    } else if (isDirect && ui.activeTool === "breakline" && ui.breaklineMode === "link") {
+      this.clearToolHover();
     } else {
       this.cancelActiveTool();
     }
@@ -452,6 +458,16 @@ export class EditorToolController {
       case "breakline":
       case "deleteFace":
       case "vertexCorner":
+        if (tool === "breakline" && this.ctx.ui.getState().breaklineMode === "link") {
+          return {
+            down: (_screenPt, worldPt, modifiers) => {
+              this.linkPressed = true;
+              this.hoverLinkEdge(worldPt, modifiers);
+            },
+            move: (_screenPt, worldPt, modifiers) => this.hoverLinkEdge(worldPt, modifiers),
+            up: (_screenPt, worldPt, modifiers) => this.handleLinkUp(worldPt, modifiers),
+          };
+        }
         return {
           down: (_screenPt, worldPt, modifiers) => this.beginBrushStroke(tool, worldPt, modifiers),
           move: (_screenPt, worldPt, modifiers) => this.moveBrushStroke(tool, worldPt, modifiers),
@@ -1028,6 +1044,24 @@ export class EditorToolController {
   }
 
   /** Active symmetry, suspended (`off`) while a Coons Patch or stamp is being staged. */
+  private hoverLinkEdge(worldPt: Vec2, modifiers: PointerModifiers): string | null {
+    const { mesh } = this.ctx.doc.getState().getDerived();
+    const transient = this.ctx.transient.getState();
+    const reach = pickRadiusPx(EDGE_PICK_RADIUS_PX, modifiers) / transient.camera.zoom;
+    const edgeId = findEdgeAtMatching(mesh, worldPt, reach, (id) => mesh.isBoundaryEdge(id))?.id ?? null;
+    this.clearToolHover();
+    transient.setHover({ hoveredEdgeId: edgeId });
+    return edgeId;
+  }
+
+  private handleLinkUp(worldPt: Vec2, modifiers: PointerModifiers): void {
+    const edgeId = this.hoverLinkEdge(worldPt, modifiers);
+    if (this.linkPressed && edgeId !== null) {
+      pickLinkEdge(this.ctx, edgeId, this.getSymmetry(), this.getSymmetryTolerance());
+    }
+    this.linkPressed = false;
+  }
+
   private getSymmetry(): SymmetryConfig {
     const symmetry = this.ctx.ui.getState().symmetry;
     if (isStaging(this.ctx.transient.getState()) && symmetry.mode !== "off") {

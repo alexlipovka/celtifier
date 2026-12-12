@@ -12,16 +12,22 @@ import {
   meshToProjectData,
   solveKnot,
 } from "../../../core/index.ts";
+import type { VertexPair } from "../../../core/index.ts";
 import { exportProjectSvg } from "../../../editor/exportController.ts";
 import { readProjectSketch } from "../../../editor/sketchProject.ts";
 import { createInitialProject } from "../../../editor/pipeline.ts";
-import { withProjectEdgeChirality, withProjectEdgeState, withProjectSeams } from "../../../editor/projectEdits.ts";
+import {
+  withProjectEdgeChirality,
+  withProjectEdgeState,
+  withProjectLink,
+  withProjectSeams,
+} from "../../../editor/projectEdits.ts";
 import { screenToWorld } from "../../../editor/tools/coords.ts";
 import { EditorToolController } from "../../../editor/tools/toolController.ts";
 import { DEFAULT_IMAGE_GENERATOR_OPTIONS, applyImageGenerator, createEditorContext } from "../../../editor/index.ts";
 import type { ReferenceImage } from "../../../editor/index.ts";
 import { getStampFrame, startStampStaging } from "../../../editor/tools/index.ts";
-import { makeGridContext } from "../../../editor/tools/__tests__/toolTestFixtures.ts";
+import { edgeAt, makeGridContext } from "../../../editor/tools/__tests__/toolTestFixtures.ts";
 import { createCoonsDraft } from "../../../editor/transientStore.ts";
 import { Canvas2DPathCache, buildInterlacedKnotPaths, buildKnotPaths } from "../pathCache.ts";
 import { Canvas2DRenderer } from "../renderer.ts";
@@ -1089,6 +1095,43 @@ describe("Canvas2DRenderer", () => {
 
       ctx.doc.getState().setRibbonParams({ ribbonWidth: 12 });
       expect(ringDrawn()).toBe(false);
+      renderer.dispose();
+    } finally {
+      globalThis.requestAnimationFrame = origRaf;
+    }
+  });
+
+  test("rings a link overlap, and draws a line from the edge picked first in Link mode", () => {
+    const origRaf = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = (() => 1) as unknown as typeof requestAnimationFrame;
+    try {
+      const { ctx } = makeGridContext({ x: 0, y: 0 }, 1, 2);
+      const { canvas, calls } = createMockCanvas(800, 600);
+      const renderer = new Canvas2DRenderer(canvas, ctx);
+      const render = () => {
+        calls.length = 0;
+        renderer.renderNow();
+        return [...calls];
+      };
+      const doc = ctx.doc.getState();
+      const { mesh } = doc.getDerived();
+      const endsOf = (a: { x: number; y: number }, b: { x: number; y: number }): VertexPair => {
+        const [v0, v1] = mesh.getEdgeEndpoints(edgeAt(mesh, a, b));
+        return [v0.id, v1.id];
+      };
+      const left = endsOf({ x: 0, y: 0 }, { x: 0, y: 100 });
+      const right = endsOf({ x: 200, y: 0 }, { x: 200, y: 100 });
+
+      ctx.transient.getState().setPointer({ x: 333, y: 44 }, { x: 333, y: 44 });
+      const lineToPointer = () => render().some((c) => c.op === "lineTo" && c.args[0] === 333 && c.args[1] === 44);
+      expect(lineToPointer()).toBe(false);
+      ctx.transient.getState().setLinkStart(left);
+      expect(lineToPointer()).toBe(true);
+
+      // The outer edges face away from each other, so a link between them runs back over both squares.
+      doc.setProject(withProjectLink(doc.project, left, right));
+      const { point } = ctx.doc.getState().getDerived().linkOverlaps[0]!;
+      expect(render().some((c) => c.op === "arc" && c.args[0] === point.x && c.args[1] === point.y)).toBe(true);
       renderer.dispose();
     } finally {
       globalThis.requestAnimationFrame = origRaf;
