@@ -9,6 +9,7 @@ import type {
   KnotInvariants,
   ProjectData,
   RibbonParams,
+  RibbonPinch,
   Vec2,
   VertexCornerStyle,
 } from "../../core/index.ts";
@@ -21,6 +22,7 @@ import type { ResolvedCanvasColors, ResolvedTheme } from "../../editor/theme.ts"
 import { getCoonsDraftPreview, getCoonsHandlePoints } from "../../editor/tools/coonsStaging.ts";
 import { getSymmetryGizmoHandles } from "../../editor/tools/symmetryGizmo.ts";
 import type { SymmetryConfig } from "../../editor/tools/symmetry.ts";
+import { getVisibleWidthPinch } from "../../editor/transientStore.ts";
 import type { CameraState, CoonsDraftState, TransientStoreState } from "../../editor/transientStore.ts";
 import type { UiStoreState } from "../../editor/uiStore.ts";
 import {
@@ -43,6 +45,7 @@ import type { RibbonStrokeOp } from "./ribbonPlan.ts";
 
 const COONS_DIM_ALPHA = 0.72;
 const INVALID_COLOR = "#ef4444";
+const PINCH_COLOR = "#ef4444";
 const INVALID_FILL = "rgba(239, 68, 68, 0.16)";
 const DELETE_FACE_FILL = "rgba(239, 68, 68, 0.28)";
 const VALID_DRAW_COLOR = "#0ea5e9";
@@ -663,6 +666,28 @@ function drawRedundantCrossingsOverlay(
   }
 }
 
+/** Ring the spot that limits the ribbon width, with a line across the gap; outlined to show on any ribbon colour. */
+function drawWidthPinch(
+  ctx2d: CanvasRenderingContext2D,
+  { point, between: [from, to] }: RibbonPinch,
+  zoom: number,
+  backgroundColor: string,
+): void {
+  const reach = Math.max(Math.hypot(from.x - point.x, from.y - point.y), Math.hypot(to.x - point.x, to.y - point.y));
+  const radius = Math.max(reach + 4 / zoom, 12 / zoom);
+  ctx2d.setLineDash([]);
+  ctx2d.lineCap = "round";
+  ctx2d.globalAlpha = 1;
+  for (const [color, widthPx] of [[backgroundColor, 6], [PINCH_COLOR, 2.5]] as const) {
+    ctx2d.strokeStyle = color;
+    ctx2d.lineWidth = widthPx / zoom;
+    strokeSegment(ctx2d, from, to);
+    ctx2d.beginPath();
+    ctx2d.arc(point.x, point.y, radius, 0, Math.PI * 2);
+    ctx2d.stroke();
+  }
+}
+
 function drawMeshOverlay(
   ctx2d: CanvasRenderingContext2D,
   mesh: HalfEdgeMesh,
@@ -1100,6 +1125,11 @@ export class Canvas2DRenderer {
     }
     if (ui.showRedundantCrossings && coonsDraft === null) {
       drawRedundantCrossingsOverlay(ctx2d, derived.mesh, derived.invariants, camera.zoom, overlayPalette);
+    }
+
+    const widthPinch = getVisibleWidthPinch(transient, derived);
+    if (widthPinch !== null && coonsDraft === null) {
+      drawWidthPinch(ctx2d, widthPinch, camera.zoom, colors.backgroundColor);
     }
 
     drawToolOverlays(ctx2d, derived.mesh, camera.zoom, ui, transient, overlayPalette);
