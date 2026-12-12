@@ -177,6 +177,9 @@ export function subdivideCatmullClark(
       if (edge.cornerStyle !== undefined && out.getEffectiveEdgeState(child.id) === "wall") {
         out.setEdgeCornerStyle(child.id, edge.cornerStyle);
       }
+      if (edge.widthScales) {
+        out.setEdgeWidthScales(child.id, edge.widthScales, end === a ? vertexIds.get(a.id)! : mid);
+      }
     }
   }
 

@@ -1,13 +1,14 @@
 import { dist, pointInPolygon, projectDataToMesh } from "../../core/index.ts";
 import type { CrossingChirality, Edge, EdgeState, HalfEdgeMesh, ProjectData, Vec2, Vertex } from "../../core/index.ts";
 import type { EditorContext } from "../index.ts";
-import { hitTestStrand } from "../pipeline.ts";
+import { findPassAt, getPassSpots, hitTestStrand } from "../pipeline.ts";
 import {
   withMesh,
   withProjectCornerOverride,
   withProjectEdgeChirality,
   withProjectEdgeCut,
   withProjectEdgeState,
+  withProjectPassWidth,
   withProjectVertexCornerOverride,
 } from "../projectEdits.ts";
 import { isDirectInput, isHistoryLocked, isStaging, normalizeZero } from "../transientStore.ts";
@@ -55,6 +56,7 @@ import {
   findSymmetricCrossEdges,
   findSymmetricEdges,
   findSymmetricFaces,
+  findSymmetricPasses,
   findSymmetricVertices,
   snapToSymmetryElements,
 } from "./symmetry.ts";
@@ -65,6 +67,8 @@ import { faceNeighborIds, findCoincidentMerges, findVertexMerges, withMergedVert
 const VERTEX_PICK_RADIUS_PX = 12;
 const EDGE_PICK_RADIUS_PX = 12;
 const STRAND_PICK_RADIUS_PX = 10;
+/** How much nearer one strand must be than the other at a crossing for a Width drag to paint it. */
+const PASS_LEAD_PX = 4;
 export const CLICK_DRAG_THRESHOLD_PX = 4;
 const TOUCH_PICK_RADIUS_SCALE = 2;
 
@@ -207,7 +211,7 @@ function findEdgeAtMatching(
 }
 
 function resolveBreaklineTargetState(mode: BreaklineMode, currentState: EdgeState): EdgeState {
-  if (mode === "toggle" || mode === "corner" || mode === "flip" || mode === "cut") {
+  if (mode === "toggle" || mode === "corner" || mode === "width" || mode === "flip" || mode === "cut") {
     return currentState === "cross" ? "wall" : "cross";
   }
   return mode;
@@ -474,6 +478,7 @@ export class EditorToolController {
       hoveredEdgeId: null,
       hoveredFaceId: null,
       hoveredStrandId: null,
+      hoveredPassId: null,
     });
   }
 
@@ -1042,7 +1047,7 @@ export class EditorToolController {
 
   private getBrushBehavior(kind: BrushKind, modifiers: PointerModifiers): {
     findTargetId: (mesh: HalfEdgeMesh, worldPt: Vec2, camera: CameraState) => string | null;
-    toHoverPatch: (targetId: string | null) => HoverState;
+    toHoverPatch: (targetId: string | null) => Partial<HoverState>;
     applyTarget: (
       targetId: string,
       stroke: Pick<BrushStrokeState, "latchedEdgeState" | "latchedChirality" | "latchedCut">,
@@ -1060,7 +1065,7 @@ export class EditorToolController {
     const symmetry = this.getSymmetry();
     const tolerance = this.getSymmetryTolerance();
     const edgePickPx = pickRadiusPx(EDGE_PICK_RADIUS_PX, modifiers);
-    const edgeHover = (edgeId: string | null): HoverState => ({
+    const edgeHover = (edgeId: string | null): Partial<HoverState> => ({
       hoveredVertexId: null,
       hoveredEdgeId: edgeId,
       hoveredFaceId: null,
@@ -1113,6 +1118,27 @@ export class EditorToolController {
             nextProject = withProjectCornerOverride(nextProject, [v0.id, v1.id], style);
           }
           return { nextProject, latchedEdgeState: null, touchedIds: edgeIds };
+        },
+      };
+    }
+
+    if (kind === "breakline" && this.ctx.ui.getState().breaklineMode === "width") {
+      const derived = this.ctx.doc.getState().getDerived();
+      return {
+        findTargetId: (_mesh, worldPt, camera) => {
+          const isDragging = this.ctx.transient.getState().brushStroke !== null;
+          const minLead = isDragging ? PASS_LEAD_PX / camera.zoom : 0;
+          return findPassAt(derived, worldPt, edgePickPx / camera.zoom, minLead)?.id ?? null;
+        },
+        toHoverPatch: (passId) => ({ ...edgeHover(null), hoveredPassId: passId }),
+        applyTarget: (passId, _latched, mesh, project, ui) => {
+          const spots = getPassSpots(derived);
+          const target = spots.find((spot) => spot.id === passId)!;
+          const painted = modifiers.shiftKey ? spots.filter((s) => s.strandIndex === target.strandIndex) : [target];
+          const nextProject = painted
+            .flatMap(({ pass }) => findSymmetricPasses(mesh, pass, symmetry, tolerance))
+            .reduce((current, pass) => withProjectPassWidth(current, mesh, pass, ui.widthBrushScale), project);
+          return { nextProject, latchedEdgeState: null, touchedIds: [] };
         },
       };
     }

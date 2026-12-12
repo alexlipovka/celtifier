@@ -128,6 +128,8 @@ export interface HoverState {
   readonly hoveredEdgeId: string | null;
   readonly hoveredFaceId: string | null;
   readonly hoveredStrandId: string | null;
+  /** The strand pass a click of the Width brush would paint. */
+  readonly hoveredPassId: string | null;
 }
 
 export type PointerKind = "mouse" | "touch" | "pen";
@@ -270,6 +272,7 @@ export function createTransientStore() {
     hoveredEdgeId: null,
     hoveredFaceId: null,
     hoveredStrandId: null,
+    hoveredPassId: null,
     vertexDrag: null,
     drawDraft: createEmptyDrawDraft(),
     sketchDraft: null,
@@ -294,6 +297,7 @@ export function createTransientStore() {
         hoveredEdgeId: null,
         hoveredFaceId: null,
         hoveredStrandId: null,
+        hoveredPassId: null,
       }),
     setVertexDrag: (vertexDrag) => set({ vertexDrag }),
     setDrawDraft: (drawDraft) => set({ drawDraft }),
@@ -314,6 +318,7 @@ export function createTransientStore() {
         hoveredEdgeId: null,
         hoveredFaceId: null,
         hoveredStrandId: null,
+        hoveredPassId: null,
         vertexDrag: null,
         drawDraft: createEmptyDrawDraft(),
         sketchDraft: null,

@@ -1,7 +1,8 @@
 import { projectDataToMesh, vertexPairKey } from "../export/index.ts";
-import type { ProjectData, VertexPair } from "../export/index.ts";
+import type { ProjectData, ProjectWidthOverride, VertexPair } from "../export/index.ts";
 import { convexPolygonsOverlap, pointToSegmentDistance } from "../math/index.ts";
 import type { Vec2 } from "../math/index.ts";
+import { mergeEdgeWidthScales, reverseEdgeWidthScales } from "../mesh/index.ts";
 import { boundaryOutline, coincidenceTolerance } from "./outline.ts";
 import type { BoundaryOutline, OutlineEdge } from "./outline.ts";
 import { placeStamp } from "./placement.ts";
@@ -101,6 +102,25 @@ function restsOnEdge(
 function mergeByKey<T>(first: readonly T[], second: readonly T[], keyOf: (entry: T) => string): T[] {
   const seen = new Set(first.map(keyOf));
   return [...first, ...second.filter((entry) => !seen.has(keyOf(entry)))];
+}
+
+/** Both sets of widths; on a seam each piece has widths on its own side, so those of the two entries are combined. */
+function mergeWidths(
+  target: readonly ProjectWidthOverride[],
+  stamp: readonly ProjectWidthOverride[],
+): ProjectWidthOverride[] {
+  const merged = new Map(target.map((o) => [vertexPairKey(o.vertices), o]));
+  for (const entry of stamp) {
+    const key = vertexPairKey(entry.vertices);
+    const own = merged.get(key);
+    if (!own) {
+      merged.set(key, entry);
+      continue;
+    }
+    const scales = own.vertices[0] === entry.vertices[0] ? entry.scales : reverseEdgeWidthScales(entry.scales);
+    merged.set(key, { ...own, scales: mergeEdgeWidthScales(own.scales, scales) });
+  }
+  return [...merged.values()];
 }
 
 /** Why the stamp's faces overlap once its matched vertices move onto `target`, or null when they do not. */
@@ -204,8 +224,10 @@ function weld(target: ProjectData, stamp: ProjectData, placement: StampPlacement
   // "arc" is boundary-only, so it cannot stay on an edge that became interior.
   const staysValid = (o: ProjectData["cornerOverrides"][number]): boolean =>
     o.cornerStyle !== "arc" || !seamKeys.has(vertexPairKey(o.vertices));
+  const widthOverrides = mergeWidths(target.widthOverrides ?? [], (placed.widthOverrides ?? []).map(remapEntry));
   const project: ProjectData = {
     ...target,
+    ...(widthOverrides.length > 0 ? { widthOverrides } : {}),
     vertices,
     faces: [...target.faces, ...stampFaces],
     edgeStates: [

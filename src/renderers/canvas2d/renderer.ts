@@ -15,6 +15,7 @@ import type {
   VertexCornerStyle,
 } from "../../core/index.ts";
 import type { EditorContext } from "../../editor/index.ts";
+import { getPassSpots } from "../../editor/pipeline.ts";
 import type { DerivedKnotState } from "../../editor/pipeline.ts";
 import { getImagePlacement } from "../../editor/referenceImage.ts";
 import type { ReferenceImage } from "../../editor/referenceImage.ts";
@@ -434,6 +435,31 @@ function drawVertexCornerHover(
   ctx2d.beginPath();
   ctx2d.arc(v.x, v.y, 9 / zoom, 0, Math.PI * 2);
   ctx2d.stroke();
+}
+
+/** Trace the stretch of strand that a click of the Width brush would change. */
+function drawPassHover(
+  ctx2d: CanvasRenderingContext2D,
+  derived: DerivedKnotState,
+  zoom: number,
+  ui: UiStoreState,
+  { hoveredPassId }: TransientStoreState,
+  palette: MeshOverlayPalette,
+): void {
+  if (ui.activeTool !== "breakline" || ui.breaklineMode !== "width" || hoveredPassId === null) {
+    return;
+  }
+  const spot = getPassSpots(derived).find(({ id }) => id === hoveredPassId);
+  if (spot === undefined) {
+    return;
+  }
+  ctx2d.setLineDash([]);
+  ctx2d.globalAlpha = 1;
+  ctx2d.lineCap = "round";
+  ctx2d.lineJoin = "round";
+  ctx2d.lineWidth = 3 / zoom;
+  ctx2d.strokeStyle = palette.cornerOverride;
+  drawPolyline(ctx2d, spot.centerline);
 }
 
 function drawSymmetryAxes(
@@ -1326,6 +1352,7 @@ export class Canvas2DRenderer {
       drawVertexCornerIndicators(ctx2d, derived.mesh, camera.zoom, overlayPalette, colors.backgroundColor);
     }
     drawVertexCornerHover(ctx2d, derived.mesh, camera.zoom, ui, transient, overlayPalette);
+    drawPassHover(ctx2d, derived, camera.zoom, ui, transient, overlayPalette);
 
     if (ui.showTaitGraph && coonsDraft === null) {
       drawTaitGraphOverlay(ctx2d, derived.invariants, camera.zoom, overlayPalette);

@@ -85,6 +85,12 @@ export function reverseEdgeWidthScales([leftA, leftB, rightA, rightB]: EdgeWidth
   return [rightB, rightA, leftB, leftA];
 }
 
+/** `first` with the scales of `second` on the quarters it leaves at 1. */
+export function mergeEdgeWidthScales(first: EdgeWidthScales, second: EdgeWidthScales): EdgeWidthScales {
+  const merged = (quarter: EdgeQuarter): number => (first[quarter] === 1 ? second[quarter] : first[quarter]);
+  return [merged(0), merged(1), merged(2), merged(3)];
+}
+
 /** The scales of an edge whose left and right sides have traded places. */
 export function mirrorEdgeWidthScales([leftA, leftB, rightA, rightB]: EdgeWidthScales): EdgeWidthScales {
   return [rightA, rightB, leftA, leftB];

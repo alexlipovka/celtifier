@@ -18,6 +18,8 @@ import {
   SketchIcon,
   VertexCornerIcon,
 } from "./Icons.tsx";
+import { MAX_WIDTH_SCALE, MIN_WIDTH_SCALE } from "../core/index.ts";
+import { SliderRow } from "./inspectorControls.tsx";
 import { CORNER_BRUSH_STYLES, VERTEX_CORNER_BRUSH_STYLES } from "./cornerStyleOptions.ts";
 import { selectEditorTool } from "./useKeyboardShortcuts.ts";
 
@@ -61,6 +63,7 @@ const BREAKLINE_MODES: readonly { readonly id: BreaklineMode; readonly label: st
   { id: "cross", label: "Cross" },
   { id: "straight", label: "Straight" },
   { id: "corner", label: "Corner" },
+  { id: "width", label: "Width" },
   { id: "flip", label: "Flip" },
   { id: "cut", label: "Cut" },
 ];
@@ -71,6 +74,7 @@ export function ToolRail({ ctx, getToolController }: ToolRailProps) {
   const sketchMode = useStore(ctx.ui, (s) => s.sketchMode);
   const breaklineMode = useStore(ctx.ui, (s) => s.breaklineMode);
   const cornerBrushStyle = useStore(ctx.ui, (s) => s.cornerBrushStyle);
+  const widthBrushScale = useStore(ctx.ui, (s) => s.widthBrushScale);
   const vertexCornerBrushStyle = useStore(ctx.ui, (s) => s.vertexCornerBrushStyle);
   const symmetryOn = useStore(ctx.ui, (s) => s.symmetry.mode !== "off");
   const snapAngle = useStore(ctx.ui, (s) => s.snapAngle);
@@ -237,6 +241,31 @@ export function ToolRail({ ctx, getToolController }: ToolRailProps) {
               </button>
             );
           })}
+        </div>
+      )}
+
+      {activeTool === "breakline" && breaklineMode === "width" && (
+        <div className="studio-panel studio-submode-pill studio-width-brush" role="group" aria-label="Width brush">
+          <SliderRow
+            label="Strand width"
+            value={widthBrushScale}
+            min={MIN_WIDTH_SCALE}
+            max={MAX_WIDTH_SCALE}
+            step={0.05}
+            decimals={2}
+            unit="×"
+            title="Width of the painted strand, as a multiple of the ribbon Width"
+            onChange={(scale) => ctx.ui.getState().setWidthBrushScale(scale)}
+          />
+          <button
+            type="button"
+            className={`studio-pill-btn${widthBrushScale === 1 ? " is-active" : ""}`}
+            aria-pressed={widthBrushScale === 1}
+            title="Paint strands back to the ribbon Width"
+            onClick={() => ctx.ui.getState().setWidthBrushScale(1)}
+          >
+            Default
+          </button>
         </div>
       )}
 

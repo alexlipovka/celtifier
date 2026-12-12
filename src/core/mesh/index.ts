@@ -5,6 +5,7 @@ export {
   isCrossingChirality,
   isEdgeWidthScales,
   isWidthScale,
+  mergeEdgeWidthScales,
   mirrorEdgeWidthScales,
   reverseEdgeWidthScales,
   validateEdgeChirality,

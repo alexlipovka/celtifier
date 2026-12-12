@@ -14,7 +14,13 @@ import {
 import type { Vec2 } from "../math/index.ts";
 import { isCornerStyle, isVertexCornerStyle } from "../curves/params.ts";
 import type { CornerStyle, VertexCornerStyle } from "../curves/types.ts";
-import { isCrossingChirality, isEdgeWidthScales, MAX_WIDTH_SCALE, MIN_WIDTH_SCALE } from "./types.ts";
+import {
+  isCrossingChirality,
+  isEdgeWidthScales,
+  MAX_WIDTH_SCALE,
+  MIN_WIDTH_SCALE,
+  reverseEdgeWidthScales,
+} from "./types.ts";
 import type { CrossingChirality, Edge, EdgeQuarter, EdgeState, EdgeWidthScales, Face, HalfEdge, Vertex } from "./types.ts";
 
 const ANGLE_EPS = 1e-9;
@@ -797,8 +803,12 @@ export class HalfEdgeMesh {
     return this.requireEdge(edgeId).widthScales;
   }
 
-  /** Set the width scales of an edge, in the order of `getEdgeEndpoints(edgeId)`; `undefined` or all 1 clears them. */
-  setEdgeWidthScales(edgeId: string, scales: EdgeWidthScales | undefined): void {
+  /** Set the width scales of an edge, listed from its endpoint `fromVertexId`; `undefined` or all 1 clears them. */
+  setEdgeWidthScales(
+    edgeId: string,
+    scales: EdgeWidthScales | undefined,
+    fromVertexId: string = this.getEdgeEndpoints(edgeId)[0].id,
+  ): void {
     const edge = this.requireEdge(edgeId);
     if (scales !== undefined && !isEdgeWidthScales(scales)) {
       throw new Error(
@@ -808,7 +818,7 @@ export class HalfEdgeMesh {
     if (scales === undefined || scales.every((s) => s === 1)) {
       delete edge.widthScales;
     } else {
-      edge.widthScales = scales;
+      edge.widthScales = fromVertexId === this.getEdgeEndpoints(edgeId)[0].id ? scales : reverseEdgeWidthScales(scales);
     }
   }
 

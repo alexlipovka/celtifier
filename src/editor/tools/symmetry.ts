@@ -1,5 +1,12 @@
-import { cosSinDeg, dist, meshToProjectData, projectDataToMesh } from "../../core/index.ts";
-import type { HalfEdgeMesh, Vec2, Vertex } from "../../core/index.ts";
+import {
+  cosSinDeg,
+  dist,
+  meshToProjectData,
+  mirrorEdgeWidthScales,
+  projectDataToMesh,
+  reverseEdgeWidthScales,
+} from "../../core/index.ts";
+import type { EdgeQuarter, EdgeWidthScales, HalfEdgeMesh, StrandPass, Vec2, Vertex } from "../../core/index.ts";
 import { validateCandidateFace } from "./validateFace.ts";
 import type { CandidateFacePoint } from "./validateFace.ts";
 
@@ -303,6 +310,29 @@ export function findSymmetricEdges(
     }
   }
   return result;
+}
+
+/** `pass` followed by the same strand's way past each symmetric edge; a reflection swaps the sides of an edge. */
+export function findSymmetricPasses(
+  mesh: HalfEdgeMesh,
+  pass: StrandPass,
+  config: SymmetryConfig,
+  tolerance: number,
+): StrandPass[] {
+  const [a, b] = mesh.getEdgeEndpoints(pass.edgeId);
+  const covers = (quarter: EdgeQuarter): number => (pass.quarters.includes(quarter) ? 1 : 0);
+  const covered: EdgeWidthScales = [covers(0), covers(1), covers(2), covers(3)];
+  return getSymmetryTransforms(config).flatMap(({ kind, apply }): StrandPass[] => {
+    const va = findVertexNear(mesh, apply(a), tolerance);
+    const vb = findVertexNear(mesh, apply(b), tolerance);
+    const edge = va !== null && vb !== null && va.id !== vb.id ? mesh.findEdgeBetween(va.id, vb.id) : null;
+    if (edge === null) {
+      return [];
+    }
+    const turned = kind === "reflection" ? mirrorEdgeWidthScales(covered) : covered;
+    const image = mesh.getEdgeEndpoints(edge.id)[0].id === va!.id ? turned : reverseEdgeWidthScales(turned);
+    return [{ edgeId: edge.id, quarters: ([0, 1, 2, 3] as const).filter((quarter) => image[quarter] === 1) }];
+  });
 }
 
 /**

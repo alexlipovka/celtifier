@@ -23,7 +23,7 @@ import type {
 } from "../core/index.ts";
 import { FabricationOutlineCache } from "./fabricationCache.ts";
 import type { FabricationCacheOptions } from "./fabricationCache.ts";
-import { withMesh } from "./projectEdits.ts";
+import { withMesh, withoutWidthOverrides } from "./projectEdits.ts";
 import { KnotPipeline, createInitialProject } from "./pipeline.ts";
 import type { DerivedKnotState } from "./pipeline.ts";
 
@@ -46,6 +46,7 @@ export interface DocumentStoreState {
   setStrandColorOverride: (strandIndex: number, color: string | null) => void;
   setRibbonStroke: (patch: Partial<RibbonStrokeStyle>) => void;
   resetAllCornerOverrides: () => void;
+  resetAllWidthOverrides: () => void;
   /** Flip edges so each mesh component carries one strand; returns the solver report (no step if no flips). */
   applySingleStrandSolver: () => SingleStrandResult;
   /** Like `applySingleStrandSolver`, but only welded seams may flip, so several strands can remain. */
@@ -155,6 +156,9 @@ export function createDocumentStore(initialProject?: ProjectData): DocumentStore
           },
           setRibbonStroke: (patch: Partial<RibbonStrokeStyle>): void => {
             get().setProject(withStrokePatch(get().project, patch));
+          },
+          resetAllWidthOverrides: (): void => {
+            get().setProject(withoutWidthOverrides(get().project));
           },
           resetAllCornerOverrides: (): void => {
             const project = get().project;
