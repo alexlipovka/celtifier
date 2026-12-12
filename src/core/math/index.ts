@@ -17,7 +17,9 @@ export {
 } from "./polygon.ts";
 export {
   closestPointOnSegment,
+  intersectionFraction,
   lineLineIntersection,
+  nearestFraction,
   pointToSegmentDistance,
   segmentSegmentIntersection,
 } from "./segment.ts";
@@ -30,6 +32,7 @@ export {
   len,
   lenSq,
   lerp,
+  midpoint,
   neg,
   normalize,
   perp,

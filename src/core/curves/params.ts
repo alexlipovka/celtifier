@@ -15,7 +15,6 @@ export const DEFAULT_RIBBON_PARAMS: RibbonParams = {
   smoothing: 0,
 };
 
-/** Range offered by the ribbon width slider and searched by Fit Width. */
 export const MIN_RIBBON_WIDTH = 0.5;
 export const MAX_RIBBON_WIDTH = 36;
 

@@ -8,6 +8,7 @@ import {
   len,
   lenSq,
   lerp,
+  midpoint,
   neg,
   normalize,
   perp,
@@ -18,6 +19,10 @@ import {
 } from "../index.ts";
 
 describe("Vec2 basic operations", () => {
+  test("midpoint is halfway between two points", () => {
+    expect(midpoint(vec2(3, 4), vec2(1, -2))).toEqual({ x: 2, y: 1 });
+  });
+
   test("constructs and performs arithmetic (add, sub, scale, neg, dot, cross)", () => {
     const a = vec2(3, 4);
     const b = vec2(1, -2);

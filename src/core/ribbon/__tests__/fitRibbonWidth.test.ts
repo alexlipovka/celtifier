@@ -37,6 +37,18 @@ function vertexClearances(mesh: HalfEdgeMesh, params: Partial<RibbonParams>): nu
   return mesh.getVertices().map((v) => Math.min(...points.map((p) => dist(p, v))));
 }
 
+/** Smallest distance between the centrelines of two different loops. */
+function loopSeparation(mesh: HalfEdgeMesh, params: Partial<RibbonParams>): number {
+  const loops = buildStrandCurves(mesh, solveKnot(mesh), params).map(({ segments }) =>
+    segments.flatMap((segment) => Array.from({ length: 24 }, (_, k) => evalCubicBezier(segment, k / 24))),
+  );
+  return Math.min(
+    ...loops.flatMap((loop, i) =>
+      loops.slice(i + 1).map((other) => Math.min(...loop.flatMap((a) => other.map((b) => dist(a, b))))),
+    ),
+  );
+}
+
 describe("fitRibbonWidth", () => {
   test("a triangular lattice widens until the hole in a face closes", () => {
     // At 60 degrees the strands run straight between midpoints, leaving triangles of side 50 in the faces.
@@ -72,6 +84,26 @@ describe("fitRibbonWidth", () => {
     expect(dist(a, b)).toBeCloseTo(16, 1);
   });
 
+  test("arcs bowing past the same vertex do not let separate loops overlap beside it", () => {
+    const mesh = setInnerEdges(generatePolarRingMesh({ rings: 2, sectors: 8 }), () => "wall");
+    const ribbonWidth = fit(mesh, { cornerStyle: "arc" }).ribbonWidth!;
+    expect(loopSeparation(mesh, { cornerStyle: "arc", ribbonWidth })).toBeGreaterThan(ribbonWidth - 0.01);
+  });
+
+  for (const params of [
+    { cornerStyle: "pike" },
+    { cornerStyle: "pinched" },
+    // The legs of each cusp cross each other here, which is not a pinch either.
+    { cornerStyle: "pinched", tension: 1.2 },
+  ] as const) {
+    test(`cusps may overlap over the vertex between them, by half a ribbon at most: ${JSON.stringify(params)}`, () => {
+      const mesh = setInnerEdges(generateMatrixMesh({ rows: 3, cols: 3, width: 120, height: 120 }), () => "wall");
+      const ribbonWidth = fit(mesh, params).ribbonWidth!;
+      expect(ribbonWidth).toBeGreaterThan(15);
+      expect(loopSeparation(mesh, { ...params, ribbonWidth })).toBeGreaterThanOrEqual(ribbonWidth / 2);
+    });
+  }
+
   test("a strand passing close to itself is a pinch", () => {
     // Opposite borders are 30 apart, with insets capped at 6, so the two passes are 18 apart.
     const mesh = generateMatrixMesh({ rows: 1, cols: 3, width: 300, height: 30 });
@@ -101,21 +133,41 @@ describe("fitRibbonWidth", () => {
       ),
     "narrow strip": () => generateMatrixMesh({ rows: 1, cols: 3, width: 300, height: 30 }),
   };
+  const expectNoWiderRibbonFits = (mesh: HalfEdgeMesh, params: Partial<RibbonParams>): void => {
+    const topology = solveKnot(mesh);
+    const fits = (width: number): boolean =>
+      fitRibbonWidth(mesh, topology, params, { minWidth: width, maxWidth: width }).ribbonWidth !== null;
+    const { ribbonWidth } = fitRibbonWidth(mesh, topology, params);
+
+    expect(fits(ribbonWidth!)).toBe(true);
+    const widerThatFit: number[] = [];
+    for (let tenths = Math.round(ribbonWidth! * 10) + 1; tenths <= 10 * MAX_RIBBON_WIDTH; tenths++) {
+      if (fits(tenths / 10)) {
+        widerThatFit.push(tenths / 10);
+      }
+    }
+    expect(widerThatFit).toEqual([]);
+  };
   for (const [name, build] of Object.entries(irregularMeshes)) {
     for (const cornerStyle of ["round", "pinched"] as const) {
       test(`${name}, ${cornerStyle}: no wider ribbon fits`, () => {
-        const mesh = build();
-        const topology = solveKnot(mesh);
-        const fits = (width: number): boolean =>
-          fitRibbonWidth(mesh, topology, { cornerStyle }, { minWidth: width, maxWidth: width }).ribbonWidth !== null;
-        const { ribbonWidth } = fitRibbonWidth(mesh, topology, { cornerStyle });
-
-        expect(fits(ribbonWidth!)).toBe(true);
-        for (let tenths = Math.round(ribbonWidth! * 10) + 1; tenths <= 10 * MAX_RIBBON_WIDTH; tenths++) {
-          expect(fits(tenths / 10)).toBe(false);
-        }
+        expectNoWiderRibbonFits(build(), { cornerStyle });
       });
     }
+  }
+
+  test("a larger grid with smoothed crossings: no wider ribbon fits", () => {
+    const mesh = setInnerEdges(generateMatrixMesh({ rows: 7, cols: 7, width: 280, height: 240 }), (i) =>
+      i % 4 === 0 ? "wall" : "cross",
+    );
+    expectNoWiderRibbonFits(mesh, { cornerStyle: "pike", smoothing: 1 });
+  });
+
+  for (const crossingGap of [0, 4]) {
+    test(`widths that fit again above ones that do not are found, at gap ${crossingGap}`, () => {
+      const mesh = generatePolarRingMesh({ rings: 2, sectors: 8 });
+      expectNoWiderRibbonFits(mesh, { cornerStyle: "pinched", tension: 0.8, weaveAngleDeg: 75, crossingGap });
+    });
   }
 
   test("reports the pinch when not even the narrowest width fits", () => {
