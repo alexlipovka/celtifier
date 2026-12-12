@@ -23,8 +23,9 @@ import type { ResolvedCanvasColors, ResolvedTheme } from "../../editor/theme.ts"
 import { getCoonsDraftPreview, getCoonsHandlePoints } from "../../editor/tools/coonsStaging.ts";
 import { getSymmetryGizmoHandles } from "../../editor/tools/symmetryGizmo.ts";
 import type { SymmetryConfig } from "../../editor/tools/symmetry.ts";
-import { getVisibleWidthPinch } from "../../editor/transientStore.ts";
-import type { CameraState, CoonsDraftState, TransientStoreState } from "../../editor/transientStore.ts";
+import { getStampError, getStampFrame, getStampGhost, getStampSeams } from "../../editor/tools/stampStaging.ts";
+import { getVisibleWidthPinch, isStaging } from "../../editor/transientStore.ts";
+import type { CameraState, CoonsDraftState, StampDraftState, TransientStoreState } from "../../editor/transientStore.ts";
 import type { UiStoreState } from "../../editor/uiStore.ts";
 import {
   buildCoonsPreviewGeometry,
@@ -525,6 +526,69 @@ function drawCoonsStaging(
   }
 }
 
+function strokeSegments(ctx2d: CanvasRenderingContext2D, segments: readonly (readonly [Vec2, Vec2])[]): void {
+  ctx2d.beginPath();
+  for (const [a, b] of segments) {
+    ctx2d.moveTo(a.x, a.y);
+    ctx2d.lineTo(b.x, b.y);
+  }
+  ctx2d.stroke();
+}
+
+function drawStampStaging(
+  ctx2d: CanvasRenderingContext2D,
+  draft: StampDraftState,
+  target: ProjectData,
+  camera: CameraState,
+  palette: MeshOverlayPalette,
+): void {
+  const { zoom } = camera;
+  const valid = getStampError(draft, target) === null;
+  const color = valid ? VALID_DRAW_COLOR : INVALID_COLOR;
+  const ghost = getStampGhost(draft);
+
+  ctx2d.setLineDash([]);
+  ctx2d.lineCap = "round";
+  ctx2d.lineJoin = "round";
+  ctx2d.strokeStyle = color;
+  ctx2d.beginPath();
+  for (const face of ghost.faces) {
+    tracePolygon(ctx2d, face);
+  }
+  ctx2d.fillStyle = valid ? VALID_DRAW_FILL : INVALID_FILL;
+  ctx2d.fill();
+  ctx2d.globalAlpha = 0.5;
+  ctx2d.lineWidth = 1 / zoom;
+  ctx2d.stroke();
+  ctx2d.globalAlpha = 1;
+  ctx2d.lineWidth = 2 / zoom;
+  strokeSegments(ctx2d, ghost.boundary);
+
+  if (valid) {
+    ctx2d.lineWidth = 7 / zoom;
+    ctx2d.strokeStyle = palette.seamBand;
+    for (const { a, b } of getStampSeams(draft, target)) {
+      strokeSegment(ctx2d, a, b);
+    }
+  }
+
+  const frame = getStampFrame(draft, camera);
+  ctx2d.lineWidth = 1 / zoom;
+  ctx2d.strokeStyle = palette.coonsTether;
+  ctx2d.setLineDash([4 / zoom, 4 / zoom]);
+  drawPolygonPath(ctx2d, frame.corners);
+  ctx2d.stroke();
+  ctx2d.setLineDash([]);
+  strokeSegment(ctx2d, frame.rotateAnchor, frame.rotateHandle);
+
+  ctx2d.lineWidth = 1.5 / zoom;
+  ctx2d.strokeStyle = color;
+  for (const [kind, position] of [["rotate", frame.rotateHandle], ["scale", frame.scaleHandle]] as const) {
+    ctx2d.fillStyle = draft.drag?.kind === kind ? color : palette.vertexFill;
+    fillStrokeCircle(ctx2d, position, 6 / zoom);
+  }
+}
+
 function drawExtrudePreview(
   ctx2d: CanvasRenderingContext2D,
   mesh: HalfEdgeMesh,
@@ -788,11 +852,16 @@ function drawMeshOverlay(
 }
 
 function drawPolygonPath(ctx2d: CanvasRenderingContext2D, pts: readonly Vec2[]): void {
+  ctx2d.beginPath();
+  tracePolygon(ctx2d, pts);
+}
+
+/** Add `pts` to the current path as a closed polygon. */
+function tracePolygon(ctx2d: CanvasRenderingContext2D, pts: readonly Vec2[]): void {
   const first = pts[0];
   if (!first) {
     return;
   }
-  ctx2d.beginPath();
   ctx2d.moveTo(first.x, first.y);
   for (let i = 1; i < pts.length; i++) {
     const pt = pts[i]!;
@@ -1071,6 +1140,9 @@ export class Canvas2DRenderer {
       this.canvas.width !== pixelWidth ||
       this.canvas.height !== pixelHeight;
 
+    if (this.cssWidth !== cssWidth || this.cssHeight !== cssHeight) {
+      this.ctx.transient.getState().setViewportSize({ width: cssWidth, height: cssHeight });
+    }
     this.cssWidth = cssWidth;
     this.cssHeight = cssHeight;
     this.dpr = dpr;
@@ -1144,9 +1216,9 @@ export class Canvas2DRenderer {
 
     const overlayPalette = getMeshOverlayPalette(colors.resolvedTheme);
     const viewBounds = getViewWorldBounds(camera, this.cssWidth, this.cssHeight);
-    const coonsDraft = transient.coonsDraft;
-    // Symmetry is suspended while a Coons Patch is staged.
-    const symmetryActive = ui.symmetry.mode !== "off" && coonsDraft === null;
+    const { coonsDraft, stampDraft } = transient;
+    // Symmetry is suspended while a Coons Patch or stamp is staged.
+    const symmetryActive = ui.symmetry.mode !== "off" && !isStaging(transient);
 
     if (ui.showFabricationOutlines && coonsDraft === null) {
       drawFabricationOutlines(ctx2d, doc.getFabricationOutlines(), camera.zoom, overlayPalette);
@@ -1201,6 +1273,9 @@ export class Canvas2DRenderer {
         colors,
         overlayPalette,
       );
+    }
+    if (stampDraft !== null) {
+      drawStampStaging(ctx2d, stampDraft, doc.project, camera, overlayPalette);
     }
   }
 

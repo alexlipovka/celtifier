@@ -17,10 +17,11 @@ import {
   RedoIcon,
   ResetIcon,
   SaveIcon,
+  StampIcon,
   ThemeIcon,
   UndoIcon,
 } from "./Icons.tsx";
-import { cycleThemePreference, downloadTextFile, getThemeLabel } from "./studioHelpers.ts";
+import { cycleThemePreference, downloadTextFile, getThemeLabel, stageStampFile } from "./studioHelpers.ts";
 
 export interface ActionBarProps {
   readonly ctx: EditorContext;
@@ -37,6 +38,7 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
   const [openMenu, setOpenMenu] = useState<"export" | "more" | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const stampInputRef = useRef<HTMLInputElement | null>(null);
   const exportWrapRef = useRef<HTMLDivElement | null>(null);
   const moreWrapRef = useRef<HTMLDivElement | null>(null);
 
@@ -89,6 +91,14 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
       ctx.ui
         .getState()
         .setWarningMessage(err instanceof Error ? err.message : "Could not read selected file");
+    }
+  };
+
+  const handleStampFileChange = async (e: ChangeEvent<HTMLInputElement>): Promise<void> => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (file) {
+      await stageStampFile(ctx, file);
     }
   };
 
@@ -233,6 +243,24 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
           onChange={handleLoadFileChange}
         />
 
+        <button
+          type="button"
+          className="studio-btn studio-secondary-action"
+          title="Stamp from file…"
+          onClick={() => stampInputRef.current?.click()}
+        >
+          <StampIcon />
+          <span className="studio-btn-label">Stamp</span>
+        </button>
+        <input
+          ref={stampInputRef}
+          type="file"
+          accept=".json,application/json"
+          className="studio-sr-only"
+          tabIndex={-1}
+          onChange={handleStampFileChange}
+        />
+
         <div className="studio-popover-anchor" ref={exportWrapRef}>
           <button
             type="button"
@@ -314,6 +342,18 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
               >
                 <LoadIcon />
                 <span>Load project</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="studio-btn studio-menu-item"
+                onClick={() => {
+                  setOpenMenu(null);
+                  stampInputRef.current?.click();
+                }}
+              >
+                <StampIcon />
+                <span>Stamp from file…</span>
               </button>
               <button
                 type="button"

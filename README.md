@@ -32,6 +32,8 @@ bun start    # serve in production mode
 
 Other shortcuts: `F` fit to view, `M` toggle mesh overlay, `G` toggle grid, `Ctrl/Cmd+Z` undo, `Ctrl/Cmd+Shift+Z` or `Ctrl/Cmd+Y` redo, `Enter` / `Esc` / `Backspace` to finish, cancel or step back while drawing.
 
+**Stamping**: *Stamp from file* places a saved project on the canvas as a ghost. Drag it to move, or use its handles to rotate (`Shift` for 15° steps) and scale; it snaps to matching boundary edges. `R` rotates by 90°, `F` flips, `Enter` welds it in with walls along the shared edges and `Esc` cancels.
+
 **Symmetry**: D1, D2, Cn and Dn modes. Edits are mirrored across the mesh.
 
 **Knot styling**

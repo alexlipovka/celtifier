@@ -53,6 +53,32 @@ function layOnTarget(placement: StampPlacement, edge: PlacedEdge, target: Outlin
   };
 }
 
+function midpointGrid(target: BoundaryOutline, cellSize: number): PointGrid<OutlineEdge> {
+  return new PointGrid(target.edges, (e) => midpoint(e.a, e.b), cellSize);
+}
+
+function sharedEdges(
+  target: BoundaryOutline,
+  targetMids: PointGrid<OutlineEdge>,
+  stamp: BoundaryOutline,
+  placement: StampPlacement,
+): OutlineEdge[] {
+  const eps = coincidenceTolerance(target.shortestEdge, stamp.shortestEdge * placement.scale);
+  return placeEdges(stamp, placement).flatMap((s) => {
+    const hit = targetMids.near(s.mid, eps).find(({ item: t }) => dist(s.a, t.b) <= eps && dist(s.b, t.a) <= eps);
+    return hit ? [hit.item] : [];
+  });
+}
+
+/** The target boundary edges the placed stamp runs along: the seams a weld would make. */
+export function findSharedEdges(
+  target: BoundaryOutline,
+  stamp: BoundaryOutline,
+  placement: StampPlacement,
+): OutlineEdge[] {
+  return sharedEdges(target, midpointGrid(target, target.shortestEdge), stamp, placement);
+}
+
 /**
  * The placement that lays a stamp boundary edge on a target one with its midpoint within `tolerance`:
  * the one sharing the most boundary edges, then the nearest.
@@ -63,7 +89,7 @@ export function findStampSnap(
   placement: StampPlacement,
   tolerance: number,
 ): StampPlacement | null {
-  const targetMids = new PointGrid(target.edges, (e) => midpoint(e.a, e.b), Math.max(tolerance, target.shortestEdge));
+  const targetMids = midpointGrid(target, Math.max(tolerance, target.shortestEdge));
   const candidates = placeEdges(stamp, placement)
     .flatMap((edge) => targetMids.near(edge.mid, tolerance).map(({ item, distance }) => ({ edge, target: item, distance })))
     .sort((p, q) => p.distance - q.distance);
@@ -76,10 +102,7 @@ export function findStampSnap(
     if (snapped === null) {
       continue;
     }
-    const eps = coincidenceTolerance(target.shortestEdge, stamp.shortestEdge * snapped.scale);
-    const shared = placeEdges(stamp, snapped).filter((s) =>
-      targetMids.near(s.mid, eps).some(({ item: t }) => dist(s.a, t.b) <= eps && dist(s.b, t.a) <= eps),
-    ).length;
+    const shared = sharedEdges(target, targetMids, stamp, snapped).length;
     if (shared > bestShared) {
       best = snapped;
       bestShared = shared;

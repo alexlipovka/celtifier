@@ -22,6 +22,15 @@ export interface ResolveSnapOptions {
   readonly allowVertexSnap?: boolean;
 }
 
+/** `p` on the nearest grid intersection, or as it is with grid snap off. */
+export function snapToGrid(p: Vec2, ui: SnapUiSettings): Vec2 {
+  if (!ui.gridSnapEnabled || ui.gridSpacing <= 0) {
+    return { x: normalizeZero(p.x), y: normalizeZero(p.y) };
+  }
+  const s = ui.gridSpacing;
+  return { x: normalizeZero(Math.round(p.x / s) * s), y: normalizeZero(Math.round(p.y / s) * s) };
+}
+
 /**
  * Resolve cursor snapping against mesh vertices (in screen pixels) and grid lines (in world units).
  * Screen-px vertex snapping always takes precedence over grid snapping when both are enabled.
