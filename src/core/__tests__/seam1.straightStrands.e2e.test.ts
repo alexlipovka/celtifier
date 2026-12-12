@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import {
   CORNER_STYLES,
   CROSSING_ANGLE_MODES,
+  EXTRUSION_PROFILES,
+  MESH_QUALITIES,
   bridgeSegments,
   buildKnotFabricationOutlines,
   buildKnotGeometry,
@@ -76,6 +78,34 @@ function foldedTopArea(mesh: TriangleMesh): number {
     }
   }
   return folded;
+}
+
+type Point3d = ReturnType<typeof vertex>;
+
+/** The shell's cross-sections in order; the first face joins vertices 0 and 1 to the start of the second ring. */
+function sweepRings(mesh: TriangleMesh): Point3d[][] {
+  const size = mesh.indices[2]!;
+  return Array.from({ length: mesh.positions.length / 3 / size }, (_, r) => Array.from({ length: size }, (_, k) => vertex(mesh, r * size + k)));
+}
+
+/** Faces whose normal points at the middle of the ribbon between the two cross-sections they join. */
+function inwardFaceCount(mesh: TriangleMesh): number {
+  const rings = sweepRings(mesh);
+  const facesPerSection = 2 * rings[0]!.length;
+  const mean = (points: readonly Point3d[], axis: "x" | "y" | "z"): number => points.reduce((sum, p) => sum + p[axis], 0) / points.length;
+  const middles = rings.map((ring, r) => {
+    const both = [...ring, ...rings[(r + 1) % rings.length]!];
+    return { x: mean(both, "x"), y: mean(both, "y"), z: mean(both, "z") };
+  });
+  let inward = 0;
+  for (let t = 0; t < mesh.indices.length / 3; t++) {
+    const [a, b, c] = [0, 1, 2].map((k) => vertex(mesh, mesh.indices[t * 3 + k]!)) as [Point3d, Point3d, Point3d];
+    const middle = middles[Math.floor(t / facesPerSection)]!;
+    const [ux, uy, uz, vx, vy, vz] = [b.x - a.x, b.y - a.y, b.z - a.z, c.x - a.x, c.y - a.y, c.z - a.z];
+    const outward = (uy * vz - uz * vy) * (a.x - middle.x) + (uz * vx - ux * vz) * (a.y - middle.y) + (ux * vy - uy * vx) * (a.z - middle.z);
+    if (outward < 0) inward++;
+  }
+  return inward;
 }
 
 /** Heights of a flat-profile shell within `radius` of `p`, for the pass there that runs along `along` rather than `other`. */
@@ -198,30 +228,47 @@ describe("Seam 1 E2E — straight strand style", () => {
     });
   }
 
-  for (const sectors of [7, 12]) {
-    test(`${sectors}-sector polar ring, automatic: 3D ribbons keep a full outer corner where they turn along a wall`, () => {
-      const mesh = generatePolarRingMesh({ rings: 3, sectors });
+  for (const [name, makeMesh] of [
+    ["stretched matrix", () => generateMatrixMesh({ rows: 4, cols: 4, width: 600, height: 300 })],
+    ["tall matrix", () => generateMatrixMesh({ rows: 5, cols: 3, width: 200, height: 700 })],
+    ...[7, 12, 16, 24].map((sectors) => [`${sectors}-sector polar ring`, () => generatePolarRingMesh({ rings: 3, sectors })] as const),
+  ] as const) for (const profile of EXTRUSION_PROFILES) {
+    test(`${name}, automatic, ${profile} profile: 3D ribbons stay full and unfolded where they turn along a wall`, () => {
+      const mesh = makeMesh();
       const topology = solveKnot(mesh);
-      const geometry = buildKnotGeometry(mesh, topology, { strandStyle: "straight", crossingAngleMode: "auto", ribbonWidth: 10 });
-      const shells = new Map(
-        buildKnotMesh3d(geometry, { topology, profile: "flat", quality: "standard" }).strands.map((s) => [s.strandId, s.shells[0]!]),
-      );
-      topology.strands.forEach(({ id, steps }, s) => {
-        const { segments, stepEndSegmentIndices: ends } = geometry.strands[s]!;
-        const shell = shells.get(id)!;
-        const vertices = Array.from({ length: shell.positions.length / 3 }, (_, v) => vertex(shell, v));
-        steps.forEach((step, i) => {
-          if (step.transition !== "wall") return;
-          const intoWall = segments[ends![i]! - 1]!;
-          const bend = intoWall.p3;
-          const before = cubicBezierTangent(intoWall, 1);
-          const after = cubicBezierTangent(segments[ends![i]!]!, 0);
-          const halfTurn = Math.acos(dot(before, after)) / 2;
-          const outward = scale(sub(before, after), 1 / (2 * Math.sin(halfTurn)));
-          const reach = Math.max(...vertices.filter((v) => dist(v, bend) < 8).map((v) => dot(sub(v, bend), outward)));
-          expect(reach).toBeGreaterThan(5 / Math.cos(halfTurn) - 0.01);
+      for (const ribbonWidth of [6, 10, 14]) for (const quality of MESH_QUALITIES) {
+        const geometry = buildKnotGeometry(mesh, topology, { strandStyle: "straight", crossingAngleMode: "auto", ribbonWidth });
+        const shells = new Map(buildKnotMesh3d(geometry, { topology, profile, quality }).strands.map((s) => [s.strandId, s.shells[0]!]));
+        topology.strands.forEach(({ id, steps }, s) => {
+          const { segments, stepEndSegmentIndices: ends } = geometry.strands[s]!;
+          const shell = shells.get(id)!;
+          const rings = sweepRings(shell);
+          steps.forEach((step, i) => {
+            if (step.transition !== "wall") return;
+            const nextStep = (i + 1) % steps.length;
+            const turns = [ends![i]!, ends![nextStep]!].map((seg) => [segments[seg - 1]!, segments[seg]!] as const);
+            for (const [from, to] of turns) {
+              const bend = to.p0;
+              const before = cubicBezierTangent(from, 1);
+              const after = cubicBezierTangent(to, 0);
+              if (Math.abs(cross(before, after)) < 1e-3) continue;
+              const halfTurn = Math.acos(dot(before, after)) / 2;
+              const outward = scale(sub(before, after), 1 / (2 * Math.sin(halfTurn)));
+              const nearby = rings.filter((ring) => ring.some((v) => dist(v, bend) < ribbonWidth * 1.1));
+              const reach = Math.max(...nearby.flat().filter((v) => dist(v, bend) < ribbonWidth).map((v) => dot(sub(v, bend), outward)));
+              expect(reach).toBeGreaterThan((ribbonWidth / 2) / Math.cos(halfTurn) - 0.01);
+              for (const ring of nearby) {
+                expect(Math.max(...ring.flatMap((a) => ring.map((b) => dist(a, b))))).toBeGreaterThan(ribbonWidth * 0.95);
+              }
+            }
+          });
+          if (profile === "flat" && quality !== "fine") {
+            assertStrictClosedManifold(shell);
+            expect(foldedTopArea(shell)).toBeLessThan(1e-6);
+          }
+          expect(inwardFaceCount(shell)).toBe(0);
         });
-      });
+      }
     });
   }
 

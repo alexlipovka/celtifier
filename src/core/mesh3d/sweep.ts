@@ -11,6 +11,8 @@ import {
 import type { CubicBezier, Vec2 } from "../math/index.ts";
 import { resolveBridgeSegmentIndices, stepCount, stepSegmentRange } from "../ribbon/index.ts";
 import type { KnotGeometry } from "../ribbon/index.ts";
+import { miterSection, planBendSections } from "./bends.ts";
+import type { Bend, BendRun, BendSection } from "./bends.ts";
 import type { MeshQualityConfig } from "./params.ts";
 import { buildCrossSectionProfile, type ProfileVertex2d } from "./profiles.ts";
 import type { BoundingBox3d, ExtrusionProfile, TriangleMesh } from "./types.ts";
@@ -387,12 +389,76 @@ function buildCornerFilletSamples(
   return out;
 }
 
+type CornerKind =
+  | { readonly type: "smooth" }
+  | { readonly type: "miter"; readonly ring: SweepRing }
+  | { readonly type: "fillet"; readonly trimIn: number; readonly trimOut: number; readonly corner: SpanSample };
+
+/** Share of a straight strand's span that a corner with a fillet keeps clear of the next bend. */
+const FILLET_RESERVE_RATIO = 0.55;
+
+function toMiterRing({ center, lateral }: BendSection, z: number): SweepRing {
+  return { cx: center.x, cy: center.y, cz: z, nx: lateral.x, ny: lateral.y, bx: 0, by: 0, bz: 1, isMiter: true, widthScale: 1 };
+}
+
+/** The bend at the start of span `j`, or null where the strand runs on smoothly. */
+function bendAt(rawSpans: readonly (readonly SpanSample[])[], j: number): Bend | null {
+  const sIn = rawSpans[(j - 1 + rawSpans.length) % rawSpans.length]!;
+  const endIn = sIn[sIn.length - 1]!;
+  const startOut = rawSpans[j]![0]!;
+  const tInLen = Math.hypot(endIn.tx, endIn.ty) || 1;
+  const tOutLen = Math.hypot(startOut.tx, startOut.ty) || 1;
+  const tangentIn = { x: endIn.tx / tInLen, y: endIn.ty / tInLen };
+  const tangentOut = { x: startOut.tx / tOutLen, y: startOut.ty / tOutLen };
+  if (bendCos({ tangentIn, tangentOut }) >= CORNER_COS_THRESHOLD) {
+    return null;
+  }
+  return { point: { x: startOut.x, y: startOut.y }, tangentIn, tangentOut };
+}
+
+function bendCos({ tangentIn, tangentOut }: Pick<Bend, "tangentIn" | "tangentOut">): number {
+  return clamp(tangentIn.x * tangentOut.x + tangentIn.y * tangentOut.y, -1, 1);
+}
+
+/** Sections for every bend of a strand planned together, so that runs shorter than the ribbon is wide stay clean. */
+function planStrandBends(
+  bends: readonly (Bend | null)[],
+  spanLengths: readonly number[],
+  halfWidth: number,
+): (BendSection | null)[] {
+  const n = bends.length;
+  const corners = bends.flatMap((bend, j) => (bend ? [j] : []));
+  const runs = corners.map((j, i): BendRun => {
+    const prev = corners[(i - 1 + corners.length) % corners.length]!;
+    let length = 0;
+    for (let k = prev; length === 0 || k !== j; k = (k + 1) % n) {
+      length += spanLengths[k]!;
+    }
+    return {
+      length,
+      reservedAtStart: FILLET_RESERVE_RATIO * spanLengths[prev]!,
+      reservedAtEnd: FILLET_RESERVE_RATIO * spanLengths[(j - 1 + n) % n]!,
+    };
+  });
+  const planned = planBendSections(
+    corners.map((j) => (Math.acos(bendCos(bends[j]!)) <= MITER_MAX_ANGLE_RAD ? bends[j]! : null)),
+    runs,
+    halfWidth,
+  );
+  const sections = new Array<BendSection | null>(n).fill(null);
+  corners.forEach((j, i) => {
+    sections[j] = planned[i]!;
+  });
+  return sections;
+}
+
 function buildSweepRingsForStrand(
   strand: StrandCurve,
   zTargets: readonly number[],
   ribbonWidth: number,
   halfThickness: number,
   quality: MeshQualityConfig,
+  planBends: boolean,
 ): SweepRing[] {
   const n = strand.segments.length;
   const chordTol = Math.max(1e-6, ribbonWidth * quality.chordRatio);
@@ -409,136 +475,78 @@ function buildSweepRingsForStrand(
 
   const maxLateralReach = ribbonWidth * 0.5;
   const spanLengths = rawSpans.map(spanArcLength);
+  const bends = rawSpans.map((_, j) => bendAt(rawSpans, j));
+  const planned = planBends ? planStrandBends(bends, spanLengths, maxLateralReach) : [];
 
-  // Determine corner handling at each junction `j` (between end of span `j-1` and start of span `j`).
-  type CornerKind =
-    | { readonly type: "smooth" }
-    | {
-        readonly type: "miter";
-        readonly ring: SweepRing;
-        readonly bisectX: number;
-        readonly bisectY: number;
-        readonly cornerX: number;
-        readonly cornerY: number;
-      }
-    | { readonly type: "fillet"; readonly trimIn: number; readonly trimOut: number; readonly corner: SpanSample };
-
-  const corners: CornerKind[] = new Array<CornerKind>(n);
-
-  for (let j = 0; j < n; j++) {
-    const prevIdx = (j - 1 + n) % n;
-    const sIn = rawSpans[prevIdx]!;
-    const sOut = rawSpans[j]!;
-    const endIn = sIn[sIn.length - 1]!;
-    const startOut = sOut[0]!;
-
-    const tInLen = Math.hypot(endIn.tx, endIn.ty) || 1;
-    const tInX = endIn.tx / tInLen;
-    const tInY = endIn.ty / tInLen;
-    const tOutLen = Math.hypot(startOut.tx, startOut.ty) || 1;
-    const tOutX = startOut.tx / tOutLen;
-    const tOutY = startOut.ty / tOutLen;
-
-    const cosTheta = clamp(tInX * tOutX + tInY * tOutY, -1, 1);
-    if (cosTheta >= CORNER_COS_THRESHOLD) {
-      corners[j] = { type: "smooth" };
-      continue;
+  // Corner handling at each junction `j` (between end of span `j-1` and start of span `j`).
+  const corners = bends.map((bend, j): CornerKind => {
+    if (!bend) {
+      return { type: "smooth" };
     }
-
-    const turnAngle = Math.acos(cosTheta);
-    const lenIn = spanLengths[prevIdx]!;
+    const corner = rawSpans[j]![0]!;
+    const section = planned[j];
+    if (section) {
+      return { type: "miter", ring: toMiterRing(section, corner.z) };
+    }
+    const turnAngle = Math.acos(bendCos(bend));
+    const lenIn = spanLengths[(j - 1 + n) % n]!;
     const lenOut = spanLengths[j]!;
-
     if (turnAngle <= MITER_MAX_ANGLE_RAD) {
-      const bx = tInX + tOutX;
-      const by = tInY + tOutY;
-      const bLen = Math.hypot(bx, by);
-      const bisectX = bx / bLen;
-      const bisectY = by / bLen;
-
-      const nInX = -tInY;
-      const nInY = tInX;
-      const nOutX = -tOutY;
-      const nOutY = tOutX;
-      const denom = 1 + cosTheta;
-      const mNx = (nInX + nOutX) / denom;
-      const mNy = (nInY + nOutY) / denom;
-
       // Check how much span remains behind/ahead of the miter plane
       const minClearance = Math.max(1e-4 * ribbonWidth, maxLateralReach * Math.tan(turnAngle * 0.5) * 1.05);
       if (minClearance <= 0.45 * lenIn && minClearance <= 0.45 * lenOut) {
-        corners[j] = {
-          type: "miter",
-          ring: {
-            cx: startOut.x,
-            cy: startOut.y,
-            cz: startOut.z,
-            nx: mNx,
-            ny: mNy,
-            bx: 0,
-            by: 0,
-            bz: 1,
-            isMiter: true,
-            widthScale: 1,
-          },
-          bisectX,
-          bisectY,
-          cornerX: startOut.x,
-          cornerY: startOut.y,
-        };
-        continue;
+        return { type: "miter", ring: toMiterRing(miterSection(bend), corner.z) };
       }
     }
-
     const trimIn = Math.min(0.35 * lenIn, Math.max(0.25 * maxLateralReach, 0.08 * lenIn));
     const trimOut = Math.min(0.35 * lenOut, Math.max(0.25 * maxLateralReach, 0.08 * lenOut));
-    corners[j] = { type: "fillet", trimIn, trimOut, corner: startOut };
-  }
+    return { type: "fillet", trimIn, trimOut, corner };
+  });
 
   // Trim spans according to junction rules
   const trimmedSpans: SpanSample[][] = rawSpans.map((s) => s.slice());
+  planned.forEach((section, j) => {
+    for (let k = j; section?.fansToNext && (k === j || !bends[k]); k = (k + 1) % n) {
+      trimmedSpans[k] = [];
+    }
+  });
   for (let j = 0; j < n; j++) {
     const corner = corners[j]!;
     const prevIdx = (j - 1 + n) % n;
     if (corner.type === "miter") {
-      // Remove samples near corner whose lateral envelope crosses the miter plane
-      const { bisectX, bisectY, cornerX, cornerY } = corner;
+      const { ring } = corner;
+      const lateralLen = Math.hypot(ring.nx, ring.ny);
+      const planeX = ring.ny / lateralLen;
+      const planeY = -ring.nx / lateralLen;
       const planeEps = 1e-4 * ribbonWidth;
       // Only a bend inside a step can sit on a slope, where rings lean toward the miter plane.
       const leanReach = ramps[j]!.u0 > 0 ? halfThickness : 0;
-      const ringReach = (frame: SweepRing): number =>
-        maxLateralReach * Math.abs(frame.nx * bisectX + frame.ny * bisectY) +
-        leanReach * Math.abs(frame.bx * bisectX + frame.by * bisectY);
-
-      const prevSpan = trimmedSpans[prevIdx]!;
-      while (prevSpan.length > 1) {
-        const pt = prevSpan[prevSpan.length - 1]!;
+      const isClear = (pt: SpanSample, travel: 1 | -1): boolean => {
         const frame = makeFrameFromTangent(pt);
-        const signed = (pt.x - cornerX) * bisectX + (pt.y - cornerY) * bisectY;
-        const reach = ringReach(frame);
-        if (signed + reach >= -planeEps) {
-          prevSpan.pop();
-        } else {
-          break;
-        }
-      }
+        const ahead = travel * ((pt.x - ring.cx) * planeX + (pt.y - ring.cy) * planeY);
+        const reach =
+          maxLateralReach * Math.abs(frame.nx * planeX + frame.ny * planeY) +
+          leanReach * Math.abs(frame.bx * planeX + frame.by * planeY);
+        return ahead - reach > planeEps;
+      };
 
-      const nextSpan = trimmedSpans[j]!;
-      let headDrop = 0;
-      while (headDrop < nextSpan.length - 1) {
-        const pt = nextSpan[headDrop]!;
-        const frame = makeFrameFromTangent(pt);
-        const signed = (pt.x - cornerX) * bisectX + (pt.y - cornerY) * bisectY;
-        const reach = ringReach(frame);
-        if (signed - reach <= planeEps) {
-          headDrop++;
-        } else {
-          break;
+      /** Remove the samples next to the corner whose lateral envelope crosses the miter plane. */
+      const trimRun = (travel: 1 | -1): void => {
+        for (let k = travel === 1 ? j : prevIdx, left = n; left > 0; k = (k + travel + n) % n, left--) {
+          const span = trimmedSpans[k]!;
+          const farCorner = corners[travel === 1 ? (k + 1) % n : k]!;
+          const minKept = planBends && farCorner.type !== "fillet" ? 0 : 1;
+          while (span.length > minKept && !isClear(travel === 1 ? span[0]! : span[span.length - 1]!, travel)) {
+            if (travel === 1) span.shift();
+            else span.pop();
+          }
+          if (span.length > 0 || farCorner.type !== "smooth") {
+            break;
+          }
         }
-      }
-      if (headDrop > 0) {
-        trimmedSpans[j] = nextSpan.slice(headDrop);
-      }
+      };
+      trimRun(-1);
+      trimRun(1);
     } else if (corner.type === "fillet") {
       trimmedSpans[prevIdx] = trimSpanTail(trimmedSpans[prevIdx]!, corner.trimIn);
       trimmedSpans[j] = trimSpanHead(trimmedSpans[j]!, corner.trimOut);
@@ -585,9 +593,8 @@ function buildSweepRingsForStrand(
       }
     }
 
-    const startIdx = corner.type === "smooth" && j > 0 ? 1 : 0;
-    for (let k = startIdx; k < currSpan.length; k++) {
-      pushRing(makeFrameFromTangent(currSpan[k]!));
+    for (const sample of currSpan) {
+      pushRing(makeFrameFromTangent(sample));
     }
   }
 
@@ -686,6 +693,7 @@ function sweepRingsWithProfile(
 /**
  * Sweep closed 2-manifold triangle shells for a single strand curve.
  * Emits 1 shell for `"solid"` / `"outlined"` or 2 parallel rail shells for `"double"`.
+ * `planBends` fits close bends together; without it each corner only looks at the spans beside it.
  */
 export function sweepStrandMeshes(
   strand: StrandCurve,
@@ -696,9 +704,10 @@ export function sweepStrandMeshes(
   radialSegments: number,
   quality: MeshQualityConfig,
   railConfigs: readonly { readonly halfWidth: number; readonly uOffset: number }[],
+  planBends: boolean,
 ): TriangleMesh[] {
   const halfThickness = thickness * 0.5;
-  const rings = buildSweepRingsForStrand(strand, zTargets, ribbonWidth, halfThickness, quality);
+  const rings = buildSweepRingsForStrand(strand, zTargets, ribbonWidth, halfThickness, quality, planBends);
   if (rings.length < 3) {
     return [];
   }
