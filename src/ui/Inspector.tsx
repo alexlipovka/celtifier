@@ -27,6 +27,7 @@ import {
   ChevronRightIcon,
   InspectorToggleIcon,
 } from "./Icons.tsx";
+import { CapsulesSection } from "./CapsulesSection.tsx";
 import { ImageGeneratorControls } from "./ImageGeneratorControls.tsx";
 import { canMakeSingleStrand, closeSeamDoors, hasSeams, makeSingleStrand, openSeamDoors } from "./inspectorActions.ts";
 import { NumberField, Segmented } from "./inspectorControls.tsx";
@@ -581,6 +582,7 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
 
         <StampSection ctx={ctx} />
         <GeneratorControls ctx={ctx} fitToView={fitToView} />
+        <CapsulesSection ctx={ctx} />
 
         <RibbonSection ctx={ctx} />
         <AppearanceSection ctx={ctx} />

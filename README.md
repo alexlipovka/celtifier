@@ -34,6 +34,8 @@ Other shortcuts: `F` fit to view, `M` toggle mesh overlay, `G` toggle grid, `Ctr
 
 **Stamping**: *Stamp from file* places a saved project on the canvas as a ghost. Drag it to move, or use its handles to rotate (`Shift` for 15° steps) and scale; it snaps to matching boundary edges. `R` rotates by 90°, `F` flips, `Enter` welds it in with walls along the shared edges and `Esc` cancels.
 
+**Capsules**: *Capsules* in the inspector keeps motifs in the browser. Save the current design under a name or add a project file, then stamp, rename or delete it from the list. The library is separate from the project, so undo, loading and reset leave it alone.
+
 **Symmetry**: D1, D2, Cn and Dn modes. Edits are mirrored across the mesh.
 
 **Knot styling**
