@@ -105,6 +105,29 @@ function assertClosedManifold(mesh: TriangleMesh, minExpectedVolume = 0): void {
   expect(computeTriangleMeshSignedVolume(mesh)).toBeCloseTo(signedVolume6 / 6, 4);
 }
 
+interface FaceHit {
+  readonly z: number;
+  /** Whether a line going up enters the shell here. */
+  readonly enters: boolean;
+}
+
+/** Where the vertical line at (`x`, `y`) meets the triangle with corners at offsets `a`, `b` and `c` of `p`. */
+function hitTriangle(p: Float32Array, a: number, b: number, c: number, x: number, y: number): FaceHit | null {
+  const ax = p[a]! - x;
+  const ay = p[a + 1]! - y;
+  const bx = p[b]! - x;
+  const by = p[b + 1]! - y;
+  const cx = p[c]! - x;
+  const cy = p[c + 1]! - y;
+  const area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+  if (Math.abs(area) < 1e-7) return null;
+  const u = (bx * cy - by * cx) / area;
+  const v = (cx * ay - cy * ax) / area;
+  const w = 1 - u - v;
+  if (u < 0 || v < 0 || w < 0) return null;
+  return { z: u * p[a + 2]! + v * p[b + 2]! + w * p[c + 2]!, enters: area < 0 };
+}
+
 /** Solid intervals hit by a vertical line through (x, y), one per shell pass, sorted by bottom. */
 function materialLayersAt(
   shells: readonly TriangleMesh[],
@@ -119,20 +142,10 @@ function materialLayersAt(
       const a = indices[t]! * 3;
       const b = indices[t + 1]! * 3;
       const c = indices[t + 2]! * 3;
-      const ax = p[a]! - x;
-      const ay = p[a + 1]! - y;
-      const bx = p[b]! - x;
-      const by = p[b + 1]! - y;
-      const cx = p[c]! - x;
-      const cy = p[c + 1]! - y;
-      const area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
-      if (Math.abs(area) < 1e-7) continue;
-      const u = (bx * cy - by * cx) / area;
-      const v = (cx * ay - cy * ax) / area;
-      const w = 1 - u - v;
-      if (u < 0 || v < 0 || w < 0) continue;
-      const z = u * p[a + 2]! + v * p[b + 2]! + w * p[c + 2]!;
-      (area > 0 ? exits : entries).push(z);
+      // Most faces lie to one side of the line, and this runs for every probe.
+      if (p[a]! > x === p[b]! > x && p[b]! > x === p[c]! > x) continue;
+      const hit = hitTriangle(p, a, b, c, x, y);
+      if (hit) (hit.enters ? entries : exits).push(hit.z);
     }
     expect(entries).toHaveLength(exits.length);
     entries.sort((m, n) => m - n);
@@ -142,40 +155,37 @@ function materialLayersAt(
   return layers.sort((m, n) => m.bottom - n.bottom);
 }
 
-type FacePoint = Readonly<Record<"x" | "y" | "z", number>>;
-
 /** Points of a `step` grid where two shells share space, or one shell overlaps itself. */
 function findOverlaps(shells: readonly TriangleMesh[], step: number): { x: number; y: number }[] {
-  const columns = new Map<string, { x: number; y: number; faces: { z: number; enters: boolean }[] }>();
+  const columns = new Map<number, { x: number; y: number; hits: FaceHit[] }>();
   // Uneven offsets keep the grid off triangle edges.
   const [x0, y0] = [0.00713, 0.00379];
   for (const { positions: p, indices } of shells) {
     for (let t = 0; t < indices.length; t += 3) {
-      const [a, b, c] = [0, 1, 2].map((k) => {
-        const at = indices[t + k]! * 3;
-        return { x: p[at]!, y: p[at + 1]!, z: p[at + 2]! };
-      }) as [FacePoint, FacePoint, FacePoint];
-      const area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
-      if (Math.abs(area) < 1e-9) continue;
-      const [minX, maxX] = [Math.min(a.x, b.x, c.x), Math.max(a.x, b.x, c.x)];
-      const [minY, maxY] = [Math.min(a.y, b.y, c.y), Math.max(a.y, b.y, c.y)];
-      for (let i = Math.ceil((minX - x0) / step); i * step + x0 <= maxX; i++) {
-        for (let j = Math.ceil((minY - y0) / step); j * step + y0 <= maxY; j++) {
-          const [x, y] = [i * step + x0, j * step + y0];
-          const v = ((x - a.x) * (c.y - a.y) - (c.x - a.x) * (y - a.y)) / area;
-          const w = ((b.x - a.x) * (y - a.y) - (x - a.x) * (b.y - a.y)) / area;
-          if (v < 0 || w < 0 || v + w > 1) continue;
-          const column = columns.get(`${i},${j}`) ?? { x, y, faces: [] };
-          columns.set(`${i},${j}`, column);
-          column.faces.push({ z: a.z + v * (b.z - a.z) + w * (c.z - a.z), enters: area < 0 });
+      const a = indices[t]! * 3;
+      const b = indices[t + 1]! * 3;
+      const c = indices[t + 2]! * 3;
+      const maxX = Math.max(p[a]!, p[b]!, p[c]!);
+      const maxY = Math.max(p[a + 1]!, p[b + 1]!, p[c + 1]!);
+      const firstRow = Math.ceil((Math.min(p[a + 1]!, p[b + 1]!, p[c + 1]!) - y0) / step);
+      for (let i = Math.ceil((Math.min(p[a]!, p[b]!, p[c]!) - x0) / step); i * step + x0 <= maxX; i++) {
+        for (let j = firstRow; j * step + y0 <= maxY; j++) {
+          const x = i * step + x0;
+          const y = j * step + y0;
+          const hit = hitTriangle(p, a, b, c, x, y);
+          if (!hit) continue;
+          const key = i * 1e6 + j;
+          const column = columns.get(key);
+          if (column) column.hits.push(hit);
+          else columns.set(key, { x, y, hits: [hit] });
         }
       }
     }
   }
   return [...columns.values()]
-    .filter(({ faces }) => {
+    .filter(({ hits }) => {
       let depth = 0;
-      return faces.sort((m, n) => m.z - n.z).some(({ enters }) => (depth += enters ? 1 : -1) > 1);
+      return hits.sort((m, n) => m.z - n.z).some(({ enters }) => (depth += enters ? 1 : -1) > 1);
     })
     .map(({ x, y }) => ({ x, y }));
 }
