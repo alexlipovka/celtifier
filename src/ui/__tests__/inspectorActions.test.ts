@@ -220,6 +220,20 @@ describe("Fit Width", () => {
     expect(ctx.ui.getState().warningMessage).toBeNull();
   });
 
+  test("sets a width on a knot with a cut edge", () => {
+    const mesh = generateMatrixMesh({ rows: 3, cols: 4, width: 400, height: 120 });
+    mesh.setEdgeCut(mesh.getEdges().find((e) => mesh.isBoundaryEdge(e.id))!.id, true);
+    const { ctx, width, steps, visiblePinch } = matrixContext(40);
+    const ribbon = { ...createInitialProject().ribbon, strandStyle: "straight", cornerStyle: "sharp" } as const;
+    ctx.doc.getState().replaceProjectAndClearHistory(meshToProjectData(mesh, ribbon));
+    expect(ctx.doc.getState().getDerived().topology.openStrandCount).toBe(1);
+
+    fitRibbonWidthToMesh(ctx);
+    expect(width()).not.toBe(ribbon.ribbonWidth);
+    expect(steps()).toBe(1);
+    expect(visiblePinch()).not.toBeNull();
+  });
+
   test("makeSingleStrand reduces closed loops into open strands without warning on single component", () => {
     const mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 200, height: 200 });
     const boundary = mesh.getEdges().filter((e) => mesh.isBoundaryEdge(e.id));

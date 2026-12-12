@@ -75,7 +75,10 @@ export function cropTopology(
         run.push(closed ? i % all.length : i);
       }
       const strandId = `${id}/${start}`;
-      run.forEach((step, stepIndex) => placeOf[s]!.set(step, { strandId, stepIndex }));
+      const stopsShort = !closed && run[run.length - 1] !== all.length - 1;
+      // A crossing needs the step after it, which a piece ending short of the strand's real end lacks.
+      const crossable = stopsShort ? run.slice(0, -1) : run;
+      crossable.forEach((step, stepIndex) => placeOf[s]!.set(step, { strandId, stepIndex }));
       croppedStrands.push(
         closed
           ? { id: strandId, steps: run.map((step) => all[step]!), closed: true }
