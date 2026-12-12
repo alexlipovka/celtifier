@@ -25,7 +25,7 @@ export function withProjectEdgeState(project: ProjectData, pair: VertexPair, sta
       return entry;
     }
     changed = true;
-    return { vertices: entry.vertices, state };
+    return { vertices: entry.vertices, state, ...(entry.seam ? { seam: true as const } : {}) };
   });
   if (!found) {
     changed = true;
@@ -78,9 +78,8 @@ export function withProjectEdgeChirality(
       return entry;
     }
     changed = true;
-    return chirality === "right"
-      ? { vertices: entry.vertices, state: "cross" as const, chirality: "right" as const }
-      : { vertices: entry.vertices, state: "cross" as const };
+    const { chirality: _previous, ...rest } = entry;
+    return chirality === "right" ? { ...rest, chirality } : rest;
   });
   if (!found) {
     if (chirality === "left") {
@@ -90,6 +89,23 @@ export function withProjectEdgeChirality(
     edgeStates.push({ vertices: [pair[0], pair[1]], state: "cross", chirality: "right" });
   }
   return changed ? { ...project, edgeStates } : project;
+}
+
+/** Mark the edges `pairs` as welded seams, keeping their states; throws on a boundary or missing edge. */
+export function withProjectSeams(project: ProjectData, pairs: readonly VertexPair[]): ProjectData {
+  const mesh = projectDataToMesh(project);
+  let changed = false;
+  for (const [a, b] of pairs) {
+    const edge = mesh.findEdgeBetween(a, b);
+    if (edge === null) {
+      throw new Error(`Cannot mark a seam on non-existent edge [${a}, ${b}]`);
+    }
+    if (!edge.seam) {
+      mesh.setEdgeSeam(edge.id, true);
+      changed = true;
+    }
+  }
+  return changed ? withMesh(project, mesh) : project;
 }
 
 /** Set (or clear with `null`) the corner override of the vertex `vertexId`. */

@@ -1,14 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { HalfEdgeMesh, generateMatrixMesh, meshToProjectData } from "../../core/index.ts";
-import { EditorToolController, createEditorContext, getVisibleWidthPinch } from "../../editor/index.ts";
+import { EditorToolController, createEditorContext, getVisibleWidthPinch, withProjectSeams } from "../../editor/index.ts";
 import { createInitialProject } from "../../editor/pipeline.ts";
 import {
   canMakeSingleStrand,
   centerSymmetryOnMesh,
+  closeSeamDoors,
   countCornerOverrides,
   findStrandIndex,
   fitRibbonWidthToMesh,
+  hasSeams,
   makeSingleStrand,
+  openSeamDoors,
   subdivideMesh,
 } from "../inspectorActions.ts";
 
@@ -99,6 +102,51 @@ describe("inspector actions", () => {
     };
     expect(countCornerOverrides(styled)).toBe(3);
     expect(countCornerOverrides({ ...styled, vertexCornerOverrides: undefined })).toBe(1);
+  });
+});
+
+describe("seam doors", () => {
+  function allWalls(project = createInitialProject()) {
+    return { ...project, edgeStates: project.edgeStates.map((e) => ({ ...e, state: "wall" as const })) };
+  }
+
+  test("seam controls apply only to a project with seams", () => {
+    const project = createInitialProject();
+    expect(hasSeams(project)).toBe(false);
+    expect(hasSeams(withProjectSeams(project, [project.edgeStates[0]!.vertices]))).toBe(true);
+  });
+
+  test("opening enough doors leaves one strand and no warning; closing restores the walls", () => {
+    const project = allWalls();
+    const ctx = createEditorContext(withProjectSeams(project, project.edgeStates.map((e) => e.vertices)));
+    openSeamDoors(ctx);
+    expect(ctx.doc.getState().getDerived().topology.loopCount).toBe(1);
+    expect(ctx.ui.getState().warningMessage).toBeNull();
+
+    closeSeamDoors(ctx);
+    expect(ctx.doc.getState().getDerived().topology.loopCount).toBe(12);
+  });
+
+  test("says how many strands remain when the seams cannot join them all, even if nothing flips", () => {
+    const project = allWalls();
+    const ctx = createEditorContext(withProjectSeams(project, [project.edgeStates[0]!.vertices]));
+    openSeamDoors(ctx);
+    expect(ctx.ui.getState().warningMessage).toContain("11 strands");
+
+    ctx.ui.getState().clearWarning();
+    openSeamDoors(ctx);
+    expect(ctx.ui.getState().warningMessage).toContain("11 strands");
+    closeSeamDoors(ctx);
+    expect(ctx.ui.getState().warningMessage).toBeNull();
+  });
+
+  test("blames disconnected parts when every part is already one strand", () => {
+    const mesh = generateMatrixMesh({ rows: 1, cols: 5, width: 500, height: 100, margin: 0 });
+    mesh.deleteFace(mesh.getFaces().find((f) => mesh.getFaceCentroid(f.id).x === 250)!.id);
+    const project = allWalls(meshToProjectData(mesh));
+    const ctx = createEditorContext(withProjectSeams(project, project.edgeStates.map((e) => e.vertices)));
+    openSeamDoors(ctx);
+    expect(ctx.ui.getState().warningMessage).toContain("2 disconnected parts");
   });
 });
 

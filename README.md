@@ -39,6 +39,7 @@ Other shortcuts: `F` fit to view, `M` toggle mesh overlay, `G` toggle grid, `Ctr
 - Corner styles (Round, Sharp, Pike, Pinched, Arc, Bevel), set project-wide, per edge or per vertex, plus a stroke corner join.
 - Strand palettes, per-strand colors, ink and background colors, and light/dark/system theme.
 - **Make Single Strand** button: flips edges until the knot is one continuous strand.
+- **Open doors** / **Close doors** buttons, on projects with welded seams: join the pieces through their seams only, or wall the seams up again.
 - **Fit Width** button: sets the widest ribbon that clears mesh vertices and neighbouring strands, and rings the spot that limits it.
 
 **3D view**: Extrudes the knot with Flat, Bevel, Dome or Tube profiles, a raised weave at crossings, and an optional baseplate (silhouette, rectangle or circle).

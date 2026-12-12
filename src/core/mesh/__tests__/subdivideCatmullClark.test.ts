@@ -226,4 +226,17 @@ describe("subdivideCatmullClark", () => {
       subdivideCatmullClark(mesh, { boundaryMode: "bogus" as unknown as "smooth" }),
     ).toThrow();
   });
+
+  test("both halves of a seam stay seams and no other edge becomes one", () => {
+    const mesh = generateMatrixMesh({ rows: 1, cols: 3, width: 300, height: 100, margin: 0 });
+    const seam = mesh.findNearestEdge({ x: 100, y: 50 })!.edge.id;
+    mesh.setEdgeState(seam, "wall");
+    mesh.setEdgeSeam(seam, true);
+
+    const out = subdivideCatmullClark(mesh);
+
+    const seams = out.getEdges().filter((e) => e.seam);
+    expect(seams.map((e) => e.id).sort()).toEqual([edgeAt(out, 100, 25), edgeAt(out, 100, 75)].sort());
+    expect(seams.every((e) => e.state === "wall")).toBe(true);
+  });
 });

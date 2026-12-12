@@ -35,6 +35,8 @@ export interface ProjectEdgeState {
   readonly vertices: VertexPair;
   readonly state: EdgeState;
   readonly chirality?: CrossingChirality;
+  /** Present on welded seams; independent of `state`. */
+  readonly seam?: true;
 }
 
 export interface ProjectCornerOverride {
@@ -317,10 +319,14 @@ function validateProjectStructure(raw: unknown): ProjectData {
     }
     const state = item.state as EdgeState;
     const chirality = validateEdgeChirality(state, item.chirality, `edgeStates[${i}]`);
+    if (item.seam !== undefined && typeof item.seam !== "boolean") {
+      throw new Error(`edgeStates[${i}].seam must be a boolean`);
+    }
     edgeStates.push({
       vertices: [vA, vB],
       state,
       ...(chirality === "right" ? { chirality: "right" as const } : {}),
+      ...(item.seam ? { seam: true as const } : {}),
     });
   }
 
@@ -384,6 +390,7 @@ export function meshToProjectData(
       vertices: [v0.id, v1.id],
       state: edge.state,
       ...(edge.state === "cross" && edge.chirality === "right" ? { chirality: "right" as const } : {}),
+      ...(edge.seam ? { seam: true as const } : {}),
     });
   }
 
@@ -436,6 +443,9 @@ function buildMeshFromValidatedProject(validated: ProjectData): HalfEdgeMesh {
     mesh.setEdgeState(edge.id, entry.state);
     if (entry.state === "cross" && entry.chirality === "right") {
       mesh.setEdgeChirality(edge.id, "right");
+    }
+    if (entry.seam) {
+      mesh.setEdgeSeam(edge.id, true);
     }
   }
   for (const entry of validated.cornerOverrides) {
