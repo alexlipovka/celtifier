@@ -1,5 +1,6 @@
 export {
   approxCubicBezierLength,
+  collectFlatParams,
   cubicBezierBounds,
   cubicBezierMaxDeviationSq,
   cubicBezierTangent,
@@ -15,6 +16,7 @@ export {
   pointInPolygon,
   signedArea,
 } from "./polygon.ts";
+export { clamp } from "./scalar.ts";
 export {
   closestPointOnSegment,
   intersectionFraction,

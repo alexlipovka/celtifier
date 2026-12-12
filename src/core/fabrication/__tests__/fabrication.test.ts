@@ -459,7 +459,7 @@ function sampleCutGaps(interlaced: InterlacedKnotGeometry): Vec2[] {
   const samples: Vec2[] = [];
   for (const rail of interlaced.rails) {
     for (const crossing of rail.subCrossings.filter((s) => s.parity === "under")) {
-      const bridge = interlaced.bridges[crossing.otherBridgeIndex!]!;
+      const bridge = interlaced.bridges[crossing.bridgeIndex]!;
       const over = interlaced.railsByStrand.get(bridge.overStrandId)![bridge.overSide === 1 ? 0 : 1];
       const others = interlaced.rails.filter((r) => r !== rail && r !== over);
       const reach = (2 * railHalfWidth + effectiveGap) / Math.max(0.25, crossing.sinCross);

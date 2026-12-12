@@ -10,6 +10,7 @@ import {
   generatePrimeKnotMesh,
 } from "../../generators/index.ts";
 import { solveKnot } from "../../knot/index.ts";
+import type { CrossingParity } from "../../knot/index.ts";
 import { cross, dist, dot, pointToSegmentDistance, sub } from "../../math/index.ts";
 import type { Vec2 } from "../../math/index.ts";
 import {
@@ -72,14 +73,12 @@ describe("buildInterlacedRailGeometry — zero crossings", () => {
       expect(rail.subCrossings).toEqual([]);
       expect(rail.points.length).toBeGreaterThan(8);
       expect(rail.arcLengths).toHaveLength(rail.points.length);
-      expect(rail.centerArcLengths).toHaveLength(rail.points.length);
       expect(rail.arcLengths[0]).toBe(0);
       for (let i = 1; i < rail.points.length; i++) {
         expect(rail.arcLengths[i]!).toBeCloseTo(
           rail.arcLengths[i - 1]! + dist(rail.points[i - 1]!, rail.points[i]!),
           6,
         );
-        expect(rail.centerArcLengths[i]!).toBeGreaterThanOrEqual(rail.centerArcLengths[i - 1]! - 1e-9);
       }
     }
 
@@ -167,9 +166,7 @@ function assertValidInterlacedWeave(
 
       if (cur.parity === "over") {
         totalOver++;
-        expect(cur.bridgeIndex).toBeDefined();
-        expect(cur.otherBridgeIndex).toBeUndefined();
-        const bridge = result.bridges[cur.bridgeIndex!]!;
+        const bridge = result.bridges[cur.bridgeIndex]!;
         expect(bridge.overStrandId).toBe(rail.strandId);
         expect(bridge.overSide).toBe(rail.side);
         expect(bridge.edgeId).toBe(cur.edgeId);
@@ -178,9 +175,7 @@ function assertValidInterlacedWeave(
         expect(minDistToClosedPolyline(cur.point, bridge.points)).toBeLessThan(1e-4);
       } else {
         totalUnder++;
-        expect(cur.otherBridgeIndex).toBeDefined();
-        expect(cur.bridgeIndex).toBeUndefined();
-        const bridge = result.bridges[cur.otherBridgeIndex!]!;
+        const bridge = result.bridges[cur.bridgeIndex]!;
         expect(bridge.underStrandId).toBe(rail.strandId);
         expect(bridge.underSide).toBe(rail.side);
         expect(bridge.edgeId).toBe(cur.edgeId);
@@ -268,11 +263,6 @@ describe("buildInterlacedRailGeometry — knots & links", () => {
           for (const pt of rail.points) {
             expect(Number.isFinite(pt.x)).toBe(true);
             expect(Number.isFinite(pt.y)).toBe(true);
-          }
-          for (let i = 1; i < rail.centerArcLengths.length; i++) {
-            expect(rail.centerArcLengths[i]!).toBeGreaterThanOrEqual(
-              rail.centerArcLengths[i - 1]! - 1e-9,
-            );
           }
         }
       }
@@ -370,7 +360,7 @@ describe("buildInterlacedRailGeometry — knots & links", () => {
           const prevHalo = (railHalfWidth + effectiveGap) / Math.max(0.25, prevUnder.sinCross);
           const nextHalo = (railHalfWidth + effectiveGap) / Math.max(0.25, nextUnder.sinCross);
 
-          const bridge = interlaced.bridges[sub.bridgeIndex!]!;
+          const bridge = interlaced.bridges[sub.bridgeIndex]!;
           let bridgeLen = 0;
           let reachPrev = 0;
           let reachNext = 0;
@@ -430,13 +420,13 @@ describe("buildInterlacedRailGeometry — bridge cuts", () => {
       let uncut = 0;
       bridges.forEach((bridge, bridgeIndex) => {
         // Over and under can be the same rail, so select each passage by arc length, not by distance.
-        const passage = (strandId: string, side: RailSide, key: "bridgeIndex" | "otherBridgeIndex") => {
+        const passage = (strandId: string, side: RailSide, parity: CrossingParity) => {
           const rail = railsByStrand.get(strandId)!.find((r) => r.side === side)!;
-          const { arcLen } = rail.subCrossings.find((s) => s[key] === bridgeIndex)!;
+          const { arcLen } = rail.subCrossings.find((s) => s.parity === parity && s.bridgeIndex === bridgeIndex)!;
           return rail.points.filter((_, k) => Math.abs(rail.arcLengths[k]! - arcLen) < 4 * haloHalfWidth);
         };
-        const over = passage(bridge.overStrandId, bridge.overSide, "bridgeIndex");
-        const under = passage(bridge.underStrandId, bridge.underSide, "otherBridgeIndex");
+        const over = passage(bridge.overStrandId, bridge.overSide, "over");
+        const under = passage(bridge.underStrandId, bridge.underSide, "under");
         for (let i = 1; i < under.length; i++) {
           const a = under[i - 1]!;
           const b = under[i]!;

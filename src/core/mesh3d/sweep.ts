@@ -1,7 +1,8 @@
 import type { StrandCurve } from "../curves/index.ts";
 import type { KnotTopology } from "../knot/index.ts";
 import {
-  cubicBezierMaxDeviationSq,
+  clamp,
+  collectFlatParams,
   cubicBezierTangent,
   evalCubicBezier,
   evalCubicBezierDerivative,
@@ -52,10 +53,6 @@ const MAX_ADAPTIVE_DEPTH = 8;
 const CORNER_COS_THRESHOLD = 1 - 1e-4;
 const MITER_MAX_ANGLE_RAD = (115 * Math.PI) / 180;
 const MIN_WIDTH_SCALE = 0.04;
-
-function clamp(v: number, min: number, max: number): number {
-  return v < min ? min : v > max ? max : v;
-}
 
 export function computeBounds3d(positions: Float32Array): BoundingBox3d {
   let minX = Infinity;
@@ -159,24 +156,6 @@ export function resolveStrandZTargets(
   return result;
 }
 
-function collectAdaptiveT(
-  sub: CubicBezier,
-  t0: number,
-  t1: number,
-  tolSq: number,
-  depth: number,
-  outT: number[],
-): void {
-  if (depth >= MAX_ADAPTIVE_DEPTH || cubicBezierMaxDeviationSq(sub) <= tolSq) {
-    outT.push(t1);
-    return;
-  }
-  const { left, right } = splitCubicBezier(sub, 0.5);
-  const tMid = 0.5 * (t0 + t1);
-  collectAdaptiveT(left, t0, tMid, tolSq, depth + 1, outT);
-  collectAdaptiveT(right, tMid, t1, tolSq, depth + 1, outT);
-}
-
 function sampleSpan3d(
   seg: CubicBezier,
   z0: number,
@@ -202,7 +181,7 @@ function sampleSpan3d(
       piece = split.left;
       rem = split.right;
     }
-    collectAdaptiveT(piece, tStart, tEnd, tolSq, 0, tValues);
+    collectFlatParams(piece, tStart, tEnd, tolSq, MAX_ADAPTIVE_DEPTH, tValues);
   }
 
   const samples: SpanSample[] = new Array<SpanSample>(tValues.length);
