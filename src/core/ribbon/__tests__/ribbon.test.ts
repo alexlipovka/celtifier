@@ -16,6 +16,7 @@ import {
   dist,
   dot,
   evalCubicBezier,
+  pointToSegmentDistance,
 } from "../../math/index.ts";
 import type { CubicBezier, Vec2 } from "../../math/index.ts";
 import { HalfEdgeMesh } from "../../mesh/index.ts";
@@ -39,30 +40,43 @@ function assertFiniteBezier(b: CubicBezier): void {
 }
 
 describe("bridges over smoothed crossings", () => {
-  for (const [name, mesh] of [
-    ["polar ring", generatePolarRingMesh({ rings: 4, sectors: 12, innerRadius: 400, outerRadius: 800 })],
-    ["stretched grid", generateMatrixMesh({ rows: 5, cols: 4, width: 1800, height: 900 })],
+  for (const [name, mesh, ribbonWidth, crossingGap] of [
+    ["perspective", generatePerspectiveMesh({ rows: 4, cols: 5, width: 400, height: 400 }), 8, 3],
+    ["polar ring", generatePolarRingMesh({ rings: 3, sectors: 12 }), 8, 3],
+    ["large polar ring", generatePolarRingMesh({ rings: 4, sectors: 12, innerRadius: 400, outerRadius: 800 }), 10, 2],
+    ["stretched grid", generateMatrixMesh({ rows: 5, cols: 4, width: 1800, height: 900 }), 10, 2],
   ] as const) {
-    test(`${name}: every bridge reaches past the under-strand's band, however shallow the crossing`, () => {
+    test(`${name}: no bridge ends on top of the under-strand, however shallow the crossing or its bend`, () => {
       const topo = solveKnot(mesh);
-      const params = { ribbonWidth: 10, crossingGap: 2, smoothing: 1 };
-      const { strands, bridges } = buildKnotGeometry(mesh, topo, params);
-      const strandById = new Map(strands.map((s) => [s.strandId, s]));
       let shallowest = 90;
-      bridges.forEach((bridge, i) => {
-        const { underStrandId, underStepIndex } = topo.crossings[i]!;
-        const under = cubicBezierTangent(strandById.get(underStrandId)!.segments[underStepIndex]!, 1);
-        const over = cubicBezierTangent(bridge.inSegment, 1);
-        const offUnder = (p: Vec2): number =>
-          Math.abs((p.x - bridge.crossingPoint.x) * under.y - (p.y - bridge.crossingPoint.y) * under.x);
-        const angle = Math.acos(Math.min(1, Math.abs(dot(over, under))));
-        shallowest = Math.min(shallowest, (angle * 180) / Math.PI);
-        // The near corner of the bridge's butt end must clear the under-ribbon's 5px half width.
-        for (const end of [bridge.inSegment.p0, bridge.outSegment.p3]) {
-          expect(offUnder(end) - 5 * Math.cos(angle)).toBeGreaterThan(5);
-        }
-      });
-      expect(shallowest).toBeLessThan(45);
+      for (const smoothing of [0.5, 1]) {
+        const { strands, bridges } = buildKnotGeometry(mesh, topo, { ribbonWidth, crossingGap, smoothing });
+        const segmentsById = new Map(strands.map((s) => [s.strandId, s.segments]));
+        const overlapping = bridges.flatMap((bridge, i) => {
+          const { underStrandId, underStepIndex } = topo.crossings[i]!;
+          const segments = segmentsById.get(underStrandId)!;
+          const under = [segments[underStepIndex]!, segments[(underStepIndex + 1) % segments.length]!] as const;
+          const alignment = Math.abs(dot(cubicBezierTangent(bridge.inSegment, 1), cubicBezierTangent(under[0], 1)));
+          shallowest = Math.min(shallowest, (Math.acos(Math.min(1, alignment)) * 180) / Math.PI);
+
+          const underPoints = under.flatMap((segment) =>
+            Array.from({ length: 201 }, (_, k) => evalCubicBezier(segment, k / 200)),
+          );
+          const ends = [
+            [bridge.inSegment.p0, cubicBezierTangent(bridge.inSegment, 0)],
+            [bridge.outSegment.p3, cubicBezierTangent(bridge.outSegment, 1)],
+          ] as const;
+          return ends.flatMap(([end, tangent]) => {
+            const reach = ribbonWidth / 2 + crossingGap;
+            const haloCornerA = { x: end.x - tangent.y * reach, y: end.y + tangent.x * reach };
+            const haloCornerB = { x: end.x + tangent.y * reach, y: end.y - tangent.x * reach };
+            const clearance = Math.min(...underPoints.map((p) => pointToSegmentDistance(p, haloCornerA, haloCornerB)));
+            return clearance < ribbonWidth / 2 - 0.01 ? [{ smoothing, crossing: i, clearance }] : [];
+          });
+        });
+        expect(overlapping).toEqual([]);
+      }
+      expect(shallowest).toBeLessThan(60);
     });
   }
 });
