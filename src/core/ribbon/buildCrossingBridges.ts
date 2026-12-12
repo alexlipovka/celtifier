@@ -10,10 +10,12 @@ import {
   evalCubicBezier,
   perp,
   pointToSegmentDistance,
+  reverseCubicBezier,
   scale,
   segmentSegmentIntersection,
   splitCubicBezier,
   sub,
+  widthScaleAt,
 } from "../math/index.ts";
 import type { CubicBezier, Vec2 } from "../math/index.ts";
 import { stepCount, stepEndSegmentIndex, stepSegments } from "./crossingLookup.ts";
@@ -42,8 +44,9 @@ interface BridgePolicy {
   readonly clearsBothSides: boolean;
 }
 
-function resolveBridgePolicy(params: RibbonParams): BridgePolicy {
-  const squareHalfLength = params.ribbonWidth + params.crossingGap;
+function resolveBridgePolicy(params: RibbonParams, overScale: number, underScale: number): BridgePolicy {
+  const underWidth = params.ribbonWidth * underScale;
+  const squareHalfLength = (params.ribbonWidth * (overScale + underScale)) / 2 + params.crossingGap;
   if (hasAutoCrossingAngles(params)) {
     return {
       halfLength: squareHalfLength,
@@ -56,24 +59,21 @@ function resolveBridgePolicy(params: RibbonParams): BridgePolicy {
   const thetaRad = (params.weaveAngleDeg * Math.PI) / 180;
   const sinCross = Math.max(0.25, Math.abs(Math.sin(2 * thetaRad)));
   return {
-    halfLength: Math.max(squareHalfLength, (params.ribbonWidth * 0.5) / sinCross + params.crossingGap),
+    halfLength: Math.max(squareHalfLength, (underWidth * 0.5) / sinCross + params.crossingGap),
     // Smoothing can make a crossing shallower than the weave angle the half length assumes, and straight strands
-    // do not curve away from each other.
-    clearsUnder: params.smoothing > 0 || params.strandStyle === "straight",
+    // do not curve away from each other. Neither does the half length know how the widths change along them.
+    clearsUnder:
+      params.smoothing > 0 || params.strandStyle === "straight" || overScale !== 1 || underScale !== 1,
     maxClearingFraction: MAX_BRIDGE_FRACTION,
     clearsBothSides: false,
   };
-}
-
-function reverseCubic({ p0, p1, p2, p3 }: CubicBezier): CubicBezier {
-  return { p0: p3, p1: p2, p2: p1, p3: p0 };
 }
 
 /** A strand step's segments; more than one when the step bends. */
 type StepPath = readonly CubicBezier[];
 
 function reversePath(path: StepPath): StepPath {
-  return path.map(reverseCubic).reverse();
+  return path.map(reverseCubicBezier).reverse();
 }
 
 function pathLength(path: StepPath): number {
@@ -126,20 +126,23 @@ function clearingFraction(
   maxFraction: number,
   params: RibbonParams,
 ): number {
-  const underHalfWidth = params.ribbonWidth / 2;
-  const haloHalfWidth = underHalfWidth + params.crossingGap;
+  const halfWidth = params.ribbonWidth / 2;
   const underPoints = under.flatMap((segment) =>
-    Array.from({ length: UNDER_SAMPLES + 1 }, (_, k) => evalCubicBezier(segment, k / UNDER_SAMPLES)),
+    Array.from({ length: UNDER_SAMPLES + 1 }, (_, k) => {
+      const t = k / UNDER_SAMPLES;
+      return { p: evalCubicBezier(segment, t), underHalfWidth: halfWidth * widthScaleAt(segment, t) };
+    }),
   );
   for (let k = 0; k < CLEARING_STEPS; k++) {
     const fraction = minFraction + ((maxFraction - minFraction) * k) / CLEARING_STEPS;
     const { index, t } = locateOnPath(over, fraction);
     const end = evalCubicBezier(over[index]!, t);
+    const haloHalfWidth = halfWidth * widthScaleAt(over[index]!, t) + params.crossingGap;
     const toCorner = scale(perp(cubicBezierTangent(over[index]!, t)), haloHalfWidth);
     const cornerA = add(end, toCorner);
     const cornerB = sub(end, toCorner);
-    const overlaps = underPoints.some((p, i) => {
-      const prev = underPoints[i - 1] ?? p;
+    const overlaps = underPoints.some(({ p, underHalfWidth }, i) => {
+      const prev = underPoints[i - 1]?.p ?? p;
       const isNear = dist(end, p) < haloHalfWidth + underHalfWidth + dist(prev, p);
       return isNear && segmentsWithin(cornerA, cornerB, prev, p, underHalfWidth);
     });
@@ -175,7 +178,6 @@ export function buildCrossingBridges(
     curveById.set(curve.strandId, curve);
   }
 
-  const policy = resolveBridgePolicy(resolved);
   const bridges: CrossingBridge[] = [];
 
   for (const crossing of topology.crossings) {
@@ -193,6 +195,14 @@ export function buildCrossingBridges(
     }
 
     const [overIn, overOut] = stepsAround(overCurve, crossing.overStepIndex);
+    const underCurve = curveById.get(crossing.underStrandId);
+    const underIdx = underCurve ? stepEndSegmentIndex(underCurve, crossing.underStepIndex) : -1;
+    const underSegment = underCurve?.segments[underIdx];
+    const policy = resolveBridgePolicy(
+      resolved,
+      widthScaleAt(overCurve.segments[segIdx]!, 1),
+      underSegment ? widthScaleAt(underSegment, 1) : 1,
+    );
     const inLen = pathLength(overIn);
     const outLen = pathLength(overOut);
 
@@ -202,9 +212,7 @@ export function buildCrossingBridges(
       outLen > 1e-12 ? clampFraction(policy.halfLength / outLen) : FALLBACK_BRIDGE_FRACTION;
 
     if (policy.clearsUnder) {
-      const underCurve = curveById.get(crossing.underStrandId);
-      const underIdx = underCurve ? stepEndSegmentIndex(underCurve, crossing.underStepIndex) : -1;
-      if (underCurve?.segments[underIdx]) {
+      if (underCurve && underSegment) {
         const [underInTravelling, underOut] = stepsAround(underCurve, crossing.underStepIndex);
         const underIn = reversePath(underInTravelling);
         const runsAlong = dot(cubicBezierTangent(overOut[0]!, 0), cubicBezierTangent(underOut[0]!, 0)) >= 0;

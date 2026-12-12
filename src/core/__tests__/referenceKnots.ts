@@ -1,5 +1,13 @@
-import { HalfEdgeMesh } from "../index.ts";
-import type { StrandStep } from "../knot/index.ts";
+import {
+  HalfEdgeMesh,
+  buildKnotGeometry,
+  generateMatrixMesh,
+  getStrandPasses,
+  setPassWidthScale,
+  solveKnot,
+} from "../index.ts";
+import type { KnotGeometry, RibbonParams } from "../index.ts";
+import type { Crossing, KnotTopology, StrandStep } from "../knot/index.ts";
 
 /** Plus pentomino of 100-unit squares: the Shield Knot base mesh. */
 export function shieldMesh(): HalfEdgeMesh {
@@ -31,4 +39,38 @@ export function singleWallBounces(steps: readonly StrandStep[]): number[] {
   const n = steps.length;
   const isWall = (i: number): boolean => steps[(i + n) % n]!.transition === "wall";
   return steps.flatMap((_, i) => (isWall(i) && !isWall(i - 1) && !isWall(i + 1) ? [i] : []));
+}
+
+export interface BodyOverLeg {
+  readonly mesh: HalfEdgeMesh;
+  readonly topology: KnotTopology;
+  readonly geometry: KnotGeometry;
+  readonly crossing: Crossing;
+}
+
+/** Width scales of the body and the leg at their crossing, and at the passes one, two and three further on along each. */
+export const BODY_SCALES = [2.4, 2.4, 1.6, 1] as const;
+export const LEG_SCALES = [0.6, 0.6, 0.8, 1] as const;
+
+/**
+ * The effect in the lower border of Kaplan & Cohen's Fig. 16: at one crossing, a body passes over a leg a quarter as
+ * wide, and both ease back to the global width along their strands.
+ */
+export function bodyOverLegKnot(ribbon?: Partial<RibbonParams>): BodyOverLeg {
+  const mesh = generateMatrixMesh({ rows: 5, cols: 5, width: 500, height: 500 });
+  const topology = solveKnot(mesh);
+  const crossing = topology.crossings.find(({ midpoint }) => Math.hypot(midpoint.x - 250, midpoint.y - 200) < 1)!;
+  const paint = (strandId: string, stepIndex: number, scales: readonly number[]): void => {
+    const strand = topology.strands.find((s) => s.id === strandId)!;
+    const passes = getStrandPasses(mesh, strand);
+    const n = passes.length;
+    scales.forEach((scale, distance) => {
+      for (const i of [stepIndex + 1 - distance, stepIndex + 1 + distance]) {
+        setPassWidthScale(mesh, passes[(i + n) % n]!, scale);
+      }
+    });
+  };
+  paint(crossing.overStrandId, crossing.overStepIndex, BODY_SCALES);
+  paint(crossing.underStrandId, crossing.underStepIndex, LEG_SCALES);
+  return { mesh, topology, geometry: buildKnotGeometry(mesh, topology, { ribbonWidth: 14, crossingGap: 3, ...ribbon }), crossing };
 }

@@ -1,4 +1,4 @@
-export { computeRibbonStrokeLayers, planKnotPaint } from "./layers.ts";
+export { computeRibbonStrokeLayers, planKnotPaint, ribbonLayerWidth } from "./layers.ts";
 export type {
   KnotPaintInput,
   KnotPaintPlan,

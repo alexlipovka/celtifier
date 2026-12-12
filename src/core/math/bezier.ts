@@ -6,7 +6,11 @@ export interface CubicBezier {
   readonly p1: Vec2;
   readonly p2: Vec2;
   readonly p3: Vec2;
+  /** Bezier ordinates of the ribbon's width scale along the curve; the scale is 1 throughout when omitted. */
+  readonly taper?: BezierOrdinates;
 }
+
+export type BezierOrdinates = readonly [number, number, number, number];
 
 export interface BoundingBox {
   readonly minX: number;
@@ -94,6 +98,27 @@ export function cubicBezierTangent(b: CubicBezier, t: number): Vec2 {
   return { x: 0, y: 0 };
 }
 
+export function widthScaleAt({ taper }: CubicBezier, t: number): number {
+  if (!taper) {
+    return 1;
+  }
+  const mt = 1 - t;
+  return mt * mt * mt * taper[0] + 3 * mt * mt * t * taper[1] + 3 * mt * t * t * taper[2] + t * t * t * taper[3];
+}
+
+export function reverseCubicBezier({ p0, p1, p2, p3, taper }: CubicBezier): CubicBezier {
+  const reversed = { p0: p3, p1: p2, p2: p1, p3: p0 };
+  return taper ? { ...reversed, taper: [taper[3], taper[2], taper[1], taper[0]] } : reversed;
+}
+
+function splitOrdinates(w: BezierOrdinates, t: number): { left: BezierOrdinates; right: BezierOrdinates } {
+  const mix = (a: number, b: number): number => a + (b - a) * t;
+  const [q0, q1, q2] = [mix(w[0], w[1]), mix(w[1], w[2]), mix(w[2], w[3])];
+  const [r0, r1] = [mix(q0, q1), mix(q1, q2)];
+  const s0 = mix(r0, r1);
+  return { left: [w[0], q0, r0, s0], right: [s0, r1, q2, w[3]] };
+}
+
 /** Split a cubic Bezier curve at parameter t using de Casteljau's algorithm. */
 export function splitCubicBezier(
   b: CubicBezier,
@@ -105,10 +130,13 @@ export function splitCubicBezier(
   const r0 = lerp(q0, q1, t);
   const r1 = lerp(q1, q2, t);
   const s0 = lerp(r0, r1, t);
-  return {
-    left: { p0: b.p0, p1: q0, p2: r0, p3: s0 },
-    right: { p0: s0, p1: r1, p2: q2, p3: b.p3 },
-  };
+  const left = { p0: b.p0, p1: q0, p2: r0, p3: s0 };
+  const right = { p0: s0, p1: r1, p2: q2, p3: b.p3 };
+  if (!b.taper) {
+    return { left, right };
+  }
+  const tapers = splitOrdinates(b.taper, t);
+  return { left: { ...left, taper: tapers.left }, right: { ...right, taper: tapers.right } };
 }
 
 /** Compute the tight axis-aligned bounding box of a cubic Bezier curve. */
@@ -150,6 +178,22 @@ export function cubicBezierMaxDeviationSq(b: CubicBezier): number {
   return 0.5625 * Math.max(d1x * d1x + d1y * d1y, d2x * d2x + d2y * d2y);
 }
 
+/** How far the width scale may stray from a straight ramp between two points of a flattened curve. */
+const MAX_TAPER_DEVIATION = 0.002;
+
+/** Whether a straight line from p0 to p3 stands in for `b` and its width scale, within the squared tolerance. */
+export function isFlatCubicBezier(b: CubicBezier, tolSq: number): boolean {
+  if (cubicBezierMaxDeviationSq(b) > tolSq) {
+    return false;
+  }
+  if (!b.taper) {
+    return true;
+  }
+  const [w0, w1, w2, w3] = b.taper;
+  const strays = Math.max(Math.abs(w1 - (2 * w0 + w3) / 3), Math.abs(w2 - (w0 + 2 * w3) / 3));
+  return 0.75 * strays <= MAX_TAPER_DEVIATION;
+}
+
 /** Append the parameters that split `b`, the part of a curve over [t0, t1], into pieces within the squared tolerance. */
 export function collectFlatParams(
   b: CubicBezier,
@@ -159,7 +203,7 @@ export function collectFlatParams(
   maxDepth: number,
   out: number[],
 ): void {
-  if (maxDepth <= 0 || cubicBezierMaxDeviationSq(b) <= tolSq) {
+  if (maxDepth <= 0 || isFlatCubicBezier(b, tolSq)) {
     out.push(t1);
     return;
   }

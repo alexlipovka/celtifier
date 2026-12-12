@@ -64,28 +64,29 @@ function fanSections(bends: readonly Bend[], halfWidth: number): BendSection[] |
 
 /**
  * Cross-sections that carry a closed ribbon around its bends without crossing each other. `bends[i]` is null for a
- * corner that is not a bend, and `runs[i]` leads up to corner `i`. Bends with no room for a section stay null.
+ * corner that is not a bend, `runs[i]` leads up to corner `i`, and the ribbon is `2 * halfWidths[i]` wide there. Bends
+ * with no room for a section stay null.
  */
 export function planBendSections(
   bends: readonly (Bend | null)[],
   runs: readonly BendRun[],
-  halfWidth: number,
+  halfWidths: readonly number[],
 ): (BendSection | null)[] {
   const n = bends.length;
   const sections = bends.map((bend) => bend && miterSection(bend));
   // Corner indices that share a fan; a bend on its own is a group of one.
   const groups = bends.map((_, i) => [i]);
-  const minGap = 2 * halfWidth * MIN_SECTION_GAP_RATIO;
 
   /** Room the section at `i` takes up of the run after it (`travel` 1) or before it (-1), along one edge of the ribbon. */
   const reach = (i: number, travel: 1 | -1, edge: 1 | -1): number => {
     const { center, lateral } = sections[i]!;
     const bend = bends[i]!;
-    const corner = add(center, scale(lateral, edge * halfWidth));
+    const corner = add(center, scale(lateral, edge * halfWidths[i]!));
     return travel * dot(sub(corner, bend.point), travel === 1 ? bend.tangentOut : bend.tangentIn);
   };
   const fits = (prev: number, i: number): boolean => {
     const { length, reservedAtStart, reservedAtEnd } = runs[i]!;
+    const minGap = 2 * Math.max(halfWidths[prev]!, halfWidths[i]!) * MIN_SECTION_GAP_RATIO;
     return ([1, -1] as const).every((edge) => {
       const start = sections[prev] ? reach(prev, 1, edge) : reservedAtStart;
       const end = sections[i] ? reach(i, -1, edge) : reservedAtEnd;
@@ -102,7 +103,8 @@ export function planBendSections(
     settled = 0;
     const group = [...groups[prev]!, ...groups[i]!];
     const isMergeable = sections[prev] !== null && sections[i] !== null;
-    const fan = isMergeable ? fanSections(group.map((k) => bends[k]!), halfWidth) : null;
+    const widest = Math.max(...group.map((k) => halfWidths[k]!));
+    const fan = isMergeable ? fanSections(group.map((k) => bends[k]!), widest) : null;
     group.forEach((k, at) => {
       if (fan) {
         groups[k] = group;

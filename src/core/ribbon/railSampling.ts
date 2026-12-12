@@ -1,23 +1,24 @@
-import { clamp, dist, lerp } from "../math/index.ts";
-import type { Vec2 } from "../math/index.ts";
+import { clamp, dist } from "../math/index.ts";
+import { lerpRibbonPoint } from "./ribbonPoint.ts";
+import type { RibbonPoint } from "./ribbonPoint.ts";
 
 const MIN_SPACING = 1e-9;
 
 /** Polyline with cumulative arc lengths; when `closed`, `loopLen` includes the closing segment. */
 export interface ArcLengthLoop {
-  readonly points: readonly Vec2[];
+  readonly points: readonly RibbonPoint[];
   readonly arcLengths: readonly number[];
   readonly loopLen: number;
   readonly closed: boolean;
 }
 
 export interface ArcSample {
-  readonly pt: Vec2;
+  readonly pt: RibbonPoint;
   /** Continues past the loop's seam instead of wrapping back to 0. */
   readonly arcLen: number;
 }
 
-export function buildArcLengthLoop(points: readonly Vec2[], closed: boolean = true): ArcLengthLoop {
+export function buildArcLengthLoop(points: readonly RibbonPoint[], closed: boolean = true): ArcLengthLoop {
   const arcLengths: number[] = [];
   let loopLen = 0;
   points.forEach((pt, i) => {
@@ -46,7 +47,7 @@ function segmentIndexAt(arcLengths: readonly number[], s: number): number {
   return lo;
 }
 
-export function pointAtArcLen(loop: ArcLengthLoop, arcLen: number): Vec2 {
+export function pointAtArcLen(loop: ArcLengthLoop, arcLen: number): RibbonPoint {
   if (loop.points.length === 0) {
     return { x: 0, y: 0 };
   }
@@ -59,14 +60,14 @@ export function pointAtArcLen(loop: ArcLengthLoop, arcLen: number): Vec2 {
     const a = loop.points[i]!;
     const b = loop.points[i + 1]!;
     const segLen = dist(a, b);
-    return segLen > 1e-12 ? lerp(a, b, Math.min(1, (s - loop.arcLengths[i]!) / segLen)) : a;
+    return segLen > 1e-12 ? lerpRibbonPoint(a, b, Math.min(1, (s - loop.arcLengths[i]!) / segLen)) : a;
   }
   const s = wrapArcLen(arcLen, loop.loopLen);
   const i = segmentIndexAt(loop.arcLengths, s);
   const a = loop.points[i]!;
   const b = loop.points[(i + 1) % loop.points.length]!;
   const segLen = dist(a, b);
-  return segLen > 1e-12 ? lerp(a, b, Math.min(1, (s - loop.arcLengths[i]!) / segLen)) : a;
+  return segLen > 1e-12 ? lerpRibbonPoint(a, b, Math.min(1, (s - loop.arcLengths[i]!) / segLen)) : a;
 }
 
 /** Both ends and every point between them, for at most one lap (or clamped to `[0, loopLen]` when open). */

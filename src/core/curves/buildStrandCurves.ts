@@ -23,6 +23,8 @@ import type { CubicBezier, Vec2 } from "../math/index.ts";
 import type { HalfEdgeMesh, Vertex } from "../mesh/index.ts";
 import { DEFAULT_MITER_LIMIT } from "../style/params.ts";
 import { hasAutoCrossingAngles, resolveRibbonParams } from "./params.ts";
+import { estimateAnchorScales, getAnchorKnots, taperSegments } from "./strandWidths.ts";
+import type { AnchorKnots } from "./strandWidths.ts";
 import type { CornerStyle, RibbonParams, StrandCurve, VertexCornerStyle } from "./types.ts";
 
 const HANDLE_SCALE = Math.SQRT1_2;
@@ -83,8 +85,8 @@ function weaveAngleRad(params: RibbonParams): number {
   return (params.weaveAngleDeg * Math.PI) / 180;
 }
 
-function halfSeparation(params: RibbonParams): number {
-  return (params.ribbonWidth + params.crossingGap) / 2;
+function halfSeparation(params: RibbonParams, widthScale: number): number {
+  return (params.ribbonWidth * widthScale + params.crossingGap) / 2;
 }
 
 function getEdgeFrame(
@@ -164,7 +166,7 @@ function meetsWallInTime(from: Vec2, direction: Vec2, wallAnchor: Vec2, wallForw
 function autoLean(
   mesh: HalfEdgeMesh,
   strand: Strand,
-  { anchors, shaped }: StrandAnchors,
+  { anchors, shaped, scales }: StrandAnchors,
   stepIndex: number,
   params: RibbonParams,
 ): number {
@@ -190,8 +192,10 @@ function autoLean(
     const wallForward = scale(getEdgeFrame(mesh, wallHalfEdgeId).edgeDir, wallDir * travel);
     const crossing = anchors[closed ? (stepIndex + 1) % n : stepIndex + 1]!;
     const wallAnchor = anchors[wallIndex]!;
-    if (!meetsWallInTime(crossing, scale(direction, travel), wallAnchor, wallForward, halfSeparation(params))) {
-      const bend = sub(wallAnchor, scale(wallForward, params.ribbonWidth * AIMED_TURN_RUN_RATIO));
+    const wallScale = scales[wallIndex]!;
+    const halfSep = halfSeparation(params, wallScale);
+    if (!meetsWallInTime(crossing, scale(direction, travel), wallAnchor, wallForward, halfSep)) {
+      const bend = sub(wallAnchor, scale(wallForward, params.ribbonWidth * wallScale * AIMED_TURN_RUN_RATIO));
       direction = scale(sub(bend, crossing), travel);
     }
   }
@@ -654,6 +658,9 @@ interface StrandAnchors {
   readonly bowed: readonly boolean[];
   /** Anchors on the edge itself or with a wall corner shape of their own, which no straight run leads up to. */
   readonly shaped: readonly boolean[];
+  readonly knots: AnchorKnots;
+  /** Ribbon width scale at each anchor. */
+  readonly scales: readonly number[];
 }
 
 function computeStrandAnchors(mesh: HalfEdgeMesh, strand: Strand, params: RibbonParams): StrandAnchors {
@@ -662,7 +669,9 @@ function computeStrandAnchors(mesh: HalfEdgeMesh, strand: Strand, params: Ribbon
   const anchorCount = closed ? n : n + 1;
   const walls = classifyWalls(mesh, strand, params);
   const { isWall, isBoundaryWall, isSharpBoundaryCorner } = walls;
-  const halfSep = halfSeparation(params);
+  const knots = getAnchorKnots(mesh, strand);
+  const scales = estimateAnchorScales(mesh, strand, knots);
+  const halfSepAt = (anchor: number): number => halfSeparation(params, scales[anchor]!);
   const insetAnchors: Vec2[] = new Array<Vec2>(anchorCount);
   const anchors: Vec2[] = new Array<Vec2>(anchorCount);
   const bowed: boolean[] = new Array<boolean>(anchorCount).fill(false);
@@ -670,12 +679,12 @@ function computeStrandAnchors(mesh: HalfEdgeMesh, strand: Strand, params: Ribbon
   for (let i = 0; i < n; i++) {
     insetAnchors[i] =
       !closed && i === 0
-        ? computeWallInsetAnchor(mesh, steps[0]!.halfEdgeId, steps[0]!.faceId, halfSep)
-        : computeStepAnchor(mesh, steps[i]!, steps[(i - 1 + n) % n]!, halfSep);
+        ? computeWallInsetAnchor(mesh, steps[0]!.halfEdgeId, steps[0]!.faceId, halfSepAt(0))
+        : computeStepAnchor(mesh, steps[i]!, steps[(i - 1 + n) % n]!, halfSepAt(i));
     anchors[i] = insetAnchors[i]!;
   }
   if (!closed && n > 0) {
-    insetAnchors[n] = computeWallInsetAnchor(mesh, steps[n - 1]!.targetHalfEdgeId, steps[n - 1]!.faceId, halfSep);
+    insetAnchors[n] = computeWallInsetAnchor(mesh, steps[n - 1]!.targetHalfEdgeId, steps[n - 1]!.faceId, halfSepAt(n));
     anchors[n] = insetAnchors[n]!;
   }
   const wallLimit = closed ? n : n - 1;
@@ -712,7 +721,7 @@ function computeStrandAnchors(mesh: HalfEdgeMesh, strand: Strand, params: Ribbon
     bowed[nextIdx] = true;
     shaped[nextIdx] = true;
   }
-  return { walls, insetAnchors, anchors, bowed, shaped };
+  return { walls, insetAnchors, anchors, bowed, shaped, knots, scales };
 }
 
 const TRIM_LENGTH_STEPS = 48;
@@ -823,7 +832,7 @@ export function trimStrandCurveEnds(curve: StrandCurve, trimDist: number): Stran
 function buildCurveForStrand(
   mesh: HalfEdgeMesh,
   strand: Strand,
-  { walls, insetAnchors, anchors, bowed, shaped }: StrandAnchors,
+  { walls, insetAnchors, anchors, bowed, shaped, knots, scales }: StrandAnchors,
   adjustedPasses: ReadonlyMap<StrandStep, CrossingPass>,
   params: RibbonParams,
 ): StrandCurve {
@@ -834,7 +843,7 @@ function buildCurveForStrand(
   }
 
   const { isWall, isCorner, isSharpBoundaryCorner } = walls;
-  const halfSep = halfSeparation(params);
+  const halfSepAt = (anchor: number): number => halfSeparation(params, scales[anchor]!);
   const fixedPass: CrossingPass = { lean: weaveAngleRad(params), handleScale: 1 };
   const startTangents: Vec2[] = new Array<Vec2>(n);
   const endTangents: Vec2[] = new Array<Vec2>(n);
@@ -873,10 +882,10 @@ function buildCurveForStrand(
   }
 
   const isAuto = hasAutoCrossingAngles(params);
-  const minRunAt = (boundary: number, chordLen: number): number => {
+  const minRunAt = (boundary: number, anchor: number, chordLen: number): number => {
     const isWallBoundary = !closed && (boundary < 0 || boundary >= n);
     const nonCross = isWallBoundary || steps[(boundary + n) % n]!.transition !== "cross";
-    return isAuto && nonCross ? halfSep * MIN_TURN_RUN_RATIO : chordLen * MIN_RUN_RATIO;
+    return isAuto && nonCross ? halfSepAt(anchor) * MIN_TURN_RUN_RATIO : chordLen * MIN_RUN_RATIO;
   };
   let segments: CubicBezier[] = [];
   let stepEndSegmentIndices: number[] = new Array<number>(n);
@@ -893,7 +902,7 @@ function buildCurveForStrand(
         wallForward2: endTangents[i]!,
         face: mesh.getFaceVertices(step.faceId),
         faceCentroid: mesh.getFaceCentroid(step.faceId),
-        halfSep,
+        halfSep: Math.max(halfSepAt(i), halfSepAt(nextIdx)),
       };
       segments.push(
         ...buildVertexCorner(
@@ -912,8 +921,8 @@ function buildCurveForStrand(
       const runs =
         params.strandStyle === "straight" && !shaped[i] && !shaped[nextIdx]
           ? makeStraightRuns(
-              { point: anchors[i]!, tangent: startTangents[i]!, minRun: minRunAt(i - 1, chordLen) },
-              { point: anchors[nextIdx]!, tangent: endTangents[i]!, minRun: minRunAt(i, chordLen) },
+              { point: anchors[i]!, tangent: startTangents[i]!, minRun: minRunAt(i - 1, i, chordLen) },
+              { point: anchors[nextIdx]!, tangent: endTangents[i]!, minRun: minRunAt(i, nextIdx, chordLen) },
               mesh.getFaceVertices(steps[i]!.faceId),
             )
           : null;
@@ -944,8 +953,8 @@ function buildCurveForStrand(
       }
       return acc;
     };
-    const trimStart = Math.min(halfSep, 0.4 * sumLen(0, firstEnd));
-    const trimEnd = Math.min(halfSep, 0.4 * sumLen(lastStart, segments.length - 1));
+    const trimStart = Math.min(halfSepAt(0), 0.4 * sumLen(0, firstEnd));
+    const trimEnd = Math.min(halfSepAt(n), 0.4 * sumLen(lastStart, segments.length - 1));
     const startTrimmed = trimChainStart(segments, trimStart, firstEnd);
     const shiftedLastStart = lastStart - startTrimmed.dropped;
     segments = trimChainEnd(startTrimmed.segments, trimEnd, shiftedLastStart);
@@ -957,7 +966,7 @@ function buildCurveForStrand(
   return {
     strandId: strand.id,
     closed,
-    segments,
+    segments: taperSegments(segments, stepEndSegmentIndices, knots, closed),
     stepEndSegmentIndices,
   };
 }
