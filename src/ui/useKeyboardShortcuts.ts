@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { isStaging } from "../editor/index.ts";
 import type { EditorContext, EditorTool, EditorToolController } from "../editor/index.ts";
 
 export interface ShortcutTargetLike {
@@ -113,6 +114,12 @@ export function handleEditorKeyDown(
 
   const lowerKey = event.key.toLowerCase();
   const hasPrimaryModifier = event.ctrlKey || event.metaKey;
+  const stampStaged = ctx.transient.getState().stampDraft !== null;
+
+  if (stampStaged && hasPrimaryModifier && (lowerKey === "z" || lowerKey === "y")) {
+    event.preventDefault();
+    return true;
+  }
 
   if (hasPrimaryModifier && !event.altKey) {
     if (lowerKey === "z") {
@@ -138,6 +145,13 @@ export function handleEditorKeyDown(
 
   const is3dView = ctx.ui.getState().viewMode === "3d";
 
+  if (stampStaged && (lowerKey === "r" || lowerKey === "f")) {
+    if (!event.repeat) {
+      actions.toolController?.onKeyDown(lowerKey);
+    }
+    return true;
+  }
+
   if (!event.shiftKey && lowerKey === "f") {
     actions.fitToView();
     return true;
@@ -157,7 +171,7 @@ export function handleEditorKeyDown(
 
   if (event.key === "Escape" || event.key === "Backspace" || event.key === "Enter") {
     const ui = ctx.ui.getState();
-    const enterHandled = ui.activeTool === "draw" || ctx.transient.getState().coonsDraft !== null;
+    const enterHandled = ui.activeTool === "draw" || isStaging(ctx.transient.getState());
     if (event.key === "Backspace" || (event.key === "Enter" && enterHandled)) {
       event.preventDefault();
     }
@@ -168,7 +182,7 @@ export function handleEditorKeyDown(
     return true;
   }
 
-  if (event.shiftKey) {
+  if (event.shiftKey || stampStaged) {
     return false;
   }
 

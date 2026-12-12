@@ -23,7 +23,12 @@ export function StatusPill({ ctx, children }: StatusPillProps) {
   useEffect(() => {
     const syncTransientReadout = (): void => {
       const transient = ctx.transient.getState();
-      const readout = resolveStatusReadout(ctx.ui.getState(), transient, isDirectToolDrag(transient.toolDrag));
+      const readout = resolveStatusReadout(
+        ctx.ui.getState(),
+        transient,
+        isDirectToolDrag(transient.toolDrag),
+        ctx.doc.getState().project,
+      );
 
       if (zoomRef.current) {
         zoomRef.current.textContent = readout.zoomText;
@@ -59,9 +64,16 @@ export function StatusPill({ ctx, children }: StatusPillProps) {
       }
     });
 
+    const unsubDoc = ctx.doc.subscribe(() => {
+      if (ctx.transient.getState().stampDraft !== null) {
+        syncTransientReadout();
+      }
+    });
+
     return () => {
       unsubTransient();
       unsubUi();
+      unsubDoc();
     };
   }, [ctx]);
 

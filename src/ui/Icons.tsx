@@ -190,6 +190,16 @@ export function LoadIcon(props: IconProps) {
   );
 }
 
+export function StampIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M9 12V9.5a4 4 0 1 1 6 0V12" />
+      <path d="M5 12h14v4H5z" />
+      <path d="M5 20h14" />
+    </SvgIcon>
+  );
+}
+
 export function ExportSvgIcon(props: IconProps) {
   return (
     <SvgIcon {...props}>

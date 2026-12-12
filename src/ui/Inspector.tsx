@@ -36,6 +36,7 @@ import {
   CoonsStagingControls,
   Extrusion3dSection,
   RibbonSection,
+  StampSection,
   SymmetrySection,
   TopologySection,
 } from "./InspectorSections.tsx";
@@ -578,6 +579,7 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
       <div className="studio-inspector-body">
         {viewMode === "3d" && <Extrusion3dSection ctx={ctx} />}
 
+        <StampSection ctx={ctx} />
         <GeneratorControls ctx={ctx} fitToView={fitToView} />
 
         <RibbonSection ctx={ctx} />
