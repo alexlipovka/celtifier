@@ -2,6 +2,7 @@ import type { StrandCurve } from "../curves/index.ts";
 import type { KnotTopology } from "../knot/index.ts";
 import { cubicBezierMaxDeviationSq, cubicBezierTangent, dist, evalCubicBezier } from "../math/index.ts";
 import type { CubicBezier } from "../math/index.ts";
+import type { Vertex } from "../mesh/index.ts";
 import { stepEndSegmentIndex } from "./crossingLookup.ts";
 
 const MIN_PIECES = 4;
@@ -24,8 +25,11 @@ export interface FlatCenterlines {
   readonly normalY: Float64Array;
   /** Index of the crossing at each point, or -1. */
   readonly crossing: Int32Array;
-  /** Id of the vertex each piece's corner is styled to reach for, or null. */
-  readonly reachedVertex: readonly (string | null)[];
+  /** Indices of the strand, and the step in it, that each piece belongs to. */
+  readonly strand: Int32Array;
+  readonly step: Int32Array;
+  /** The vertex each piece's corner is styled to reach for, or null. */
+  readonly reachedVertex: readonly (Vertex | null)[];
   /** Points strictly between two consecutive crossings, or a whole strand that has none. */
   readonly spans: readonly (readonly number[])[];
 }
@@ -60,7 +64,7 @@ function splitAtCrossings(points: readonly number[], crossing: readonly number[]
 }
 
 /** For every strand, the vertex each of its steps is styled to reach for (see `getReachedVertices`). */
-export type ReachedVertices = readonly (readonly (string | null)[])[];
+export type ReachedVertices = readonly (readonly (Vertex | null)[])[];
 
 export function flattenCenterlines(
   topology: KnotTopology,
@@ -74,7 +78,9 @@ export function flattenCenterlines(
   const normalX: number[] = [];
   const normalY: number[] = [];
   const crossing: number[] = [];
-  const reachedVertex: (string | null)[] = [];
+  const strand: number[] = [];
+  const step: number[] = [];
+  const reachedVertex: (Vertex | null)[] = [];
   const spans: number[][] = [];
   const crossingIndexByEdge = new Map(topology.crossings.map((c, i) => [c.edgeId, i]));
 
@@ -84,7 +90,7 @@ export function flattenCenterlines(
     let segmentIndex = 0;
     steps.forEach((_, stepIndex) => {
       const arrival = steps[(stepIndex - 1 + steps.length) % steps.length]!;
-      let crossingHere = arrival.transition === "cross" ? crossingIndexByEdge.get(arrival.targetEdgeId)! : -1;
+      let crossingHere = arrival.transition === "cross" ? (crossingIndexByEdge.get(arrival.targetEdgeId) ?? -1) : -1;
       const lastSegment = stepEndSegmentIndex(curve, stepIndex);
       for (; segmentIndex <= lastSegment; segmentIndex++) {
         const segment = curve.segments[segmentIndex]!;
@@ -102,6 +108,8 @@ export function flattenCenterlines(
           normalY.push(tangent.x);
           crossing.push(crossingHere);
           crossingHere = -1;
+          strand.push(strandIndex);
+          step.push(stepIndex);
           reachedVertex.push(reachedVertices[strandIndex]![stepIndex]!);
         }
       }
@@ -127,6 +135,8 @@ export function flattenCenterlines(
     normalX: Float64Array.from(normalX),
     normalY: Float64Array.from(normalY),
     crossing: Int32Array.from(crossing),
+    strand: Int32Array.from(strand),
+    step: Int32Array.from(step),
     reachedVertex,
     spans,
   };

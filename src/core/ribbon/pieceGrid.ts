@@ -3,23 +3,24 @@ import type { FlatCenterlines } from "./flattenCenterlines.ts";
 const MAX_CELLS_PER_PIECE = 2;
 
 export interface PieceGrid {
-  /** Visit each piece whose bounds may touch the box once. */
+  /** Visit each indexed piece whose bounds may touch the box once. */
   forEachIn(minX: number, minY: number, maxX: number, maxY: number, visit: (piece: number) => void): void;
 }
 
-export function buildPieceGrid({ x, y, next }: FlatCenterlines): PieceGrid {
-  const count = x.length;
+export function buildPieceGrid({ x, y, next }: FlatCenterlines, pieces: readonly number[]): PieceGrid {
+  const count = pieces.length;
   let originX = Infinity;
   let originY = Infinity;
   let endX = -Infinity;
   let endY = -Infinity;
   let totalLength = 0;
-  for (let i = 0; i < count; i++) {
-    originX = Math.min(originX, x[i]!);
-    originY = Math.min(originY, y[i]!);
-    endX = Math.max(endX, x[i]!);
-    endY = Math.max(endY, y[i]!);
-    totalLength += Math.hypot(x[next[i]!]! - x[i]!, y[next[i]!]! - y[i]!);
+  for (const i of pieces) {
+    const j = next[i]!;
+    originX = Math.min(originX, x[i]!, x[j]!);
+    originY = Math.min(originY, y[i]!, y[j]!);
+    endX = Math.max(endX, x[i]!, x[j]!);
+    endY = Math.max(endY, y[i]!, y[j]!);
+    totalLength += Math.hypot(x[j]! - x[i]!, y[j]! - y[i]!);
   }
   const width = endX - originX;
   const height = endY - originY;
@@ -42,7 +43,7 @@ export function buildPieceGrid({ x, y, next }: FlatCenterlines): PieceGrid {
       }
     }
   };
-  for (let i = 0; i < count; i++) {
+  for (const i of pieces) {
     forEachCell(i, (cell) => cellStart[cell + 1]!++);
   }
   for (let cell = 0; cell < cols * rows; cell++) {
@@ -50,13 +51,13 @@ export function buildPieceGrid({ x, y, next }: FlatCenterlines): PieceGrid {
   }
   const filled = cellStart.slice();
   const cellPieces = new Int32Array(cellStart[cols * rows]!);
-  for (let i = 0; i < count; i++) {
+  for (const i of pieces) {
     forEachCell(i, (cell) => {
       cellPieces[filled[cell]!++] = i;
     });
   }
 
-  const lastQuery = new Int32Array(count);
+  const lastQuery = new Int32Array(x.length);
   let query = 0;
   return {
     forEachIn(minX, minY, maxX, maxY, visit) {

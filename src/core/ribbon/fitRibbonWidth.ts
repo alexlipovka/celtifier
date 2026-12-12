@@ -1,9 +1,11 @@
 import { MAX_RIBBON_WIDTH, MIN_RIBBON_WIDTH, buildStrandCurves, getReachedVertices, resolveRibbonParams } from "../curves/index.ts";
 import type { RibbonParams } from "../curves/index.ts";
 import type { KnotTopology } from "../knot/index.ts";
-import { closestPointOnSegment, dist } from "../math/index.ts";
+import { closestPointOnSegment, dist, intersectionFraction, midpoint, nearestFraction } from "../math/index.ts";
 import type { Vec2 } from "../math/index.ts";
 import type { HalfEdgeMesh, Vertex } from "../mesh/index.ts";
+import { cropTopology } from "./cropTopology.ts";
+import type { TopologyCrop } from "./cropTopology.ts";
 import { flattenCenterlines } from "./flattenCenterlines.ts";
 import type { FlatCenterlines, ReachedVertices } from "./flattenCenterlines.ts";
 import { buildPieceGrid } from "./pieceGrid.ts";
@@ -11,12 +13,6 @@ import type { PieceGrid } from "./pieceGrid.ts";
 
 /** Widths are multiples of 1 / this, as precise as the width readout. */
 const WIDTHS_PER_UNIT = 10;
-/** Assumed change of clearance per unit of width until two widths have been measured. */
-const INITIAL_CLEARANCE_RATE = 3;
-/** Opposite outlines each move by half the width, so clearance normally follows it at up to this rate. */
-const MIN_CLEARANCE_RATE = 1;
-/** Extra caution on the measured rate, so that stepping down does not skip a width that fits. */
-const RATE_SAFETY_FACTOR = 2;
 const CLEARANCE_TOLERANCE = 1e-6;
 const APPROACH_EPS = 1e-6;
 
@@ -41,42 +37,47 @@ export interface FitRibbonWidthResult {
   readonly pinch: RibbonPinch | null;
 }
 
+/** A measured limit: the width at which a ribbon along given centrelines touches something. */
 interface WidthLimit {
   readonly width: number;
-  readonly pinch: RibbonPinch | null;
+  readonly pinch: RibbonPinch;
 }
 
-interface Scope {
-  readonly vertices: readonly Vertex[];
-  readonly pieces: Iterable<number>;
+interface Centerlines {
+  readonly lines: FlatCenterlines;
+  readonly pieces: readonly number[];
   readonly spans: FlatCenterlines["spans"];
+  readonly grid: PieceGrid;
+}
+
+/** What to measure: a whole knot, or a crop of it with the vertices nearby. */
+interface Subject {
+  readonly topology: KnotTopology;
+  readonly reachedVertices: ReachedVertices;
+  readonly vertices: readonly Vertex[];
+  /** Null to measure all steps. */
+  readonly exactSteps: TopologyCrop["exactSteps"] | null;
 }
 
 function pointAt({ x, y }: FlatCenterlines, i: number): Vec2 {
   return { x: x[i]!, y: y[i]! };
 }
 
-function midpoint(a: Vec2, b: Vec2): Vec2 {
-  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-}
-
-function limitByVertices(
-  vertices: readonly Vertex[],
-  lines: FlatCenterlines,
-  grid: PieceGrid,
-  limit: WidthLimit,
-): WidthLimit {
-  let best = limit;
+/** The vertex that leaves the least room, if less than for a ribbon `below` wide. */
+function limitByVertices({ lines, grid }: Centerlines, vertices: readonly Vertex[], below: number): WidthLimit | null {
+  let best: WidthLimit | null = null;
+  let room = below;
   for (const vertex of vertices) {
-    const reach = best.width / 2;
+    const reach = room / 2;
     grid.forEachIn(vertex.x - reach, vertex.y - reach, vertex.x + reach, vertex.y + reach, (i) => {
-      if (lines.reachedVertex[i] === vertex.id) {
+      if (lines.reachedVertex[i]?.id === vertex.id) {
         return;
       }
       const closest = closestPointOnSegment(vertex, pointAt(lines, i), pointAt(lines, lines.next[i]!));
       const width = 2 * dist(vertex, closest);
-      if (width < best.width) {
+      if (width < room) {
         const point = { x: vertex.x, y: vertex.y };
+        room = width;
         best = { width, pinch: { kind: "vertex", point, between: [closest, point] } };
       }
     });
@@ -84,17 +85,11 @@ function limitByVertices(
   return best;
 }
 
-/** Closest points of two pieces as fractions along each; reused between calls, as this runs for millions of pairs. */
+/** Closest points of two pieces as fractions along each. */
 interface Approach {
   distSq: number;
   along: number;
   alongOther: number;
-}
-
-function closestFraction(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
-  const dx = bx - ax;
-  const dy = by - ay;
-  return Math.min(1, Math.max(0, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1)));
 }
 
 /** Fill `out` with the closest points of pieces `i` and `j`; false when they are at least `reach` apart. */
@@ -124,14 +119,13 @@ function findApproach({ x, y, next }: FlatCenterlines, i: number, j: number, rea
       out.alongOther = alongOther;
     }
   };
-  consider(0, closestFraction(ax, ay, cx, cy, dx, dy));
-  consider(1, closestFraction(bx, by, cx, cy, dx, dy));
-  consider(closestFraction(cx, cy, ax, ay, bx, by), 0);
-  consider(closestFraction(dx, dy, ax, ay, bx, by), 1);
+  consider(0, nearestFraction(ax, ay, cx, cy, dx, dy));
+  consider(1, nearestFraction(bx, by, cx, cy, dx, dy));
+  consider(nearestFraction(cx, cy, ax, ay, bx, by), 0);
+  consider(nearestFraction(dx, dy, ax, ay, bx, by), 1);
   if (gapX <= 0 && gapY <= 0) {
-    const denominator = (bx - ax) * (dy - cy) - (by - ay) * (dx - cx);
-    const along = ((cx - ax) * (dy - cy) - (cy - ay) * (dx - cx)) / denominator;
-    const alongOther = ((cx - ax) * (by - ay) - (cy - ay) * (bx - ax)) / denominator;
+    const along = intersectionFraction(ax, ay, bx, by, cx, cy, dx, dy);
+    const alongOther = intersectionFraction(cx, cy, dx, dy, ax, ay, bx, by);
     if (along >= 0 && along <= 1 && alongOther >= 0 && alongOther <= 1) {
       consider(along, alongOther);
     }
@@ -192,17 +186,36 @@ function piecesMeet({ next, crossing }: FlatCenterlines, i: number, j: number): 
 }
 
 /**
+ * Whether `i` and `j` are styled to meet at `point`: two legs of one corner, or over a vertex both reach for.
+ * Without the latter, cusps on either side of a wall would hold the ribbon down to the crossing gap.
+ */
+function isStyledToMeet(
+  { strand, step, reachedVertex }: FlatCenterlines,
+  i: number,
+  j: number,
+  point: Vec2,
+  ribbonWidth: number,
+): boolean {
+  const vertex = reachedVertex[i]!;
+  if (vertex === null || vertex.id !== reachedVertex[j]?.id) {
+    return false;
+  }
+  return (strand[i] === strand[j] && step[i] === step[j]) || dist(vertex, point) <= ribbonWidth / 2;
+}
+
+/**
  * Only places where two stretches of centreline are locally closest count. Stretches that keep getting
  * closer lead to a crossing or round a bend, where their ribbons are meant to meet.
  */
-function limitByNeighbours(lines: FlatCenterlines, grid: PieceGrid, pieces: Iterable<number>, limit: WidthLimit): WidthLimit {
-  const { x, y, next, reachedVertex } = lines;
+function limitByNeighbours({ lines, pieces, grid }: Centerlines, below: number): WidthLimit | null {
+  const { x, y, next } = lines;
   const approach: Approach = { distSq: 0, along: 0, alongOther: 0 };
-  let best = limit;
+  let best: WidthLimit | null = null;
+  let room = below;
   for (const i of pieces) {
     const nextX = x[next[i]!]!;
     const nextY = y[next[i]!]!;
-    const reach = best.width;
+    const reach = room;
     grid.forEachIn(
       Math.min(x[i]!, nextX) - reach,
       Math.min(y[i]!, nextY) - reach,
@@ -213,7 +226,7 @@ function limitByNeighbours(lines: FlatCenterlines, grid: PieceGrid, pieces: Iter
           j <= i ||
           leadsTowards(lines, i, j, reach) ||
           leadsTowards(lines, j, i, reach) ||
-          !findApproach(lines, i, j, best.width, approach) ||
+          !findApproach(lines, i, j, room, approach) ||
           piecesMeet(lines, i, j)
         ) {
           return;
@@ -223,11 +236,12 @@ function limitByNeighbours(lines: FlatCenterlines, grid: PieceGrid, pieces: Iter
         if (
           approachesPastEnd(lines, i, approach.along, b) ||
           approachesPastEnd(lines, j, approach.alongOther, a) ||
-          (reachedVertex[i] !== null && reachedVertex[i] === reachedVertex[j])
+          isStyledToMeet(lines, i, j, midpoint(a, b), below)
         ) {
           return;
         }
-        best = { width: dist(a, b), pinch: { kind: "strands", point: midpoint(a, b), between: [a, b] } };
+        room = dist(a, b);
+        best = { width: room, pinch: { kind: "strands", point: midpoint(a, b), between: [a, b] } };
       },
     );
   }
@@ -276,24 +290,21 @@ function touchingDiameter(px: number, py: number, dx: number, dy: number, nx: nu
  * Ribbons overlap around a crossing, but each outline has to come clear of every other ribbon somewhere
  * before the next crossing, otherwise the hole beside it has closed.
  */
-function limitByHoles(
-  lines: FlatCenterlines,
-  grid: PieceGrid,
-  spans: FlatCenterlines["spans"],
-  limit: WidthLimit,
-): WidthLimit {
+function limitByHoles({ lines, spans, grid }: Centerlines, below: number): WidthLimit | null {
   const { x, y, next, prev, normalX, normalY } = lines;
-  let best = limit;
+  let best: WidthLimit | null = null;
+  let room = below;
 
-  const widestAt = (i: number, side: 1 | -1): WidthLimit => {
+  /** What stops the outline at point `i`, or null when it is open at `room`. */
+  const limitAt = (i: number, side: 1 | -1): WidthLimit | null => {
     const nx = side * normalX[i]!;
     const ny = side * normalY[i]!;
     const ox = x[i]!;
     const oy = y[i]!;
-    const centerX = ox + (nx * best.width) / 2;
-    const centerY = oy + (ny * best.width) / 2;
-    const reach = best.width / 2;
-    let width = best.width;
+    const reach = room / 2;
+    const centerX = ox + nx * reach;
+    const centerY = oy + ny * reach;
+    let width = room;
     let touch: Vec2 | null = null;
     grid.forEachIn(centerX - reach, centerY - reach, centerX + reach, centerY + reach, (j) => {
       if (j === i || j === prev[i]) {
@@ -308,7 +319,7 @@ function limitByHoles(
       }
     });
     if (touch === null) {
-      return best;
+      return null;
     }
     const point = { x: ox + (nx * width) / 2, y: oy + (ny * width) / 2 };
     return { width, pinch: { kind: "strands", point, between: [{ x: ox, y: oy }, touch] } };
@@ -322,56 +333,60 @@ function limitByHoles(
     for (const side of [1, -1] as const) {
       let widest: WidthLimit | null = null;
       for (const i of order) {
-        const here = widestAt(i, side);
+        const here = limitAt(i, side);
+        if (here === null) {
+          widest = null;
+          break;
+        }
         if (widest === null || here.width > widest.width) {
           widest = here;
         }
-        if (widest.width >= best.width) {
-          break;
-        }
       }
-      if (widest !== null && widest.width < best.width) {
+      if (widest !== null) {
         best = widest;
+        room = widest.width;
       }
     }
   }
   return best;
 }
 
-/**
- * The widest ribbon, up to `params.ribbonWidth`, that the curves built at that width have room for.
- * With `near`, only the surroundings of that point are measured.
- */
-function measureWidthLimit(
-  mesh: HalfEdgeMesh,
-  topology: KnotTopology,
-  params: RibbonParams,
-  reachedVertices: ReachedVertices,
-  near: Vec2 | null,
-): WidthLimit {
-  const width = params.ribbonWidth;
+function buildCenterlines(mesh: HalfEdgeMesh, subject: Subject, params: RibbonParams): Centerlines {
+  const { topology, reachedVertices, exactSteps } = subject;
   const lines = flattenCenterlines(topology, buildStrandCurves(mesh, topology, params), reachedVertices);
-  const grid = buildPieceGrid(lines);
-  const open: WidthLimit = { width: width * (1 - CLEARANCE_TOLERANCE), pinch: null };
-  // One pinch is enough to rule a width out, so the costly neighbour pass only runs when the others find none.
-  const measure = ({ vertices, spans, pieces }: Scope): WidthLimit => {
-    const limit = limitByHoles(lines, grid, spans, limitByVertices(vertices, lines, grid, open));
-    return limit.pinch === null ? limitByNeighbours(lines, grid, pieces, limit) : limit;
+  const isMeasured = (i: number): boolean => exactSteps === null || exactSteps[lines.strand[i]!]!.has(lines.step[i]!);
+  const pieces = [...lines.x.keys()].filter(isMeasured);
+  return {
+    lines,
+    pieces,
+    spans: lines.spans.filter((span) => span.every(isMeasured)),
+    grid: buildPieceGrid(lines, pieces),
   };
+}
 
-  if (near !== null) {
-    const pieces = new Set<number>();
-    grid.forEachIn(near.x - width, near.y - width, near.x + width, near.y + width, (i) => pieces.add(i));
-    const local = measure({
-      vertices: mesh.getVertices().filter((v) => dist(v, near) <= width),
-      pieces,
-      spans: lines.spans.filter((span) => span.some((i) => pieces.has(i))),
-    });
-    if (local.pinch !== null) {
-      return local;
+/** Where centrelines built for `width` lack room for it; the costly neighbour pass only runs if nothing else does. */
+function findWidthLimit(centerlines: Centerlines, vertices: readonly Vertex[], width: number): WidthLimit | null {
+  const below = width * (1 - CLEARANCE_TOLERANCE);
+  const byVertices = limitByVertices(centerlines, vertices, below);
+  return (
+    limitByHoles(centerlines, byVertices?.width ?? below) ?? byVertices ?? limitByNeighbours(centerlines, below)
+  );
+}
+
+/** The part of the knot around `limit`, whole spans at a time, as a hole can only be judged on all of its span. */
+function cropAroundLimit(knot: Subject, { lines, spans, grid }: Centerlines, { width, pinch: { point } }: WidthLimit): Subject {
+  const pieces = new Set<number>();
+  grid.forEachIn(point.x - width, point.y - width, point.x + width, point.y + width, (i) => pieces.add(i));
+  for (const span of spans) {
+    if (span.some((i) => pieces.has(i))) {
+      span.forEach((i) => pieces.add(i));
     }
   }
-  return measure({ vertices: mesh.getVertices(), pieces: lines.x.keys(), spans: lines.spans });
+  const steps = [...pieces].map((i) => ({ strand: lines.strand[i]!, step: lines.step[i]! }));
+  return {
+    ...cropTopology(knot.topology, knot.reachedVertices, steps),
+    vertices: knot.vertices.filter((v) => dist(v, point) <= width),
+  };
 }
 
 /**
@@ -392,24 +407,34 @@ export function fitRibbonWidth(
     return { ribbonWidth: null, pinch: null };
   }
 
-  const reachedVertices = topology.strands.map((strand) => getReachedVertices(mesh, strand, resolved));
+  const knot: Subject = {
+    topology,
+    reachedVertices: topology.strands.map((strand) => getReachedVertices(mesh, strand, resolved)),
+    vertices: mesh.getVertices(),
+    exactSteps: null,
+  };
+  // A width can fit above others that do not, so none is skipped. Most are ruled out by the same spot as
+  // the one before, which takes rebuilding only the strands there.
+  let spot: Subject | null = null;
+  let pinch: RibbonPinch | null = null;
   let width = maxWidth;
-  let blocked: { readonly atWidth: number; readonly limit: WidthLimit } | null = null;
   for (;;) {
-    const pinch: RibbonPinch | null = blocked?.limit.pinch ?? null;
-    const limit = measureWidthLimit(mesh, topology, { ...resolved, ribbonWidth: width }, reachedVertices, pinch?.point ?? null);
-    if (limit.pinch === null) {
-      return { ribbonWidth: width, pinch };
+    const params = { ...resolved, ribbonWidth: width };
+    let limit = spot && findWidthLimit(buildCenterlines(mesh, spot, params), spot.vertices, width);
+    if (limit === null) {
+      const centerlines = buildCenterlines(mesh, knot, params);
+      limit = findWidthLimit(centerlines, knot.vertices, width);
+      if (limit === null) {
+        return { ribbonWidth: width, pinch };
+      }
+      if (width > minWidth) {
+        spot = cropAroundLimit(knot, centerlines, limit);
+      }
     }
+    pinch = limit.pinch;
     if (width === minWidth) {
-      return { ribbonWidth: null, pinch: limit.pinch };
+      return { ribbonWidth: null, pinch };
     }
-    const rate: number = blocked
-      ? Math.abs((blocked.limit.width - limit.width) / (blocked.atWidth - width))
-      : INITIAL_CLEARANCE_RATE;
-    const target = width - (width - limit.width) / (1 + Math.max(MIN_CLEARANCE_RATE, RATE_SAFETY_FACTOR * rate));
-    blocked = { atWidth: width, limit };
-    const nextNarrower = Math.ceil(width * WIDTHS_PER_UNIT - 1e-9) - 1;
-    width = Math.max(minWidth, Math.min(nextNarrower, Math.ceil(target * WIDTHS_PER_UNIT)) / WIDTHS_PER_UNIT);
+    width = Math.max(minWidth, (Math.ceil(width * WIDTHS_PER_UNIT - 1e-9) - 1) / WIDTHS_PER_UNIT);
   }
 }
