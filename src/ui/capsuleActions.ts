@@ -1,9 +1,9 @@
 import { deserializeProject } from "../core/index.ts";
 import { startStampStaging } from "../editor/index.ts";
-import type { Capsule, CapsuleResult, EditorContext } from "../editor/index.ts";
+import type { ActionResult, Capsule, EditorContext } from "../editor/index.ts";
 
 /** Show why a library edit failed, or clear the last warning; returns whether it worked. */
-function report(ctx: EditorContext, result: CapsuleResult): boolean {
+function report(ctx: EditorContext, result: ActionResult): boolean {
   ctx.ui.getState().setWarningMessage(result.ok ? null : result.error);
   return result.ok;
 }
