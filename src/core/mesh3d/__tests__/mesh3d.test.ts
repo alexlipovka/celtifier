@@ -11,7 +11,7 @@ import {
 } from "../../generators/index.ts";
 import { solveKnot, solveSingleStrand } from "../../knot/index.ts";
 import { HalfEdgeMesh, subdivideCatmullClark } from "../../mesh/index.ts";
-import { buildKnotGeometry } from "../../ribbon/index.ts";
+import { buildInterlacedRailGeometry, buildKnotGeometry } from "../../ribbon/index.ts";
 import type { TriangleMesh } from "../index.ts";
 import {
   BASEPLATE_MODES,
@@ -103,6 +103,43 @@ function assertClosedManifold(mesh: TriangleMesh, minExpectedVolume = 0): void {
 
   expect(signedVolume6 / 6).toBeGreaterThan(minExpectedVolume);
   expect(computeTriangleMeshSignedVolume(mesh)).toBeCloseTo(signedVolume6 / 6, 4);
+}
+
+/** Solid intervals hit by a vertical line through (x, y), one per shell pass, sorted by bottom. */
+function materialLayersAt(
+  shells: readonly TriangleMesh[],
+  x: number,
+  y: number,
+): { bottom: number; top: number }[] {
+  const layers: { bottom: number; top: number }[] = [];
+  for (const { positions: p, indices } of shells) {
+    const entries: number[] = [];
+    const exits: number[] = [];
+    for (let t = 0; t < indices.length; t += 3) {
+      const a = indices[t]! * 3;
+      const b = indices[t + 1]! * 3;
+      const c = indices[t + 2]! * 3;
+      const ax = p[a]! - x;
+      const ay = p[a + 1]! - y;
+      const bx = p[b]! - x;
+      const by = p[b + 1]! - y;
+      const cx = p[c]! - x;
+      const cy = p[c + 1]! - y;
+      const area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+      if (Math.abs(area) < 1e-7) continue;
+      const u = (bx * cy - by * cx) / area;
+      const v = (cx * ay - cy * ax) / area;
+      const w = 1 - u - v;
+      if (u < 0 || v < 0 || w < 0) continue;
+      const z = u * p[a + 2]! + v * p[b + 2]! + w * p[c + 2]!;
+      (area > 0 ? exits : entries).push(z);
+    }
+    expect(entries).toHaveLength(exits.length);
+    entries.sort((m, n) => m - n);
+    exits.sort((m, n) => m - n);
+    entries.forEach((bottom, i) => layers.push({ bottom, top: exits[i]! }));
+  }
+  return layers.sort((m, n) => m.bottom - n.bottom);
 }
 
 describe("mesh3d — options & empty mesh", () => {
@@ -436,7 +473,7 @@ describe("mesh3d — cross-section profiles & quality presets", () => {
   });
 });
 
-describe("mesh3d — ribbonStyle mapping (solid, outlined, double)", () => {
+describe("mesh3d — ribbonStyle mapping (solid, outlined, double, interlaced)", () => {
   test("outlined produces single solid shell; double produces twin parallel 3D rails separated by doubleGapRatio", () => {
     const mesh = generateMatrixMesh({
       rows: 1,
@@ -492,6 +529,202 @@ describe("mesh3d — ribbonStyle mapping (solid, outlined, double)", () => {
     // Outer envelope of twin rails matches solid XY bounds
     expect(doubleRes.bounds!.minX).toBeCloseTo(solidRes.bounds!.minX, 2);
     expect(doubleRes.bounds!.maxX).toBeCloseTo(solidRes.bounds!.maxX, 2);
+  });
+
+  test("interlaced on a 0-crossing loop produces twin planar manifold rails at z = 0", () => {
+    const mesh = generateMatrixMesh({
+      rows: 1,
+      cols: 1,
+      width: 100,
+      height: 100,
+      origin: { x: -50, y: -50 },
+    });
+    const topology = solveKnot(mesh);
+    const geometry = buildKnotGeometry(mesh, topology, { ribbonWidth: 10 });
+
+    const solidRes = buildKnotMesh3d(geometry, {
+      profile: "flat",
+      thickness: 4,
+      weaveHeight: 5,
+      ribbonStroke: { ribbonStyle: "solid" },
+      topology,
+    });
+    const interlacedRes = buildKnotMesh3d(geometry, {
+      profile: "flat",
+      thickness: 4,
+      weaveHeight: 5,
+      ribbonStroke: { ribbonStyle: "interlaced", doubleGapRatio: 0.4 },
+      topology,
+    });
+
+    expect(interlacedRes.strands).toHaveLength(1);
+    expect(interlacedRes.strands[0]!.shells).toHaveLength(2);
+    const railPlus = interlacedRes.strands[0]!.shells[0]!;
+    const railMinus = interlacedRes.strands[0]!.shells[1]!;
+    assertClosedManifold(railPlus, 10);
+    assertClosedManifold(railMinus, 10);
+
+    expect(interlacedRes.bounds!.minZ).toBeCloseTo(-2, 4);
+    expect(interlacedRes.bounds!.maxZ).toBeCloseTo(2, 4);
+
+    const solidVol = computeTriangleMeshSignedVolume(solidRes.strands[0]!.shells[0]!);
+    const interlacedVol =
+      computeTriangleMeshSignedVolume(railPlus) + computeTriangleMeshSignedVolume(railMinus);
+    expect(interlacedVol / solidVol).toBeCloseTo(0.6, 2);
+    expect(interlacedRes.bounds!.minX).toBeCloseTo(solidRes.bounds!.minX, 2);
+    expect(interlacedRes.bounds!.maxX).toBeCloseTo(solidRes.bounds!.maxX, 2);
+  });
+
+  test("interlaced rails are closed 2-manifolds for every profile, baseplate and corner style", () => {
+    const mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 200, height: 200 });
+    const topology = solveKnot(mesh);
+    for (const cornerStyle of CORNER_STYLES) {
+      const geometry = buildKnotGeometry(mesh, topology, { ribbonWidth: 10, cornerStyle });
+      // Corner styles only change the sweep path, so one style covers every profile and baseplate.
+      const isBaseStyle = cornerStyle === "round";
+      for (const profile of isBaseStyle ? EXTRUSION_PROFILES : (["flat"] as const)) {
+        for (const baseplate of isBaseStyle ? BASEPLATE_MODES : (["none"] as const)) {
+          const res = buildKnotMesh3d(geometry, {
+            profile,
+            baseplate,
+            quality: "draft",
+            ribbonStroke: { ribbonStyle: "interlaced" },
+            topology,
+          });
+          expect(res.strands).toHaveLength(topology.strands.length);
+          for (const strand of res.strands) {
+            expect(strand.shells).toHaveLength(2);
+            for (const shell of strand.shells) {
+              assertClosedManifold(shell, 10);
+            }
+          }
+          if (baseplate === "none") {
+            expect(res.baseplate).toBeNull();
+          } else {
+            assertClosedManifold(res.baseplate!, 50);
+            const knotMinZ = Math.min(
+              ...res.strands.flatMap((s) => s.shells.map((shell) => shell.bounds.minZ)),
+            );
+            expect(res.baseplate!.bounds.maxZ).toBeCloseTo(knotMinZ, 4);
+          }
+        }
+      }
+    }
+  });
+
+  const shallowMesh = generateMatrixMesh({ rows: 3, cols: 4, width: 400, height: 80 });
+  const interlacedWeaves = [
+    {
+      name: "square grid",
+      mesh: generateMatrixMesh({ rows: 2, cols: 2, width: 200, height: 200 }),
+      ribbonWidth: 10,
+      doubleGapRatio: 0.4,
+      maxSinCross: 1,
+    },
+    {
+      name: "shallow crossing angles",
+      mesh: shallowMesh,
+      ribbonWidth: 10,
+      doubleGapRatio: 0.4,
+      maxSinCross: 0.8,
+    },
+    {
+      name: "close sub-crossings with a narrow rail gap",
+      mesh: shallowMesh,
+      ribbonWidth: 10,
+      doubleGapRatio: 0.2,
+      maxSinCross: 0.9,
+    },
+    {
+      name: "pinched corners next to crossings",
+      mesh: generatePolarRingMesh({ rings: 2, sectors: 8, innerRadius: 30, outerRadius: 120 }),
+      ribbonWidth: 6,
+      doubleGapRatio: 0.2,
+      cornerStyle: "pinched" as const,
+      maxSinCross: 1,
+    },
+  ];
+
+  for (const weave of interlacedWeaves) {
+    test(`interlaced rails alternate and clear each other in Z at every sub-crossing: ${weave.name}`, () => {
+      const { mesh, ribbonWidth, doubleGapRatio } = weave;
+      const thickness = 6;
+      const weaveHeight = 5;
+      const topology = solveKnot(mesh);
+      const geometry = buildKnotGeometry(mesh, topology, {
+        ribbonWidth,
+        cornerStyle: weave.cornerStyle ?? "round",
+      });
+      const planar = buildInterlacedRailGeometry(geometry, { doubleGapRatio, topology });
+      const sines = planar.rails.flatMap((r) => r.subCrossings.map((c) => c.sinCross));
+      expect(Math.min(...sines)).toBeLessThanOrEqual(weave.maxSinCross);
+
+      const res = buildKnotMesh3d(geometry, {
+        profile: "flat",
+        thickness,
+        weaveHeight,
+        ribbonStroke: { ribbonStyle: "interlaced", doubleGapRatio },
+        topology,
+      });
+      const shells = res.strands.flatMap((s) => s.shells);
+
+      for (const strand of res.strands) {
+        const rails = planar.railsByStrand.get(strand.strandId)!;
+        rails.forEach((rail, r) => {
+          const shell = strand.shells[r]!;
+          // A rail that crosses itself has a second layer at the crossing point.
+          const heights = rail.subCrossings.map((c) =>
+            materialLayersAt([shell], c.point.x, c.point.y).map((l) => (l.bottom + l.top) / 2),
+          );
+          expect(heights.length).toBeGreaterThan(0);
+          expect(heights.length % 2).toBe(0);
+          rail.subCrossings.forEach((c, k) => {
+            const next = rail.subCrossings[(k + 1) % rail.subCrossings.length]!;
+            expect(c.parity).not.toBe(next.parity);
+            const expected = c.parity === "over" ? weaveHeight : -weaveHeight;
+            expect(heights[k]!.some((z) => Math.abs(z - expected) < 1e-3)).toBe(true);
+          });
+        });
+      }
+
+      expect(planar.bridges).toHaveLength(topology.crossings.length * 4);
+      const reach = ribbonWidth / 2;
+      const steps = 12;
+      let minClearance = Infinity;
+      for (const { crossingPoint: c } of planar.bridges) {
+        for (let i = 0; i <= steps; i++) {
+          for (let j = 0; j <= steps; j++) {
+            // Uneven offsets keep the probes off shared triangle edges.
+            const dx = reach * ((2 * i) / steps - 1) + 0.00713;
+            const dy = reach * ((2 * j) / steps - 1) + 0.00379;
+            if (Math.hypot(dx, dy) > reach) continue;
+            const layers = materialLayersAt(shells, c.x + dx, c.y + dy);
+            for (let k = 1; k < layers.length; k++) {
+              minClearance = Math.min(minClearance, layers[k]!.bottom - layers[k - 1]!.top);
+            }
+          }
+        }
+      }
+      expect(minClearance).toBeGreaterThan((2 * weaveHeight - thickness) * 0.9);
+      expect(minClearance).toBeLessThan(Infinity);
+    });
+  }
+
+  test("interlaced weave spans the full Z range with or without explicit topology", () => {
+    const mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 200, height: 200 });
+    const topology = solveKnot(mesh);
+    const geometry = buildKnotGeometry(mesh, topology, { ribbonWidth: 10 });
+    for (const options of [{ topology }, {}]) {
+      const { bounds } = buildKnotMesh3d(geometry, {
+        profile: "flat",
+        thickness: 4,
+        weaveHeight: 5,
+        ribbonStroke: { ribbonStyle: "interlaced" },
+        ...options,
+      });
+      expect(bounds!.minZ).toBeCloseTo(-7, 4);
+      expect(bounds!.maxZ).toBeCloseTo(7, 4);
+    }
   });
 });
 
