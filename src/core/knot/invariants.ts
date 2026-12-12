@@ -44,6 +44,8 @@ export interface KnotClassification {
 
 export interface KnotInvariants {
   readonly strandCount: number;
+  readonly loopCount: number;
+  readonly openStrandCount: number;
   readonly crossingCount: number;
   readonly reducedCrossingCount: number;
   readonly writhe: number;
@@ -206,7 +208,8 @@ function computeIsAlternating(strands: readonly Strand[]): boolean {
       }
     }
     if (parities.length >= 2) {
-      for (let i = 0; i < parities.length; i++) {
+      const limit = strand.closed ? parities.length : parities.length - 1;
+      for (let i = 0; i < limit; i++) {
         if (parities[i] === parities[(i + 1) % parities.length]) {
           return false;
         }
@@ -838,11 +841,15 @@ export function analyzeKnotInvariants(
   const topo = topology ?? solveKnot(mesh);
   const taitGraph = extractSignedTaitGraph(mesh);
   const strandCount = topo.strands.length;
+  const loopCount = topo.loopCount;
+  const openStrandCount = topo.openStrandCount;
   const crossingCount = topo.crossings.length;
 
   if (strandCount === 0) {
     return {
       strandCount: 0,
+      loopCount: 0,
+      openStrandCount: 0,
       crossingCount: 0,
       reducedCrossingCount: 0,
       writhe: 0,
@@ -860,8 +867,30 @@ export function analyzeKnotInvariants(
     };
   }
 
-  const { writhe, strandWrithes, linkingMatrix } = computeCrossingSigns(mesh, topo);
   const isAlternating = computeIsAlternating(topo.strands);
+  if (openStrandCount > 0) {
+    return {
+      strandCount,
+      loopCount,
+      openStrandCount,
+      crossingCount,
+      reducedCrossingCount: crossingCount,
+      writhe: 0,
+      strandWrithes: [],
+      linkingMatrix: [],
+      isAlternating,
+      taitGraph,
+      redundantCrossings: [],
+      redundantEdgeIds: new Set(),
+      exactWithinBudget: true,
+      kauffmanBracket: null,
+      jonesPolynomial: null,
+      jonesFormatted: null,
+      classification: null,
+    };
+  }
+
+  const { writhe, strandWrithes, linkingMatrix } = computeCrossingSigns(mesh, topo);
   const reduced = reduceTaitGraph(taitGraph);
   const reducedCrossingCount = reduced.edges.length;
   const redundantEdgeIds = new Set(reduced.redundantCrossings.map((rc) => rc.edgeId));
@@ -870,6 +899,8 @@ export function analyzeKnotInvariants(
   if (!exactWithinBudget) {
     return {
       strandCount,
+      loopCount,
+      openStrandCount,
       crossingCount,
       reducedCrossingCount,
       writhe,
@@ -905,6 +936,8 @@ export function analyzeKnotInvariants(
 
   return {
     strandCount,
+    loopCount,
+    openStrandCount,
     crossingCount,
     reducedCrossingCount,
     writhe,

@@ -416,4 +416,34 @@ describe("Breakline Flip brush", () => {
       expect(meshUndone.getEdgeChirality(south)).toBe("left");
     }
   });
+
+  test("breakline cut mode toggles boundary cuts with symmetry and undo/redo, ignoring interior edges", () => {
+    const { ctx, controller } = makeGridContext({ x: -100, y: -100 });
+    ctx.ui.getState().setSymmetry({ mode: "d1", angleDeg: 90 });
+    ctx.ui.getState().setActiveTool("breakline");
+    ctx.ui.getState().setBreaklineMode("cut");
+
+    const mesh0 = ctx.doc.getState().getDerived().mesh;
+    const westBoundary = edgeAt(mesh0, { x: -100, y: -100 }, { x: -100, y: 0 });
+    const eastBoundary = edgeAt(mesh0, { x: 100, y: -100 }, { x: 100, y: 0 });
+    const interior = edgeAt(mesh0, { x: 0, y: -100 }, { x: 0, y: 0 });
+
+    // Interior edges are ignored in cut mode
+    click(controller, { x: 0, y: -50 });
+    expect(ctx.doc.getState().getDerived().topology.openStrandCount).toBe(0);
+    expect(ctx.doc.getState().getDerived().mesh.isEdgeCut(interior)).toBe(false);
+
+    // Clicking a boundary edge cuts it and its symmetric partner in one undo step
+    click(controller, { x: -100, y: -50 });
+    const mesh1 = ctx.doc.getState().getDerived().mesh;
+    expect(mesh1.isEdgeCut(westBoundary)).toBe(true);
+    expect(mesh1.isEdgeCut(eastBoundary)).toBe(true);
+    expect(ctx.doc.getState().getDerived().topology.openStrandCount).toBe(2);
+
+    ctx.doc.getState().undo();
+    const meshUndone = ctx.doc.getState().getDerived().mesh;
+    expect(meshUndone.isEdgeCut(westBoundary)).toBe(false);
+    expect(meshUndone.isEdgeCut(eastBoundary)).toBe(false);
+    expect(ctx.doc.getState().getDerived().topology.openStrandCount).toBe(0);
+  });
 });

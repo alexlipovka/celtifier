@@ -200,4 +200,15 @@ describe("fitRibbonWidth", () => {
     expect(pinch).not.toBeNull();
     expect(Math.min(...vertexClearances(mesh, { ribbonWidth: ribbonWidth! }))).toBeGreaterThanOrEqual(ribbonWidth! / 2 - 0.02);
   });
+
+  test("fitRibbonWidth handles meshes with boundary cuts without error", () => {
+    const mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 120, height: 120 });
+    const boundary = mesh.getEdges().find((e) => mesh.isBoundaryEdge(e.id))!;
+    mesh.setEdgeCut(boundary.id, true);
+    const topology = solveKnot(mesh);
+    const { ribbonWidth, pinch } = fitRibbonWidth(mesh, topology, { crossingGap: 3 });
+    expect(ribbonWidth).not.toBeNull();
+    expect(ribbonWidth!).toBeGreaterThan(10);
+    expect(pinch).not.toBeNull();
+  });
 });

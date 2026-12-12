@@ -3,6 +3,7 @@ import { add, cross, dot, len, lerp, normalize, scale, sub } from "../math/index
 import type { Vec2 } from "../math/index.ts";
 import { cutFolds, pointAtArcLen, wrapArcLen } from "../ribbon/index.ts";
 import type { ArcLengthLoop, ArcSample, InterlacedKnotGeometry, InterlacedRailCurve } from "../ribbon/index.ts";
+import type { EndCapStyle } from "../style/index.ts";
 import type { MeshQualityConfig } from "./params.ts";
 import { buildCrossSectionProfile } from "./profiles.ts";
 import { buildSweepRingsForSpans, sweepRingsWithProfile, type SpanSample, type SweepRing } from "./sweep.ts";
@@ -40,7 +41,8 @@ interface RailVertex extends ArcSample {
 }
 
 function directionAt(rail: InterlacedRailCurve, arcLen: number, reach: number): Vec2 {
-  return normalize(sub(pointAtArcLen(rail, arcLen + reach), pointAtArcLen(rail, arcLen - reach)));
+  const delta = sub(pointAtArcLen(rail, arcLen + reach), pointAtArcLen(rail, arcLen - reach));
+  return Math.hypot(delta.x, delta.y) > 1e-12 ? normalize(delta) : { x: 1, y: 0 };
 }
 
 function buildPlateaus(
@@ -49,7 +51,7 @@ function buildPlateaus(
   halfWidth: number,
   weaveHeight: number,
 ): Plateau[] {
-  const { loopLen } = rail;
+  const { loopLen, closed } = rail;
   const crossings = rail.subCrossings.map((c) => {
     const tangent = directionAt(rail, c.arcLen, halfWidth);
     const other = railsByBridge
@@ -68,6 +70,53 @@ function buildPlateaus(
   });
 
   const count = crossings.length;
+  if (count === 0) {
+    return [];
+  }
+
+  if (!closed) {
+    const transitions: { start: number; end: number }[] = [];
+    for (let i = 0; i + 1 < count; i++) {
+      const c = crossings[i]!;
+      const next = crossings[i + 1]!;
+      const span = next.s - c.s;
+      const free = span - c.reach - next.reach;
+      if (free > 0) {
+        const margin = free * PLATEAU_MARGIN;
+        transitions.push({ start: c.s + c.reach + margin, end: c.s + span - next.reach - margin });
+      } else {
+        const mid = c.s + (span * c.reach) / (c.reach + next.reach);
+        transitions.push({ start: mid - span * 0.1, end: mid + span * 0.1 });
+      }
+    }
+    const first = crossings[0]!;
+    const last = crossings[count - 1]!;
+    const firstStart = Math.max(0, first.s - first.reach * (1 + PLATEAU_MARGIN));
+    const lastEnd = Math.min(loopLen, last.s + last.reach * (1 + PLATEAU_MARGIN));
+    const plateaus: Plateau[] = [];
+    if (firstStart > 1e-6) {
+      plateaus.push({ start: 0, end: Math.min(firstStart * 0.25, firstStart), z: 0, skew: 0 });
+    }
+    for (let i = 0; i < count; i++) {
+      const c = crossings[i]!;
+      plateaus.push({
+        start: i === 0 ? firstStart : transitions[i - 1]!.end,
+        end: i === count - 1 ? lastEnd : transitions[i]!.start,
+        z: c.z,
+        skew: c.skew,
+      });
+    }
+    if (loopLen - lastEnd > 1e-6) {
+      plateaus.push({
+        start: Math.max(lastEnd, loopLen - (loopLen - lastEnd) * 0.25),
+        end: loopLen,
+        z: 0,
+        skew: 0,
+      });
+    }
+    return plateaus;
+  }
+
   const transitions = crossings.map((c, i) => {
     const next = crossings[(i + 1) % count]!;
     const span = i + 1 < count ? next.s - c.s : next.s + loopLen - c.s;
@@ -91,16 +140,19 @@ function evalWave(
   plateaus: readonly Plateau[],
   loopLen: number,
   arcLen: number,
+  closed: boolean,
 ): { z: number; skew: number } {
   const count = plateaus.length;
   if (count === 0) return { z: 0, skew: 0 };
-  const s = arcLen < plateaus[0]!.start ? arcLen + loopLen : arcLen;
+  const s = closed && arcLen < plateaus[0]!.start ? arcLen + loopLen : arcLen;
   let i = count - 1;
   while (i > 0 && plateaus[i]!.start > s) i--;
   const from = plateaus[i]!;
   if (s <= from.end) return { z: from.z, skew: from.skew };
+  if (!closed && i + 1 >= count) return { z: from.z, skew: from.skew };
   const to = plateaus[(i + 1) % count]!;
   const toStart = i + 1 < count ? to.start : to.start + loopLen;
+  if (toStart <= from.end + 1e-12) return { z: to.z, skew: to.skew };
   const ease = 0.5 * (1 - Math.cos((Math.PI * (s - from.end)) / (toStart - from.end)));
   return {
     z: from.z + (to.z - from.z) * ease,
@@ -113,7 +165,22 @@ function waveKnots(
   plateaus: readonly Plateau[],
   loopLen: number,
   steps: number,
+  closed: boolean,
 ): { s: number; endsSpan: boolean }[] {
+  if (!closed) {
+    const out: { s: number; endsSpan: boolean }[] = [];
+    for (let i = 0; i + 1 < plateaus.length; i++) {
+      const from = plateaus[i]!;
+      const next = plateaus[i + 1]!;
+      for (let k = 0; k <= steps; k++) {
+        out.push({
+          s: from.end + ((next.start - from.end) * k) / steps,
+          endsSpan: k === 0 || k === steps,
+        });
+      }
+    }
+    return out;
+  }
   return plateaus.flatMap((from, i) => {
     const next = plateaus[i + 1];
     const toStart = next ? next.start : plateaus[0]!.start + loopLen;
@@ -124,21 +191,33 @@ function waveKnots(
   });
 }
 
-/** Directions of travel into and out of point `i` of a closed path. */
-function directionsAround(points: readonly Vec2[], i: number): { dirIn: Vec2; dirOut: Vec2 } {
+interface PointDirections {
+  readonly dirIn: Vec2;
+  readonly dirOut: Vec2;
+  /** From the point before to the point after. */
+  readonly dirPast: Vec2;
+}
+
+/** Directions of travel at point `i` of a path, which runs straight at its open ends. */
+function directionsAround(points: readonly Vec2[], i: number, closed: boolean): PointDirections {
   const n = points.length;
   const pt = points[i]!;
+  const prev = points[closed ? (i - 1 + n) % n : i - 1];
+  const next = points[closed ? (i + 1) % n : i + 1];
+  const dirPast = normalize(sub(next ?? pt, prev ?? pt));
   return {
-    dirIn: normalize(sub(pt, points[(i - 1 + n) % n]!)),
-    dirOut: normalize(sub(points[(i + 1) % n]!, pt)),
+    dirIn: prev ? normalize(sub(pt, prev)) : dirPast,
+    dirOut: next ? normalize(sub(next, pt)) : dirPast,
+    dirPast,
   };
 }
 
-/** The rail's points thinned out to at least `minSpacing`, keeping the sharpest turn of those too close together. */
-function spaceOutPoints({ points, arcLengths, loopLen }: ArcLengthLoop, minSpacing: number): ArcSample[] {
+/** The rail's points thinned out to at least `minSpacing`, keeping open ends and the sharpest turn of those too close together. */
+function spaceOutPoints({ points, arcLengths, loopLen, closed }: ArcLengthLoop, minSpacing: number): ArcSample[] {
   const n = points.length;
   const sharpness = points.map((_, i) => {
-    const { dirIn, dirOut } = directionsAround(points, i);
+    if (!closed && (i === 0 || i === n - 1)) return Infinity;
+    const { dirIn, dirOut } = directionsAround(points, i, closed);
     return -dot(dirIn, dirOut);
   });
   const kept: number[] = [];
@@ -151,11 +230,11 @@ function spaceOutPoints({ points, arcLengths, loopLen }: ArcLengthLoop, minSpaci
     }
   }
   const [first, last] = [kept[0]!, kept[kept.length - 1]!];
-  if (kept.length > 1 && arcLengths[first]! + loopLen - arcLengths[last]! < minSpacing) {
+  if (closed && kept.length > 1 && arcLengths[first]! + loopLen - arcLengths[last]! < minSpacing) {
     if (sharpness[last]! > sharpness[first]!) kept.shift();
     else kept.pop();
   }
-  const spaced = kept.length >= 3 ? kept : points.map((_, i) => i);
+  const spaced = kept.length >= (closed ? 3 : 2) ? kept : points.map((_, i) => i);
   return spaced.map((i) => ({ arcLen: arcLengths[i]!, pt: points[i]! }));
 }
 
@@ -164,14 +243,14 @@ function buildRailVertices(
   knots: readonly { readonly s: number; readonly endsSpan: boolean }[],
   minSpacing: number,
 ): RailVertex[] {
-  const { loopLen } = rail;
+  const { loopLen, closed } = rail;
   const spaced = spaceOutPoints(rail, minSpacing);
   const points = spaced.map(({ pt }) => pt);
   const n = points.length;
   const vertices: RailVertex[] = spaced.map(({ arcLen, pt }, i) => {
-    const { dirIn, dirOut } = directionsAround(points, i);
+    const { dirIn, dirOut, dirPast } = directionsAround(points, i, closed);
     const isCorner = dot(dirIn, dirOut) < CORNER_COS;
-    const smooth = isCorner ? dirIn : normalize(sub(points[(i + 1) % n]!, points[(i - 1 + n) % n]!));
+    const smooth = isCorner ? dirIn : dirPast;
     return {
       arcLen,
       pt,
@@ -188,7 +267,8 @@ function buildRailVertices(
     .sort((a, b) => a.s - b.s);
   const out: RailVertex[] = [];
   let next = 0;
-  for (let i = 0; i < n; i++) {
+  const segLimit = closed ? n : n - 1;
+  for (let i = 0; i < segLimit; i++) {
     const a = vertices[i]!;
     const b = vertices[(i + 1) % n]!;
     const endS = i + 1 < n ? b.arcLen : start + loopLen;
@@ -201,10 +281,13 @@ function buildRailVertices(
         coincident.endsSpan ||= endsSpan;
         continue;
       }
-      const t = (s - a.arcLen) / (endS - a.arcLen);
+      const t = endS > a.arcLen + 1e-12 ? (s - a.arcLen) / (endS - a.arcLen) : 0;
       const tan = normalize(add(scale(a.tanOut, 1 - t), scale(b.tanIn, t)));
       out.push({ arcLen: s, pt: lerp(a.pt, b.pt, t), tanIn: tan, tanOut: tan, endsSpan });
     }
+  }
+  if (!closed) {
+    out.push(vertices[n - 1]!);
   }
   return out;
 }
@@ -215,8 +298,9 @@ function buildRailSpans(
   waveSteps: number,
   halfWidth: number,
 ): SpanSample[][] {
-  const { loopLen } = rail;
-  const vertices = buildRailVertices(rail, waveKnots(plateaus, loopLen, waveSteps), MIN_RING_SPACING * halfWidth);
+  const { loopLen, closed } = rail;
+  const knots = waveKnots(plateaus, loopLen, waveSteps, closed);
+  const vertices = buildRailVertices(rail, knots, MIN_RING_SPACING * halfWidth);
   const toSample = (v: RailVertex, tan: Vec2): SpanSample => ({
     x: v.pt.x,
     y: v.pt.y,
@@ -224,8 +308,22 @@ function buildRailSpans(
     ty: tan.y,
     // Upright cross-sections keep the rail's vertical thickness constant on steep transitions.
     tz: 0,
-    ...evalWave(plateaus, loopLen, wrapArcLen(v.arcLen, loopLen)),
+    ...evalWave(plateaus, loopLen, closed ? wrapArcLen(v.arcLen, loopLen) : v.arcLen, closed),
   });
+
+  if (!closed) {
+    const spans: SpanSample[][] = [];
+    let span: SpanSample[] = [toSample(vertices[0]!, vertices[0]!.tanOut)];
+    for (let k = 1; k < vertices.length; k++) {
+      const v = vertices[k]!;
+      span.push(toSample(v, v.tanIn));
+      if (v.endsSpan || k === vertices.length - 1) {
+        spans.push(span);
+        span = [toSample(v, v.tanOut)];
+      }
+    }
+    return spans;
+  }
 
   const first = Math.max(0, vertices.findIndex((v) => v.endsSpan));
   const spans: SpanSample[][] = [];
@@ -242,7 +340,7 @@ function buildRailSpans(
 }
 
 /** Reshape rings that cross at tight bends so that they fan out from a point on the inner edge, at full width outside it. */
-function fanOutRings(rings: readonly SweepRing[], halfWidth: number): SweepRing[] {
+function fanOutRings(rings: readonly SweepRing[], halfWidth: number, closed: boolean): SweepRing[] {
   const count = rings.length;
   const edges = ([1, -1] as const).map((side) =>
     rings.map(({ cx, cy, nx, ny }) => add({ x: cx, y: cy }, scale({ x: nx, y: ny }, side * halfWidth))),
@@ -254,10 +352,11 @@ function fanOutRings(rings: readonly SweepRing[], halfWidth: number): SweepRing[
 
   const cuts = edges.map((points) => {
     const folds = points.map((pt, i) => {
+      if (!closed && i + 1 === count) return false;
       const next = (i + 1) % count;
       return dot(sub(points[next]!, pt), add(aheadOf(i), aheadOf(next))) < 0;
     });
-    return cutFolds({ points, folds }, MAX_FOLD_REACH * halfWidth);
+    return cutFolds({ points, folds, closed }, MAX_FOLD_REACH * halfWidth);
   });
   cuts.forEach(({ points, indexOf }, e) => {
     edges[e] = indexOf.map((i) => points[i]!);
@@ -265,7 +364,8 @@ function fanOutRings(rings: readonly SweepRing[], halfWidth: number): SweepRing[
 
   // Cutting one edge tilts the rings, which can leave the other edge slightly behind; the second lap settles the seam.
   // An edge held back for longer than `halfWidth` would never catch up and take the rest of the rail with it.
-  for (let k = 0; k < 2 * count; k++) {
+  const steps = closed ? 2 * count : count - 1;
+  for (let k = 0; k < steps; k++) {
     const i = k % count;
     const next = (k + 1) % count;
     for (const edge of edges) {
@@ -284,7 +384,7 @@ function fanOutRings(rings: readonly SweepRing[], halfWidth: number): SweepRing[
 }
 
 /**
- * Sweep every interlaced rail into a closed shell whose height alternates between
+ * Sweep every interlaced rail into a watertight shell whose height alternates between
  * `+weaveHeight` and `-weaveHeight` at successive rail crossings, keyed by strand id.
  */
 export function sweepInterlacedRailMeshes(
@@ -294,9 +394,11 @@ export function sweepInterlacedRailMeshes(
   profile: ExtrusionProfile,
   radialSegments: number,
   quality: MeshQualityConfig,
+  endCap: EndCapStyle = "flat",
 ): Map<string, TriangleMesh[]> {
   const { railHalfWidth, railWidth } = interlaced.metrics;
   const section = buildCrossSectionProfile(profile, railHalfWidth, thickness * 0.5, radialSegments);
+  const capSteps = Math.max(4, Math.ceil(quality.domeSegments * 0.5));
 
   const railsByBridge = new Map<number, RailPassage[]>();
   for (const rail of interlaced.rails) {
@@ -311,12 +413,20 @@ export function sweepInterlacedRailMeshes(
   for (const rail of interlaced.rails) {
     const strandShells = shells.get(rail.strandId) ?? [];
     shells.set(rail.strandId, strandShells);
-    if (rail.points.length < 3) continue;
+    if (rail.points.length < (rail.closed ? 3 : 2)) continue;
     const plateaus = buildPlateaus(rail, railsByBridge, railHalfWidth, weaveHeight);
     const spans = buildRailSpans(rail, plateaus, Math.max(6, quality.minSamplesPerSpan), railHalfWidth);
-    const rings = fanOutRings(buildSweepRingsForSpans(spans, railWidth, quality), railHalfWidth);
-    if (rings.length >= 3) {
-      strandShells.push(sweepRingsWithProfile(rings, section, 0));
+    const sweptRings = buildSweepRingsForSpans(spans, railWidth, quality, { closed: rail.closed });
+    const rings = fanOutRings(sweptRings, railHalfWidth, rail.closed);
+    if (rings.length >= (rail.closed ? 3 : 2)) {
+      strandShells.push(
+        sweepRingsWithProfile(rings, section, 0, {
+          closed: rail.closed,
+          endCap,
+          profileKind: profile,
+          capSteps,
+        }),
+      );
     }
   }
   return shells;

@@ -30,7 +30,7 @@ import type {
   InterlacedRailCurve,
   KnotGeometry,
 } from "../ribbon/index.ts";
-import type { RailMetrics } from "../style/index.ts";
+import type { EndCapStyle, RailMetrics } from "../style/index.ts";
 import {
   booleanPaths64,
   collectHairlineLoops,
@@ -66,8 +66,69 @@ interface RibbonOffsetContext {
   readonly halfWidth64: number;
   readonly ribbonWidth: number;
   readonly crossingGap: number;
+  readonly endCap: EndCapStyle;
+  /** Extend open ends slightly past `EndType.Butt` (used by `double` slits so they cleanly sever `outer`). */
+  readonly extendOpenEnds?: number;
   /** Place span splits by whole strand steps, so that a run cut short by a bend is not treated as a step. */
   readonly splitByStep: boolean;
+}
+
+function extendPolylineEnds(pts: readonly Vec2[], extendStart: number, extendEnd: number): Vec2[] {
+  if (pts.length < 2 || (extendStart <= 0 && extendEnd <= 0)) {
+    return [...pts];
+  }
+  const out = pts.map((p) => ({ x: p.x, y: p.y }));
+  if (extendStart > 0) {
+    const a = out[0]!;
+    const b = out[1]!;
+    const d = dist(a, b);
+    if (d > 1e-12) {
+      out[0] = { x: a.x + ((a.x - b.x) / d) * extendStart, y: a.y + ((a.y - b.y) / d) * extendStart };
+    }
+  }
+  if (extendEnd > 0) {
+    const n = out.length;
+    const a = out[n - 2]!;
+    const b = out[n - 1]!;
+    const d = dist(a, b);
+    if (d > 1e-12) {
+      out[n - 1] = { x: b.x + ((b.x - a.x) / d) * extendEnd, y: b.y + ((b.y - a.y) / d) * extendEnd };
+    }
+  }
+  return out;
+}
+
+function endCapToClipperEndType(endCap: EndCapStyle): EndType {
+  return endCap === "round" ? EndType.Round : EndType.Butt;
+}
+
+function roundCapDiskPaths64(
+  center: Vec2,
+  offsetCtx: RibbonOffsetContext,
+  clipMasks: readonly Paths64[number][],
+): Paths64 {
+  const radius = offsetCtx.halfWidth64 / offsetCtx.scale;
+  if (radius <= 1e-12) {
+    return [];
+  }
+  const cos = Math.max(-1, 1 - offsetCtx.chordTolerance / Math.max(radius, offsetCtx.chordTolerance));
+  const sides = Math.max(16, Math.min(64, Math.ceil((2 * Math.PI) / Math.max(1e-3, Math.acos(cos)))));
+  const ring: Vec2[] = [];
+  for (let i = 0; i < sides; i++) {
+    const angle = (2 * Math.PI * i) / sides;
+    ring.push({ x: center.x + radius * Math.cos(angle), y: center.y + radius * Math.sin(angle) });
+  }
+  const disk = toPath64(ring, offsetCtx.scale, true);
+  if (disk.length < 3) {
+    return [];
+  }
+  if (clipMasks.length === 0) {
+    return [disk];
+  }
+  const diffTree = booleanPaths64(ClipType.Difference, [disk], [...clipMasks], FillRule.NonZero);
+  const out: Paths64 = [];
+  collectTreePaths64(diffTree, out);
+  return out;
 }
 
 interface ResolvedCrossingBridge {
@@ -182,11 +243,13 @@ function expandSingleSegmentWithOverBridges(
   idx: number,
   seg: CubicBezier,
   segCount: number,
+  closed: boolean,
   overCrossingsBySegment: ReadonlyMap<number, ResolvedCrossingBridge>,
 ): CubicBezier[] {
   const out: CubicBezier[] = [];
   let current = seg;
-  const overAsOut = overCrossingsBySegment.get((idx - 1 + segCount) % segCount);
+  const overAsOut =
+    !closed && idx === 0 ? undefined : overCrossingsBySegment.get((idx - 1 + segCount) % segCount);
   const overAsIn = overCrossingsBySegment.get(idx);
 
   if (overAsOut && overAsOut.overStrandId === strandId) {
@@ -214,6 +277,7 @@ function expandSegmentsWithOverBridges(
   strandId: string,
   segIndices: readonly number[],
   segments: readonly CubicBezier[],
+  closed: boolean,
   overCrossingsBySegment: ReadonlyMap<number, ResolvedCrossingBridge>,
 ): CubicBezier[] {
   const n = segments.length;
@@ -225,6 +289,7 @@ function expandSegmentsWithOverBridges(
         idx,
         segments[idx]!,
         n,
+        closed,
         overCrossingsBySegment,
       ),
     );
@@ -236,14 +301,15 @@ function isOverSegmentForCrossing(
   strandId: string,
   segIndex: number,
   segCount: number,
+  closed: boolean,
   crossing: ResolvedCrossingBridge,
 ): boolean {
   if (crossing.overStrandId !== strandId) {
     return false;
   }
   const overIn = crossing.overSegmentIndex;
-  const overOut = (crossing.overSegmentIndex + 1) % segCount;
-  return segIndex === overIn || segIndex === overOut;
+  const overOut = closed ? (crossing.overSegmentIndex + 1) % segCount : crossing.overSegmentIndex + 1;
+  return segIndex === overIn || (overOut < segCount && segIndex === overOut);
 }
 
 /**
@@ -349,15 +415,19 @@ function buildStrandSolidPaths64(
       strand.strandId,
       allIndices,
       strand.segments,
+      strand.closed,
       overCrossingsBySegment,
     );
-    const pts = flattenBezierSegments(expandedSegs, offsetCtx.chordTolerance, true);
-    const path64 = toPath64(pts, offsetCtx.scale, true);
+    const rawPts = flattenBezierSegments(expandedSegs, offsetCtx.chordTolerance, strand.closed);
+    const ext = !strand.closed ? (offsetCtx.extendOpenEnds ?? 0) : 0;
+    const pts = ext > 0 ? extendPolylineEnds(rawPts, ext, ext) : rawPts;
+    const path64 = toPath64(pts, offsetCtx.scale, strand.closed);
+    const endType = strand.closed ? EndType.Joined : endCapToClipperEndType(offsetCtx.endCap);
     const tree = offsetPaths64(
       path64.length >= 2 ? [path64] : [],
       offsetCtx.halfWidth64,
       offsetCtx.joinType,
-      EndType.Joined,
+      endType,
       offsetCtx.miterLimit,
     );
     const out: Paths64 = [];
@@ -368,7 +438,7 @@ function buildStrandSolidPaths64(
   const crossingAtJunction = new Map<number, ResolvedCrossingBridge>();
   const junctions: number[] = [];
   for (const c of underCrossings) {
-    const junctionIdx = (c.underSegmentIndex + 1) % n;
+    const junctionIdx = strand.closed ? (c.underSegmentIndex + 1) % n : c.underSegmentIndex + 1;
     if (!crossingAtJunction.has(junctionIdx)) {
       crossingAtJunction.set(junctionIdx, c);
       junctions.push(junctionIdx);
@@ -383,51 +453,55 @@ function buildStrandSolidPaths64(
   const groupStartingAt = new Map(groups.map((group, i) => [group[0]!, i]));
   const groupLength = (group: readonly number[]): number =>
     group.reduce((total, idx) => total + approxCubicBezierLength(strand.segments[idx]!), 0);
-  const startsAtOver = (group: readonly number[]): boolean => overCrossingsBySegment.has((group[0]! - 1 + n) % n);
+  const startsAtOver = (group: readonly number[]): boolean =>
+    !strand.closed && group[0] === 0 ? false : overCrossingsBySegment.has((group[0]! - 1 + n) % n);
   const endsAtOver = (group: readonly number[]): boolean => overCrossingsBySegment.has(group.at(-1)!);
 
-  for (let r = 0; r < uCount; r++) {
-    const startJunction = junctions[r]!;
-    const endJunction = junctions[(r + 1) % uCount]!;
-    const cStart = crossingAtJunction.get(startJunction)!;
-    const cEnd = crossingAtJunction.get(endJunction)!;
-
-    const span: (readonly number[])[] = [];
-    let cursor = groupStartingAt.get(startJunction)!;
-    const endGroup = groupStartingAt.get(endJunction)!;
-    do {
-      span.push(groups[cursor]!);
-      cursor = (cursor + 1) % groups.length;
-    } while (cursor !== endGroup && span.length < groups.length);
-
+  const emitSpan = (
+    span: readonly (readonly number[])[],
+    cStart: ResolvedCrossingBridge | null,
+    cEnd: ResolvedCrossingBridge | null,
+  ): void => {
+    const startMasks = cStart?.cutoutMask64 ?? [];
+    const endMasks = cEnd?.cutoutMask64 ?? [];
     const m = span.length;
 
-    // 1-group span: starts at cStart (under) and ends at cEnd (under), no over-pass inside.
+    // 1-group span: starts at cStart (or free start) and ends at cEnd (or free end), no over-pass inside.
     if (m === 1) {
       const segs = expandSegmentsWithOverBridges(
         strand.strandId,
         span[0]!,
         strand.segments,
+        strand.closed,
         overCrossingsBySegment,
       );
-      const pts = flattenBezierSegments(segs, offsetCtx.chordTolerance, false);
+      const rawPts = flattenBezierSegments(segs, offsetCtx.chordTolerance, false);
+      const ext = offsetCtx.extendOpenEnds ?? 0;
+      const pts = ext > 0 ? extendPolylineEnds(rawPts, cStart === null ? ext : 0, cEnd === null ? ext : 0) : rawPts;
       accumulatedPaths64.push(
-        ...offsetAndSubtractMask(pts, offsetCtx, [
-          ...cStart.cutoutMask64,
-          ...cEnd.cutoutMask64,
-        ]),
+        ...offsetAndSubtractMask(pts, offsetCtx, [...startMasks, ...endMasks]),
       );
-      continue;
+      if (offsetCtx.endCap === "round") {
+        if (cStart === null && pts.length > 0) {
+          accumulatedPaths64.push(...roundCapDiskPaths64(pts[0]!, offsetCtx, endMasks));
+        }
+        if (cEnd === null && pts.length > 0) {
+          accumulatedPaths64.push(...roundCapDiskPaths64(pts[pts.length - 1]!, offsetCtx, startMasks));
+        }
+      }
+      return;
     }
 
     const first = span[0]!;
     const last = span[m - 1]!;
-    const touchesCrossing = (group: readonly number[], crossing: ResolvedCrossingBridge): boolean =>
-      group.some((idx) => isOverSegmentForCrossing(strand.strandId, idx, n, crossing));
+    const touchesCrossing = (group: readonly number[], crossing: ResolvedCrossingBridge | null): boolean =>
+      crossing !== null &&
+      group.some((idx) => isOverSegmentForCrossing(strand.strandId, idx, n, strand.closed, crossing));
 
     // Choose which group holds the start/end split so under-pass cutouts never touch an over-pass.
     let startSplitSpanPos = 0;
     if (
+      cStart !== null &&
       m >= 4 &&
       groupLength(first) < cutoutReach * 1.5 &&
       !endsAtOver(first) &&
@@ -438,6 +512,7 @@ function buildStrandSolidPaths64(
 
     let endSplitSpanPos = m - 1;
     if (
+      cEnd !== null &&
       m >= 4 &&
       groupLength(last) < cutoutReach * 1.5 &&
       endSplitSpanPos - 1 > startSplitSpanPos &&
@@ -454,7 +529,13 @@ function buildStrandSolidPaths64(
     let kEnd = 0;
 
     for (let pos = 0; pos < m; pos++) {
-      const pieces = expandSegmentsWithOverBridges(strand.strandId, span[pos]!, strand.segments, overCrossingsBySegment);
+      const pieces = expandSegmentsWithOverBridges(
+        strand.strandId,
+        span[pos]!,
+        strand.segments,
+        strand.closed,
+        overCrossingsBySegment,
+      );
       const isStartSplit = pos === startSplitSpanPos;
       const isEndSplit = pos === endSplitSpanPos;
       const begin = Math.max(0, spanPts.length - 1);
@@ -483,15 +564,62 @@ function buildStrandSolidPaths64(
     }
 
     // Three overlapping sub-polylines sharing 1 chord at kStart and kEnd for a seamless union.
-    const startPts = spanPts.slice(0, kStart + 2);
+    const ext = offsetCtx.extendOpenEnds ?? 0;
+    const startPts =
+      ext > 0 && cStart === null
+        ? extendPolylineEnds(spanPts.slice(0, kStart + 2), ext, 0)
+        : spanPts.slice(0, kStart + 2);
     const midPts = spanPts.slice(kStart, kEnd + 2);
-    const endPts = spanPts.slice(kEnd);
+    const endPts =
+      ext > 0 && cEnd === null
+        ? extendPolylineEnds(spanPts.slice(kEnd), 0, ext)
+        : spanPts.slice(kEnd);
 
     accumulatedPaths64.push(
-      ...offsetAndSubtractMask(startPts, offsetCtx, cStart.cutoutMask64),
+      ...offsetAndSubtractMask(startPts, offsetCtx, startMasks),
       ...offsetAndSubtractMask(midPts, offsetCtx, []),
-      ...offsetAndSubtractMask(endPts, offsetCtx, cEnd.cutoutMask64),
+      ...offsetAndSubtractMask(endPts, offsetCtx, endMasks),
     );
+    if (offsetCtx.endCap === "round" && spanPts.length > 0) {
+      if (cStart === null) {
+        accumulatedPaths64.push(...roundCapDiskPaths64(spanPts[0]!, offsetCtx, []));
+      }
+      if (cEnd === null) {
+        accumulatedPaths64.push(...roundCapDiskPaths64(spanPts[spanPts.length - 1]!, offsetCtx, []));
+      }
+    }
+  };
+
+  if (strand.closed) {
+    for (let r = 0; r < uCount; r++) {
+      const startJunction = junctions[r]!;
+      const endJunction = junctions[(r + 1) % uCount]!;
+      const cStart = crossingAtJunction.get(startJunction)!;
+      const cEnd = crossingAtJunction.get(endJunction)!;
+
+      const span: (readonly number[])[] = [];
+      let cursor = groupStartingAt.get(startJunction)!;
+      const endGroup = groupStartingAt.get(endJunction)!;
+      do {
+        span.push(groups[cursor]!);
+        cursor = (cursor + 1) % groups.length;
+      } while (cursor !== endGroup && span.length < groups.length);
+      emitSpan(span, cStart, cEnd);
+    }
+  } else {
+    const firstEndGroup = groupStartingAt.get(junctions[0]!)!;
+    emitSpan(groups.slice(0, firstEndGroup), null, crossingAtJunction.get(junctions[0]!)!);
+    for (let r = 0; r + 1 < uCount; r++) {
+      const startGroup = groupStartingAt.get(junctions[r]!)!;
+      const endGroup = groupStartingAt.get(junctions[r + 1]!)!;
+      emitSpan(
+        groups.slice(startGroup, endGroup),
+        crossingAtJunction.get(junctions[r]!)!,
+        crossingAtJunction.get(junctions[r + 1]!)!,
+      );
+    }
+    const lastStartGroup = groupStartingAt.get(junctions[uCount - 1]!)!;
+    emitSpan(groups.slice(lastStartGroup), crossingAtJunction.get(junctions[uCount - 1]!)!, null);
   }
 
   return accumulatedPaths64;
@@ -576,14 +704,17 @@ function measureClearReach(
   other: readonly Vec2[],
   clearance: number,
 ): number {
+  const limit = rail.closed
+    ? maxReach
+    : Math.min(maxReach, direction === 1 ? Math.max(0, rail.loopLen - fromS) : Math.max(0, fromS));
   const step = clearance / 16;
-  for (let reach = step; reach < maxReach; reach += step) {
+  for (let reach = step; reach < limit; reach += step) {
     const pt = pointAtArcLen(rail, fromS + direction * reach);
     if (distanceToPolyline(pt, other) >= clearance) {
       return reach;
     }
   }
-  return maxReach;
+  return limit;
 }
 
 interface RailCutout {
@@ -649,19 +780,20 @@ function buildRailCutouts(
   return cutouts;
 }
 
-function buildClosedRailPaths64(
+function buildUnbrokenRailPaths64(
   rail: InterlacedRailCurve,
   railCtx: RibbonOffsetContext,
 ): Paths64 {
-  const path64 = toPath64(rail.points, railCtx.scale, true);
+  const path64 = toPath64(rail.points, railCtx.scale, rail.closed);
   if (path64.length < 2) {
     return [];
   }
+  const endType = rail.closed ? EndType.Joined : endCapToClipperEndType(railCtx.endCap);
   const tree = offsetPaths64(
     [path64],
     railCtx.halfWidth64,
     railCtx.joinType,
-    EndType.Joined,
+    endType,
     railCtx.miterLimit,
   );
   const out: Paths64 = [];
@@ -684,7 +816,7 @@ function buildInterlacedRailPaths64(
   const subs = rail.subCrossings;
   const underIndices = subs.flatMap((sub, i) => (sub.parity === "under" ? [i] : []));
   if (underIndices.length === 0) {
-    return buildClosedRailPaths64(rail, railCtx);
+    return buildUnbrokenRailPaths64(rail, railCtx);
   }
 
   // A zero gap inside one merged outline has nothing to cut, and cutting would only leave
@@ -696,44 +828,138 @@ function buildInterlacedRailPaths64(
 
   const clearance = 2 * metrics.railHalfWidth + metrics.effectiveGap;
   const out: Paths64 = [];
-  for (let r = 0; r < underIndices.length; r++) {
-    const startIdx = underIndices[r]!;
-    const endIdx = underIndices[(r + 1) % underIndices.length]!;
-    const startCutout = cutouts[subs[startIdx]!.bridgeIndex]!;
-    const endCutout = cutouts[subs[endIdx]!.bridgeIndex]!;
-    const overSub = subs[(startIdx + 1) % subs.length]!;
 
-    const sStart = subs[startIdx]!.arcLen;
-    const span = wrapArcLen(subs[endIdx]!.arcLen - sStart, loopLen) || loopLen;
-    const sEnd = sStart + span;
+  if (rail.closed) {
+    for (let r = 0; r < underIndices.length; r++) {
+      const startIdx = underIndices[r]!;
+      const endIdx = underIndices[(r + 1) % underIndices.length]!;
+      const startCutout = cutouts[subs[startIdx]!.bridgeIndex]!;
+      const endCutout = cutouts[subs[endIdx]!.bridgeIndex]!;
+      const overSub = subs[(startIdx + 1) % subs.length]!;
 
-    if (overSub.parity !== "over") {
-      const spanPts = railPointsBetween(rail, sStart, sEnd);
+      const sStart = subs[startIdx]!.arcLen;
+      const span = wrapArcLen(subs[endIdx]!.arcLen - sStart, loopLen) || loopLen;
+      const sEnd = sStart + span;
+
+      if (overSub.parity !== "over") {
+        const spanPts = railPointsBetween(rail, sStart, sEnd);
+        out.push(
+          ...offsetAndSubtractMask(spanPts, railCtx, [...maskFor(startCutout), ...maskFor(endCutout)]),
+        );
+        continue;
+      }
+
+      // Each end is cut only by its own over rail, so a loop returning to the same crossing is
+      // never cut where it passes over.
+      const toOver = wrapArcLen(overSub.arcLen - sStart, loopLen);
+      const fromOver = span - toOver;
+      const startReach = measureClearReach(rail, sStart, 1, toOver, startCutout.overCenterline, clearance);
+      const endReach = measureClearReach(rail, sEnd, -1, fromOver, endCutout.overCenterline, clearance);
+      const overlap = 0.25 * Math.min(metrics.railHalfWidth, toOver, fromOver);
+      const cutEnd = sStart + startReach;
+      const cutStart = sEnd - endReach;
+
+      const startPts = railPointsBetween(rail, sStart, cutEnd + overlap);
+      const midPts = railPointsBetween(rail, cutEnd, cutStart);
+      const endPts = railPointsBetween(rail, cutStart - overlap, sEnd);
       out.push(
-        ...offsetAndSubtractMask(spanPts, railCtx, [...maskFor(startCutout), ...maskFor(endCutout)]),
+        ...offsetAndSubtractMask(startPts, railCtx, maskFor(startCutout)),
+        ...offsetAndSubtractMask(midPts, railCtx, []),
+        ...offsetAndSubtractMask(endPts, railCtx, maskFor(endCutout)),
       );
-      continue;
+    }
+    return out;
+  }
+
+  const emitOpenSpan = (
+    sStart: number,
+    sEnd: number,
+    startCutout: RailCutout | null,
+    endCutout: RailCutout | null,
+    firstOverArcLen: number | null,
+    lastOverArcLen: number | null,
+  ): void => {
+    const startMasks = startCutout ? maskFor(startCutout) : [];
+    const endMasks = endCutout ? maskFor(endCutout) : [];
+    if (firstOverArcLen === null || lastOverArcLen === null) {
+      const spanPts = railPointsBetween(rail, sStart, sEnd);
+      out.push(...offsetAndSubtractMask(spanPts, railCtx, [...startMasks, ...endMasks]));
+      if (railCtx.endCap === "round") {
+        if (startCutout === null && rail.points.length > 0) {
+          out.push(...roundCapDiskPaths64(rail.points[0]!, railCtx, endMasks));
+        }
+        if (endCutout === null && rail.points.length > 0) {
+          out.push(...roundCapDiskPaths64(rail.points[rail.points.length - 1]!, railCtx, startMasks));
+        }
+      }
+      return;
     }
 
-    // Each end is cut only by its own over rail, so a loop returning to the same crossing is
-    // never cut where it passes over.
-    const toOver = wrapArcLen(overSub.arcLen - sStart, loopLen);
-    const fromOver = span - toOver;
-    const startReach = measureClearReach(rail, sStart, 1, toOver, startCutout.overCenterline, clearance);
-    const endReach = measureClearReach(rail, sEnd, -1, fromOver, endCutout.overCenterline, clearance);
-    const overlap = 0.25 * Math.min(metrics.railHalfWidth, toOver, fromOver);
+    const toOver = startCutout !== null ? Math.max(0, firstOverArcLen - sStart) : 0;
+    const fromOver = endCutout !== null ? Math.max(0, sEnd - lastOverArcLen) : 0;
+    const startReach =
+      startCutout !== null ? measureClearReach(rail, sStart, 1, toOver, startCutout.overCenterline, clearance) : 0;
+    const endReach =
+      endCutout !== null ? measureClearReach(rail, sEnd, -1, fromOver, endCutout.overCenterline, clearance) : 0;
+    const overlap =
+      0.25 *
+      Math.min(
+        metrics.railHalfWidth,
+        startCutout !== null ? toOver : Infinity,
+        endCutout !== null ? fromOver : Infinity,
+      );
     const cutEnd = sStart + startReach;
     const cutStart = sEnd - endReach;
 
-    const startPts = railPointsBetween(rail, sStart, cutEnd + overlap);
-    const midPts = railPointsBetween(rail, cutEnd, cutStart);
-    const endPts = railPointsBetween(rail, cutStart - overlap, sEnd);
-    out.push(
-      ...offsetAndSubtractMask(startPts, railCtx, maskFor(startCutout)),
-      ...offsetAndSubtractMask(midPts, railCtx, []),
-      ...offsetAndSubtractMask(endPts, railCtx, maskFor(endCutout)),
+    if (startCutout !== null) {
+      out.push(...offsetAndSubtractMask(railPointsBetween(rail, sStart, cutEnd + overlap), railCtx, startMasks));
+    }
+    out.push(...offsetAndSubtractMask(railPointsBetween(rail, cutEnd, cutStart), railCtx, []));
+    if (endCutout !== null) {
+      out.push(...offsetAndSubtractMask(railPointsBetween(rail, cutStart - overlap, sEnd), railCtx, endMasks));
+    }
+    if (railCtx.endCap === "round" && rail.points.length > 0) {
+      if (startCutout === null) {
+        out.push(...roundCapDiskPaths64(rail.points[0]!, railCtx, []));
+      }
+      if (endCutout === null) {
+        out.push(...roundCapDiskPaths64(rail.points[rail.points.length - 1]!, railCtx, []));
+      }
+    }
+  };
+
+  const firstUnderIdx = underIndices[0]!;
+  emitOpenSpan(
+    0,
+    subs[firstUnderIdx]!.arcLen,
+    null,
+    cutouts[subs[firstUnderIdx]!.bridgeIndex]!,
+    firstUnderIdx > 0 ? subs[0]!.arcLen : null,
+    firstUnderIdx > 0 ? subs[firstUnderIdx - 1]!.arcLen : null,
+  );
+  for (let r = 0; r + 1 < underIndices.length; r++) {
+    const startIdx = underIndices[r]!;
+    const endIdx = underIndices[r + 1]!;
+    const hasOver = endIdx - startIdx > 1;
+    emitOpenSpan(
+      subs[startIdx]!.arcLen,
+      subs[endIdx]!.arcLen,
+      cutouts[subs[startIdx]!.bridgeIndex]!,
+      cutouts[subs[endIdx]!.bridgeIndex]!,
+      hasOver ? subs[startIdx + 1]!.arcLen : null,
+      hasOver ? subs[endIdx - 1]!.arcLen : null,
     );
   }
+  const lastUnderIdx = underIndices[underIndices.length - 1]!;
+  const hasTrailingOver = lastUnderIdx + 1 < subs.length;
+  emitOpenSpan(
+    subs[lastUnderIdx]!.arcLen,
+    loopLen,
+    cutouts[subs[lastUnderIdx]!.bridgeIndex]!,
+    null,
+    hasTrailingOver ? subs[lastUnderIdx + 1]!.arcLen : null,
+    hasTrailingOver ? subs[subs.length - 1]!.arcLen : null,
+  );
 
   return out;
 }
@@ -845,6 +1071,7 @@ export function buildKnotFabricationOutlines(
     halfWidth64: params.ribbonWidth * 0.5 * scale,
     ribbonWidth: params.ribbonWidth,
     crossingGap: params.crossingGap,
+    endCap: resolvedOptions.ribbonStroke.endCap,
     splitByStep: params.strandStyle === "straight",
   };
 
@@ -900,13 +1127,17 @@ export function buildKnotFabricationOutlines(
     const outerPolygons = polyTreeToFabricationPolygons(unionTree, scale);
 
     if (resolvedOptions.ribbonStroke.ribbonStyle === "double") {
-      const slitHalfWidth64 =
-        params.ribbonWidth * resolvedOptions.ribbonStroke.doubleGapRatio * 0.5 * scale;
+      const slitHalfWidth = params.ribbonWidth * resolvedOptions.ribbonStroke.doubleGapRatio * 0.5;
+      const slitHalfWidth64 = slitHalfWidth * scale;
+      const extendOpenEnds =
+        resolvedOptions.ribbonStroke.endCap === "flat"
+          ? Math.max(4 / scale, 0.1 * slitHalfWidth)
+          : 0;
       const slitRawPaths64 = buildStrandSolidPaths64(
         strand,
         underCrossings,
         overCrossingsBySegment,
-        { ...offsetCtx, halfWidth64: slitHalfWidth64 },
+        { ...offsetCtx, halfWidth64: slitHalfWidth64, extendOpenEnds },
       );
       const slitTree = booleanPaths64(ClipType.Union, slitRawPaths64, null, FillRule.NonZero);
       const slitPolygons = polyTreeToFabricationPolygons(slitTree, scale);
@@ -1034,35 +1265,50 @@ export function buildKnotSilhouettePolygons(
 
   const scale = computeSafeScale(computeGeometryMaxCoord(geometry) + margin);
   const joinType = toJoinType(resolvedOptions.cornerJoin);
-  const strandPaths64: Paths64 = [];
+  const closedPaths64: Paths64 = [];
+  const openPaths64: Paths64 = [];
 
   for (const strand of nonEmptyStrands) {
     const pts = flattenStrandCurve(strand, resolvedOptions.chordTolerance);
-    const path64 = toPath64(pts, scale, true);
+    const path64 = toPath64(pts, scale, strand.closed);
     if (path64.length >= 2) {
-      strandPaths64.push(path64);
+      (strand.closed ? closedPaths64 : openPaths64).push(path64);
     }
   }
 
-  if (strandPaths64.length === 0) {
+  if (closedPaths64.length === 0 && openPaths64.length === 0) {
     return [];
   }
 
-  const baseTree = offsetPaths64(
-    strandPaths64,
-    params.ribbonWidth * 0.5 * scale,
-    joinType,
-    EndType.Joined,
-    resolvedOptions.miterLimit,
-  );
-  if (margin === 0) {
-    return polyTreeToFabricationPolygons(baseTree, scale);
-  }
-
+  const halfWidth64 = params.ribbonWidth * 0.5 * scale;
   const basePaths64: Paths64 = [];
-  collectTreePaths64(baseTree, basePaths64);
+  if (closedPaths64.length > 0) {
+    collectTreePaths64(
+      offsetPaths64(closedPaths64, halfWidth64, joinType, EndType.Joined, resolvedOptions.miterLimit),
+      basePaths64,
+    );
+  }
+  if (openPaths64.length > 0) {
+    collectTreePaths64(
+      offsetPaths64(
+        openPaths64,
+        halfWidth64,
+        joinType,
+        endCapToClipperEndType(resolvedOptions.ribbonStroke.endCap),
+        resolvedOptions.miterLimit,
+      ),
+      basePaths64,
+    );
+  }
   if (basePaths64.length === 0) {
     return [];
+  }
+
+  if (margin === 0) {
+    return polyTreeToFabricationPolygons(
+      booleanPaths64(ClipType.Union, basePaths64, null, FillRule.NonZero),
+      scale,
+    );
   }
 
   const expandedTree = offsetPaths64(

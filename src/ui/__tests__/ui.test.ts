@@ -997,6 +997,21 @@ describe("Inspector TopologySection", () => {
     const emptyCtx = createEditorContext(meshToProjectData(new HalfEdgeMesh(), DEFAULT_RIBBON_PARAMS));
     const emptyHtml = renderWithLiveState(emptyCtx, createElement(TopologySection, { ctx: emptyCtx }));
     expect(emptyHtml).toContain("Empty");
+
+    // 6. Open tangle (cut boundary edge)
+    const cutMesh = generateMatrixMesh({ rows: 2, cols: 2, width: 100, height: 100 });
+    const cutEdge = cutMesh.getEdges().find((e) => cutMesh.isBoundaryEdge(e.id))!;
+    cutMesh.setEdgeCut(cutEdge.id, true);
+    const openCtx = createEditorContext(meshToProjectData(cutMesh, DEFAULT_RIBBON_PARAMS));
+    const openHtml = renderWithLiveState(openCtx, createElement(TopologySection, { ctx: openCtx }));
+    expect(openHtml).toContain("Open tangle");
+    expect(openHtml).toContain("2 (1 open, 1 closed) · Alternating");
+    expect(openHtml).toContain("N/A (open tangle)");
+    const openStatus = renderWithLiveState(openCtx, createElement(StatusPill, { ctx: openCtx }));
+    expect(openStatus).toContain("1 open, 1 loop · 4 crossings");
+
+    const ribbonHtml = renderWithLiveState(openCtx, createElement(RibbonSection, { ctx: openCtx }));
+    expect(ribbonHtml).toContain("End Cap");
   });
 });
 

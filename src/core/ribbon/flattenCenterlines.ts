@@ -44,7 +44,25 @@ function pieceCount(curve: CubicBezier): number {
   return Math.min(MAX_PIECES, Math.max(MIN_PIECES, 2 * Math.ceil(pieces / 2)));
 }
 
-function splitAtCrossings(points: readonly number[], crossing: readonly number[]): number[][] {
+function splitAtCrossings(points: readonly number[], crossing: readonly number[], closed: boolean): number[][] {
+  if (!closed) {
+    const spans: number[][] = [];
+    let span: number[] = [];
+    for (const p of points) {
+      if (crossing[p]! < 0) {
+        span.push(p);
+      } else {
+        if (span.length > 0) {
+          spans.push(span);
+          span = [];
+        }
+      }
+    }
+    if (span.length > 0) {
+      spans.push(span);
+    }
+    return spans;
+  }
   const first = points.findIndex((p) => crossing[p]! >= 0);
   if (first < 0) {
     return [[...points]];
@@ -84,13 +102,14 @@ export function flattenCenterlines(
   const spans: number[][] = [];
   const crossingIndexByEdge = new Map(topology.crossings.map((c, i) => [c.edgeId, i]));
 
-  topology.strands.forEach(({ steps }, strandIndex) => {
+  topology.strands.forEach(({ steps, closed }, strandIndex) => {
     const curve = curves[strandIndex]!;
     const first = x.length;
     let segmentIndex = 0;
     steps.forEach((_, stepIndex) => {
-      const arrival = steps[(stepIndex - 1 + steps.length) % steps.length]!;
-      let crossingHere = arrival.transition === "cross" ? (crossingIndexByEdge.get(arrival.targetEdgeId) ?? -1) : -1;
+      const arrival = !closed && stepIndex === 0 ? null : steps[(stepIndex - 1 + steps.length) % steps.length]!;
+      let crossingHere =
+        arrival && arrival.transition === "cross" ? (crossingIndexByEdge.get(arrival.targetEdgeId) ?? -1) : -1;
       const lastSegment = stepEndSegmentIndex(curve, stepIndex);
       for (; segmentIndex <= lastSegment; segmentIndex++) {
         const segment = curve.segments[segmentIndex]!;
@@ -114,14 +133,35 @@ export function flattenCenterlines(
         }
       }
     });
+    if (!closed && curve.segments.length > 0) {
+      const lastSeg = curve.segments[curve.segments.length - 1]!;
+      const p = evalCubicBezier(lastSeg, 1);
+      const last = x.length - 1;
+      if (last < first || Math.abs(p.x - x[last]!) + Math.abs(p.y - y[last]!) > MIN_PIECE_LENGTH) {
+        const tangent = cubicBezierTangent(lastSeg, 1);
+        x.push(p.x);
+        y.push(p.y);
+        normalX.push(-tangent.y);
+        normalY.push(tangent.x);
+        crossing.push(-1);
+        strand.push(strandIndex);
+        step.push(Math.max(0, steps.length - 1));
+        reachedVertex.push(reachedVertices[strandIndex]![Math.max(0, steps.length - 1)] ?? null);
+      }
+    }
     const count = x.length - first;
     for (let k = 0; k < count; k++) {
-      next.push(first + ((k + 1) % count));
-      prev.push(first + ((k - 1 + count) % count));
+      if (closed) {
+        next.push(first + ((k + 1) % count));
+        prev.push(first + ((k - 1 + count) % count));
+      } else {
+        next.push(k + 1 < count ? first + k + 1 : -1);
+        prev.push(k > 0 ? first + k - 1 : -1);
+      }
     }
     if (count > 0) {
       const points = Array.from({ length: count }, (_, k) => first + k);
-      for (const span of splitAtCrossings(points, crossing)) {
+      for (const span of splitAtCrossings(points, crossing, closed)) {
         spans.push(span);
       }
     }

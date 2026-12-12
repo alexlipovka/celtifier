@@ -152,7 +152,8 @@ function clearingFraction(
 
 /** The steps of `strand` that end and start at the crossing closing step `stepIndex`. */
 function stepsAround(strand: StrandCurve, stepIndex: number): readonly [StepPath, StepPath] {
-  return [stepSegments(strand, stepIndex), stepSegments(strand, (stepIndex + 1) % stepCount(strand))];
+  const nextIdx = strand.closed ? (stepIndex + 1) % stepCount(strand) : stepIndex + 1;
+  return [stepSegments(strand, stepIndex), stepSegments(strand, nextIdx)];
 }
 
 /**

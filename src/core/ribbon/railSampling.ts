@@ -1,13 +1,14 @@
-import { dist, lerp } from "../math/index.ts";
+import { clamp, dist, lerp } from "../math/index.ts";
 import type { Vec2 } from "../math/index.ts";
 
 const MIN_SPACING = 1e-9;
 
-/** Closed polyline with the arc length at each point; `loopLen` includes the closing segment. */
+/** Polyline with cumulative arc lengths; when `closed`, `loopLen` includes the closing segment. */
 export interface ArcLengthLoop {
   readonly points: readonly Vec2[];
   readonly arcLengths: readonly number[];
   readonly loopLen: number;
+  readonly closed: boolean;
 }
 
 export interface ArcSample {
@@ -16,14 +17,16 @@ export interface ArcSample {
   readonly arcLen: number;
 }
 
-export function buildArcLengthLoop(points: readonly Vec2[]): ArcLengthLoop {
+export function buildArcLengthLoop(points: readonly Vec2[], closed: boolean = true): ArcLengthLoop {
   const arcLengths: number[] = [];
   let loopLen = 0;
   points.forEach((pt, i) => {
     arcLengths.push(loopLen);
-    loopLen += dist(pt, points[(i + 1) % points.length]!);
+    if (closed || i + 1 < points.length) {
+      loopLen += dist(pt, points[(i + 1) % points.length]!);
+    }
   });
-  return { points, arcLengths, loopLen };
+  return { points, arcLengths, loopLen, closed };
 }
 
 export function wrapArcLen(s: number, loopLen: number): number {
@@ -44,6 +47,20 @@ function segmentIndexAt(arcLengths: readonly number[], s: number): number {
 }
 
 export function pointAtArcLen(loop: ArcLengthLoop, arcLen: number): Vec2 {
+  if (loop.points.length === 0) {
+    return { x: 0, y: 0 };
+  }
+  if (loop.points.length === 1) {
+    return loop.points[0]!;
+  }
+  if (!loop.closed) {
+    const s = clamp(arcLen, 0, loop.loopLen);
+    const i = Math.min(segmentIndexAt(loop.arcLengths, s), loop.points.length - 2);
+    const a = loop.points[i]!;
+    const b = loop.points[i + 1]!;
+    const segLen = dist(a, b);
+    return segLen > 1e-12 ? lerp(a, b, Math.min(1, (s - loop.arcLengths[i]!) / segLen)) : a;
+  }
   const s = wrapArcLen(arcLen, loop.loopLen);
   const i = segmentIndexAt(loop.arcLengths, s);
   const a = loop.points[i]!;
@@ -52,9 +69,30 @@ export function pointAtArcLen(loop: ArcLengthLoop, arcLen: number): Vec2 {
   return segLen > 1e-12 ? lerp(a, b, Math.min(1, (s - loop.arcLengths[i]!) / segLen)) : a;
 }
 
-/** Both ends and every loop point between them, for at most one lap. */
+/** Both ends and every point between them, for at most one lap (or clamped to `[0, loopLen]` when open). */
 export function sampleArcRange(loop: ArcLengthLoop, start: number, end: number): ArcSample[] {
-  const { points, arcLengths, loopLen } = loop;
+  const { points, arcLengths, loopLen, closed } = loop;
+  if (!closed) {
+    if (points.length === 0) {
+      return [];
+    }
+    const s0 = Math.max(0, start);
+    const s1 = Math.min(loopLen, end);
+    if (s1 - s0 <= 1e-12) {
+      return [];
+    }
+    const out: ArcSample[] = [{ pt: pointAtArcLen(loop, s0), arcLen: s0 }];
+    for (let i = 1; i < points.length; i++) {
+      const s = arcLengths[i]!;
+      if (s <= s0 + MIN_SPACING) continue;
+      if (s >= s1 - MIN_SPACING) break;
+      if (s - out[out.length - 1]!.arcLen > MIN_SPACING) {
+        out.push({ pt: points[i]!, arcLen: s });
+      }
+    }
+    out.push({ pt: pointAtArcLen(loop, s1), arcLen: s1 });
+    return out;
+  }
   const span = Math.min(end - start, loopLen * 0.999999);
   if (span <= 1e-12) {
     return [];

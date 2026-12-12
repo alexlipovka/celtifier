@@ -126,6 +126,7 @@ describe("adaptive cubic Bezier flattening", () => {
     const loopPts = flattenStrandCurve(
       {
         strandId: "s0",
+        closed: true,
         segments: [
           {
             p0: { x: 0, y: 0 },
@@ -1038,6 +1039,38 @@ describe("buildKnotFabricationOutlines — vertex corners", () => {
         const gapPt = add(entry.bridge.crossingPoint, scale(underTan, -(ribbonWidth * 0.5 + crossingGap * 0.5)));
         expect(pointInFabricationPolygons(gapPt, polys)).toBe(false);
       }
+    }
+  });
+});
+
+describe("buildKnotFabricationOutlines — open strands", () => {
+  test("produces valid non-overlapping polygons and silhouette across all styles and endCaps", () => {
+    const mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 200, height: 200 });
+    const boundary = mesh.getEdges().filter((e) => mesh.isBoundaryEdge(e.id));
+    mesh.setEdgeCut(boundary[0]!.id, true);
+    mesh.setEdgeCut(boundary[2]!.id, true);
+    const topology = solveKnot(mesh);
+    const geometry = buildKnotGeometry(mesh, topology, { ribbonWidth: 10, crossingGap: 3 });
+
+    for (const endCap of ["flat", "round"] as const) {
+      for (const ribbonStyle of ["solid", "outlined", "double", "interlaced"] as const) {
+        const res = buildKnotFabricationOutlines(geometry, {
+          topology,
+          ribbonStroke: { ribbonStyle, endCap, outlineWidth: 1.5 },
+        });
+        expect(res.strands.length).toBe(topology.strands.length);
+        for (const strand of res.strands) {
+          for (const layer of strand.layers) {
+            assertValidPolygons(layer.polygons);
+          }
+          assertZeroDuplicateHairlineSeams(strand.hairlineLoops);
+        }
+      }
+
+      const sil = buildKnotSilhouettePolygons(geometry, 4, {
+        ribbonStroke: { endCap },
+      });
+      assertValidPolygons(sil);
     }
   });
 });

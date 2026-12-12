@@ -198,6 +198,7 @@ describe("solveKnot", () => {
       strands: [],
       crossings: [],
       loopCount: 0,
+      openStrandCount: 0,
     });
   });
 
@@ -471,5 +472,48 @@ describe("solveKnot", () => {
     expect(after3d.strands[0]!.shells[0]!.positions).not.toEqual(
       before3d.strands[0]!.shells[0]!.positions,
     );
+  });
+
+  test("boundary cuts sever strands into open strands (1 cut, 2 cuts, all-4-cut 1x1 quad, and mixed)", () => {
+    // 1. 1 cut on a single-strand 1x2 mesh -> 1 open strand, 0 closed loops
+    const mesh1 = buildGridMesh(1, 2);
+    const b1 = mesh1.getEdges().filter((e) => mesh1.isBoundaryEdge(e.id));
+    mesh1.setEdgeCut(b1[0]!.id, true);
+    const topo1 = solveKnot(mesh1);
+    expect(topo1.loopCount).toBe(0);
+    expect(topo1.openStrandCount).toBe(1);
+    expect(topo1.strands).toHaveLength(1);
+    expect(topo1.strands[0]!.closed).toBe(false);
+    expect(topo1.strands[0]!.startCutEdgeId).toBe(b1[0]!.id);
+    expect(topo1.strands[0]!.endCutEdgeId).toBe(b1[0]!.id);
+    expect(topo1.crossings).toHaveLength(1);
+
+    // 2. 2 cuts on a single-strand 1x2 mesh -> 2 open strands, 0 closed loops
+    mesh1.setEdgeCut(b1[1]!.id, true);
+    const topo2 = solveKnot(mesh1);
+    expect(topo2.loopCount).toBe(0);
+    expect(topo2.openStrandCount).toBe(2);
+    expect(topo2.strands.every((s) => !s.closed)).toBe(true);
+    expect(topo2.crossings).toHaveLength(1);
+
+    // 3. All 4 boundary edges cut on a 1x1 quad -> 4 1-step open strands
+    const quad = buildGridMesh(1, 1);
+    for (const e of quad.getEdges()) {
+      quad.setEdgeCut(e.id, true);
+    }
+    const quadTopo = solveKnot(quad);
+    expect(quadTopo.loopCount).toBe(0);
+    expect(quadTopo.openStrandCount).toBe(4);
+    expect(quadTopo.strands.every((s) => !s.closed && s.steps.length === 1)).toBe(true);
+
+    // 4. 2x2 grid (2 loops): cutting one boundary edge creates 1 open strand + 1 closed loop
+    const grid22 = buildGridMesh(2, 2);
+    const gridBoundary = grid22.getEdges().find((e) => grid22.isBoundaryEdge(e.id))!;
+    grid22.setEdgeCut(gridBoundary.id, true);
+    const mixedTopo = solveKnot(grid22);
+    expect(mixedTopo.openStrandCount).toBe(1);
+    expect(mixedTopo.loopCount).toBe(1);
+    expect(mixedTopo.strands).toHaveLength(2);
+    expect(mixedTopo.crossings).toHaveLength(4);
   });
 });

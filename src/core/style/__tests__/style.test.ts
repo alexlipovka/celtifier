@@ -28,6 +28,7 @@ describe("ribbon stroke style", () => {
       outlineColor: null,
       doubleGapRatio: 0.4,
       cornerJoin: "round",
+      endCap: "flat",
     });
     expect(resolveRibbonStrokeStyle()).toEqual(DEFAULT_RIBBON_STROKE_STYLE);
     expect(RIBBON_STYLES).toEqual(["solid", "outlined", "double", "interlaced"]);

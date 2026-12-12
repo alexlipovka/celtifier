@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { buildInterlacedRailGeometry as buildFromCore } from "../../index.ts";
 import { CORNER_STYLES, STRAND_STYLES } from "../../curves/index.ts";
+import type { CornerStyle, StrandStyle } from "../../curves/index.ts";
 import {
   generateBraidFriezeMesh,
   generateHexagonalMesh,
@@ -12,6 +13,7 @@ import {
 } from "../../generators/index.ts";
 import { solveKnot } from "../../knot/index.ts";
 import type { CrossingParity } from "../../knot/index.ts";
+import type { HalfEdgeMesh } from "../../mesh/index.ts";
 import { cross, dist, dot, evalCubicBezier, pointToSegmentDistance, sub } from "../../math/index.ts";
 import type { Vec2 } from "../../math/index.ts";
 import {
@@ -413,11 +415,12 @@ describe("buildInterlacedRailGeometry — tight corners", () => {
   /** Rail segments that do not run alongside their strand. */
   function findStraySegments(geometry: KnotGeometry, { rails, metrics }: InterlacedKnotGeometry): string[] {
     const stray: string[] = [];
-    for (const { strandId, side, points } of rails) {
+    for (const { strandId, side, points, closed } of rails) {
       const centerline = geometry.strands
         .find((s) => s.strandId === strandId)!
         .segments.flatMap((seg) => Array.from({ length: 32 }, (_, k) => evalCubicBezier(seg, k / 32)));
       points.forEach((a, i) => {
+        if (!closed && i + 1 === points.length) return;
         const b = points[(i + 1) % points.length]!;
         const length = dist(a, b);
         // The direction of a segment shorter than the flattening tolerance is noise.
@@ -461,6 +464,33 @@ describe("buildInterlacedRailGeometry — tight corners", () => {
       }
     });
   }
+
+  function buildCutRails(mesh: HalfEdgeMesh, style: { strandStyle: StrandStyle; cornerStyle: CornerStyle }) {
+    mesh.setEdgeCut(mesh.getEdges().find((e) => mesh.isBoundaryEdge(e.id))!.id, true);
+    const topology = solveKnot(mesh);
+    const ribbonWidth = fitRibbonWidth(mesh, topology, style).ribbonWidth!;
+    const geometry = buildKnotGeometry(mesh, topology, { ...style, ribbonWidth });
+    const interlaced = buildInterlacedRailGeometry(geometry, { cornerJoin: "round", topology });
+    const openRails = interlaced.rails.filter((rail) => !rail.closed);
+    expect(openRails).toHaveLength(2);
+    return { geometry, interlaced, openRails };
+  }
+
+  test.each(["sharp", "pinched"] as const)("cut rails follow their strand to its ends: %s corners", (cornerStyle) => {
+    const mesh = generatePolarRingMesh({ rings: 2, sectors: 8, innerRadius: 40, outerRadius: 160 });
+    const { geometry, interlaced } = buildCutRails(mesh, { strandStyle: "curved", cornerStyle });
+    expect(findStraySegments(geometry, interlaced)).toEqual([]);
+  });
+
+  test("a rail cut right after a corner does not double back to its end", () => {
+    const mesh = generatePerspectiveMesh({ rows: 2, cols: 3, width: 200, height: 150 });
+    const { openRails } = buildCutRails(mesh, { strandStyle: "straight", cornerStyle: "round" });
+    for (const { points } of openRails) {
+      for (const [end, near, far] of [points.slice(0, 3), points.slice(-3).reverse()] as [Vec2, Vec2, Vec2][]) {
+        expect(dot(sub(end, near), sub(near, far))).toBeGreaterThan(0);
+      }
+    }
+  });
 });
 
 describe("buildInterlacedRailGeometry — bridge cuts", () => {
@@ -510,5 +540,24 @@ describe("buildInterlacedRailGeometry — bridge cuts", () => {
       });
       expect(uncut).toBe(0);
     }
+  });
+
+  test("open strands produce open interlaced rails and valid bridges", () => {
+    const mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 200, height: 200 });
+    const cutEdge = mesh.getEdges().find((e) => mesh.isBoundaryEdge(e.id))!;
+    mesh.setEdgeCut(cutEdge.id, true);
+    const topology = solveKnot(mesh);
+    const geometry = buildKnotGeometry(mesh, topology, { ribbonWidth: 12, crossingGap: 3 });
+    const interlaced = buildInterlacedRailGeometry(geometry, { topology });
+
+    const openRails = interlaced.rails.filter((r) => !r.closed);
+    const closedRails = interlaced.rails.filter((r) => r.closed);
+    expect(openRails).toHaveLength(2);
+    expect(closedRails).toHaveLength(2);
+    for (const rail of openRails) {
+      expect(rail.points.length).toBeGreaterThan(2);
+      expect(dist(rail.points[0]!, rail.points[rail.points.length - 1]!)).toBeGreaterThan(10);
+    }
+    expect(interlaced.bridges.length).toBe(4 * geometry.bridges.length);
   });
 });

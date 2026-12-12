@@ -127,10 +127,16 @@ export function withMergedVertices(project: ProjectData, merges: ReadonlyMap<str
     const [a, b] = remapPair(entry.vertices, merges);
     const edge = mesh.findEdgeBetween(a, b);
     const key = vertexPairKey([a, b]);
-    if (edge === null || seenEdges.has(key) || mesh.isBoundaryEdge(edge.id)) {
+    if (edge === null || seenEdges.has(key)) {
       continue;
     }
     seenEdges.add(key);
+    if (mesh.isBoundaryEdge(edge.id)) {
+      if (entry.cut) {
+        mesh.setEdgeCut(edge.id, true);
+      }
+      continue;
+    }
     mesh.setEdgeState(edge.id, entry.state);
     if (entry.state === "cross" && entry.chirality === "right") {
       mesh.setEdgeChirality(edge.id, "right");
@@ -145,7 +151,7 @@ export function withMergedVertices(project: ProjectData, merges: ReadonlyMap<str
     const [a, b] = remapPair(entry.vertices, merges);
     const edge = mesh.findEdgeBetween(a, b);
     const key = vertexPairKey([a, b]);
-    if (edge === null || seenCorners.has(key) || mesh.getEffectiveEdgeState(edge.id) !== "wall") {
+    if (edge === null || seenCorners.has(key) || mesh.getEffectiveEdgeState(edge.id) !== "wall" || mesh.isEdgeCut(edge.id)) {
       continue;
     }
     // An "arc" boundary edge zipped into an interior wall loses its override: arc is boundary-only.

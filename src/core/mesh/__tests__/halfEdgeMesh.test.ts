@@ -750,4 +750,41 @@ describe("HalfEdgeMesh crossing chirality", () => {
     expect(mesh.isBoundaryEdge(shared.id)).toBe(false);
     expect(shared.seam).toBeUndefined();
   });
+
+  test("boundary cut flags enforce boundary-only, clear corner overrides, and prune on addFace", () => {
+    const mesh = generateMatrixMesh({ rows: 1, cols: 2, width: 200, height: 100, margin: 0 });
+    const interior = mesh.getEdges().find((e) => !mesh.isBoundaryEdge(e.id))!;
+    const boundary = mesh.getEdges().find((e) => mesh.isBoundaryEdge(e.id))!;
+    const [b0, b1] = mesh.getEdgeEndpoints(boundary.id);
+
+    expect(() => mesh.setEdgeCut(interior.id, true)).toThrow(/boundary/);
+    expect(mesh.toggleEdgeCut(interior.id)).toBe(false);
+
+    mesh.setEdgeCornerStyle(boundary.id, "pike");
+    mesh.setVertexCornerStyle(b0.id, "sharp");
+    expect(mesh.hasWallCornerAtVertex(b0.id)).toBe(true);
+
+    expect(mesh.toggleEdgeCut(boundary.id)).toBe(true);
+    expect(mesh.isEdgeCut(boundary.id)).toBe(true);
+    expect(mesh.getEdgeCornerStyle(boundary.id)).toBeUndefined();
+    expect(mesh.getVertexCornerStyle(b0.id)).toBeUndefined();
+    expect(mesh.hasWallCornerAtVertex(b0.id)).toBe(false);
+    expect(() => mesh.setEdgeCornerStyle(boundary.id, "round")).toThrow(/cut/);
+
+    // Adding a face across the cut edge turns it interior and prunes `cut`
+    const face = mesh.getFaces()[0]!;
+    const faceVerts = mesh.getFaceVertices(face.id);
+    const outDir = (() => {
+      const mid = mesh.getEdgeMidpoint(boundary.id);
+      const cen = mesh.getFaceCentroid(face.id);
+      return { x: mid.x - cen.x, y: mid.y - cen.y };
+    })();
+    void faceVerts;
+    const nv0 = mesh.addVertex({ x: b0.x + outDir.x, y: b0.y + outDir.y });
+    const nv1 = mesh.addVertex({ x: b1.x + outDir.x, y: b1.y + outDir.y });
+    mesh.addFace([b0.id, b1.id, nv1.id, nv0.id]);
+    expect(mesh.isBoundaryEdge(boundary.id)).toBe(false);
+    expect(mesh.isEdgeCut(boundary.id)).toBe(false);
+    expect(boundary.cut).toBeUndefined();
+  });
 });

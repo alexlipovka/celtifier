@@ -174,6 +174,8 @@ export function buildBaseplateMesh(
   const chordTol = Math.max(1e-5, geometry.params.ribbonWidth * qualityCfg.chordRatio);
   const polygons = buildKnotSilhouettePolygons(geometry, options.baseplateMargin, {
     chordTolerance: chordTol,
+    cornerJoin: options.ribbonStroke.cornerJoin,
+    ribbonStroke: options.ribbonStroke,
   });
   return extrudePolygonsWithHolesToPrism(polygons, zBottom, zTop);
 }

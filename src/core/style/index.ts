@@ -18,8 +18,10 @@ export {
   DEFAULT_MITER_LIMIT,
   DEFAULT_PROJECT_STYLE,
   DEFAULT_RIBBON_STROKE_STYLE,
+  END_CAP_STYLES,
   RIBBON_STYLES,
   isCornerJoin,
+  isEndCapStyle,
   resolveProjectStyle,
   resolveRibbonStrokeStyle,
   resolveStrandColor,
@@ -29,6 +31,7 @@ export type { RailMetrics } from "./railMetrics.ts";
 export type {
   ColorMode,
   CornerJoin,
+  EndCapStyle,
   ProjectStyle,
   ResolvedTheme,
   RibbonStrokeStyle,

@@ -40,7 +40,12 @@ import {
   setStampScale,
 } from "../editor/index.ts";
 import type { EditorContext, SymmetryMode } from "../editor/index.ts";
-import { CORNER_JOIN_OPTIONS, CORNER_STYLE_OPTIONS, VERTEX_CORNER_STYLE_OPTIONS } from "./cornerStyleOptions.ts";
+import {
+  CORNER_JOIN_OPTIONS,
+  CORNER_STYLE_OPTIONS,
+  END_CAP_OPTIONS,
+  VERTEX_CORNER_STYLE_OPTIONS,
+} from "./cornerStyleOptions.ts";
 import { centerSymmetryOnMesh, countCornerOverrides, findStrandIndex, fitRibbonWidthToMesh, subdivideMesh } from "./inspectorActions.ts";
 import {
   ColorField,
@@ -182,6 +187,13 @@ export function RibbonSection({ ctx }: SectionProps) {
           options={CORNER_JOIN_OPTIONS}
           value={stroke.cornerJoin}
           onChange={(cornerJoin) => ctx.doc.getState().setRibbonStroke({ cornerJoin })}
+        />
+
+        <Segmented
+          label="End Cap"
+          options={END_CAP_OPTIONS}
+          value={stroke.endCap}
+          onChange={(endCap) => ctx.doc.getState().setRibbonStroke({ endCap })}
         />
 
         {overrideCount > 0 && (
@@ -389,6 +401,9 @@ function renderTopologyClassification(invariants: KnotInvariants) {
   if (invariants.strandCount === 0) {
     return "Empty";
   }
+  if (invariants.openStrandCount > 0) {
+    return "Open tangle";
+  }
   if (invariants.classification !== null) {
     return <ClassificationLabel classification={invariants.classification} showMirror />;
   }
@@ -402,14 +417,20 @@ export function TopologySection({ ctx }: SectionProps) {
   const showRedundantCrossings = useStore(ctx.ui, (s) => s.showRedundantCrossings);
 
   const redundantCount = invariants.redundantCrossings.length;
+  const isOpenTangle = invariants.openStrandCount > 0;
   const crossingsText =
     invariants.reducedCrossingCount !== invariants.crossingCount
       ? `${invariants.crossingCount} (${invariants.reducedCrossingCount} reduced)`
       : String(invariants.crossingCount);
+  const altLabel = invariants.isAlternating ? "Alternating" : "Non-alternating";
   const strandsText =
     invariants.strandCount === 0
       ? "0"
-      : `${invariants.strandCount} · ${invariants.isAlternating ? "Alternating" : "Non-alternating"}`;
+      : isOpenTangle
+        ? invariants.loopCount > 0
+          ? `${invariants.strandCount} (${invariants.openStrandCount} open, ${invariants.loopCount} closed) · ${altLabel}`
+          : `${invariants.openStrandCount} open · ${altLabel}`
+        : `${invariants.strandCount} · ${altLabel}`;
 
   return (
     <section className="studio-section">
@@ -432,14 +453,18 @@ export function TopologySection({ ctx }: SectionProps) {
             <span className="studio-field-label">
               Writhe <var className="studio-math">w</var>
             </span>
-            <span className="studio-mono">{formatSignedInteger(invariants.writhe)}</span>
+            <span className={isOpenTangle ? "studio-field-label" : "studio-mono"}>
+              {isOpenTangle ? "N/A (open tangle)" : formatSignedInteger(invariants.writhe)}
+            </span>
           </div>
           {invariants.strandCount > 0 && (
             <div className="studio-topology-row studio-topology-row-poly">
               <span className="studio-field-label studio-math">
                 <var>V</var>(<var>t</var>)
               </span>
-              {invariants.exactWithinBudget && invariants.jonesPolynomial !== null ? (
+              {isOpenTangle ? (
+                <span className="studio-field-label">N/A (open tangle)</span>
+              ) : invariants.exactWithinBudget && invariants.jonesPolynomial !== null ? (
                 <JonesPolynomial poly={invariants.jonesPolynomial} />
               ) : (
                 <span className="studio-field-label">{`Skipped (> ${MAX_JONES_REDUCED_CROSSINGS} reduced crossings)`}</span>

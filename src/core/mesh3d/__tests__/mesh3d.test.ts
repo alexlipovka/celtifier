@@ -1248,3 +1248,51 @@ describe("mesh3d — vertex corners", () => {
     }
   });
 });
+
+describe("mesh3d — open strands and endCaps", () => {
+  test("open strands sweep to watertight outward-facing 2-manifold shells across all profiles, styles, and endCaps", () => {
+    const mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 200, height: 200 });
+    const cutEdge = mesh.getEdges().find((e) => mesh.isBoundaryEdge(e.id))!;
+    mesh.setEdgeCut(cutEdge.id, true);
+    const topology = solveKnot(mesh);
+    const geometry = buildKnotGeometry(mesh, topology, { ribbonWidth: 10, crossingGap: 4 });
+
+    for (const endCap of ["flat", "round"] as const) {
+      for (const profile of EXTRUSION_PROFILES) {
+        for (const ribbonStyle of ["solid", "double", "interlaced"] as const) {
+          const res = buildKnotMesh3d(geometry, {
+            profile,
+            thickness: 6,
+            weaveHeight: 5,
+            quality: "draft",
+            baseplate: profile === "flat" && ribbonStyle === "solid" ? "silhouette" : "none",
+            ribbonStroke: { ribbonStyle, endCap },
+            topology,
+          });
+          expect(res.strands.length).toBe(topology.strands.length);
+          for (const s of res.strands) {
+            expect(s.shells.length).toBeGreaterThan(0);
+            for (const sh of s.shells) {
+              assertClosedManifold(sh, 1);
+            }
+          }
+          if (res.baseplate) {
+            assertClosedManifold(res.baseplate, 10);
+          }
+        }
+      }
+    }
+  });
+
+  test.each(["flat", "round"] as const)("cut interlaced rails with sharp corners never share space: %s caps", (endCap) => {
+    const mesh = generatePolarRingMesh({ rings: 2, sectors: 8, innerRadius: 40, outerRadius: 160 });
+    mesh.setEdgeCut(mesh.getEdges().find((e) => mesh.isBoundaryEdge(e.id))!.id, true);
+    const topology = solveKnot(mesh);
+    for (const ribbonWidth of [12, 16, 20]) {
+      const geometry = buildKnotGeometry(mesh, topology, { ribbonWidth, cornerStyle: "sharp" });
+      const ribbonStroke = { ribbonStyle: "interlaced", doubleGapRatio: 0.4, cornerJoin: "miter", endCap } as const;
+      const { strands } = buildKnotMesh3d(geometry, { profile: "flat", ribbonStroke, topology });
+      expect(findOverlaps(strands.flatMap((s) => s.shells), 0.25)).toEqual([]);
+    }
+  });
+});

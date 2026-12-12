@@ -2,6 +2,7 @@ import { getPaletteColors, STRAND_PALETTE_IDS } from "./palettes.ts";
 import type {
   ColorMode,
   CornerJoin,
+  EndCapStyle,
   ProjectStyle,
   ResolvedTheme,
   RibbonStrokeStyle,
@@ -10,13 +11,19 @@ import type {
 
 export const RIBBON_STYLES: readonly RibbonStyle[] = ["solid", "outlined", "double", "interlaced"];
 export const CORNER_JOINS: readonly CornerJoin[] = ["round", "miter"];
+export const END_CAP_STYLES: readonly EndCapStyle[] = ["flat", "round"];
 export const DEFAULT_MITER_LIMIT = 2.5;
 const VALID_CORNER_JOINS: ReadonlySet<CornerJoin> = new Set(CORNER_JOINS);
+const VALID_END_CAPS: ReadonlySet<EndCapStyle> = new Set(END_CAP_STYLES);
 const COLOR_MODES: readonly ColorMode[] = ["single", "palette"];
 const STRAND_INDEX_KEY = /^(0|[1-9]\d*)$/;
 
 export function isCornerJoin(value: unknown): value is CornerJoin {
   return typeof value === "string" && VALID_CORNER_JOINS.has(value as CornerJoin);
+}
+
+export function isEndCapStyle(value: unknown): value is EndCapStyle {
+  return typeof value === "string" && VALID_END_CAPS.has(value as EndCapStyle);
 }
 
 export const DEFAULT_RIBBON_STROKE_STYLE: RibbonStrokeStyle = {
@@ -25,6 +32,7 @@ export const DEFAULT_RIBBON_STROKE_STYLE: RibbonStrokeStyle = {
   outlineColor: null,
   doubleGapRatio: 0.4,
   cornerJoin: "round",
+  endCap: "flat",
 };
 
 export const DEFAULT_PROJECT_STYLE: ProjectStyle = {
@@ -55,6 +63,7 @@ export function resolveRibbonStrokeStyle(style?: Partial<RibbonStrokeStyle>): Ri
       style?.outlineColor !== undefined ? style.outlineColor : DEFAULT_RIBBON_STROKE_STYLE.outlineColor,
     doubleGapRatio: style?.doubleGapRatio ?? DEFAULT_RIBBON_STROKE_STYLE.doubleGapRatio,
     cornerJoin: style?.cornerJoin !== undefined ? style.cornerJoin : DEFAULT_RIBBON_STROKE_STYLE.cornerJoin,
+    endCap: style?.endCap !== undefined ? style.endCap : DEFAULT_RIBBON_STROKE_STYLE.endCap,
   };
 
   if (!RIBBON_STYLES.includes(resolved.ribbonStyle)) {
@@ -64,6 +73,9 @@ export function resolveRibbonStrokeStyle(style?: Partial<RibbonStrokeStyle>): Ri
   }
   if (!isCornerJoin(resolved.cornerJoin)) {
     throw new Error(`cornerJoin must be "round" or "miter", received ${String(resolved.cornerJoin)}`);
+  }
+  if (!isEndCapStyle(resolved.endCap)) {
+    throw new Error(`endCap must be "flat" or "round", received ${String(resolved.endCap)}`);
   }
   const { outlineWidth, doubleGapRatio } = resolved;
   if (typeof outlineWidth !== "number" || !Number.isFinite(outlineWidth) || outlineWidth <= 0) {
