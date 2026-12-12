@@ -1,13 +1,23 @@
 import { resolveRibbonParams } from "../curves/index.ts";
 import type { RibbonParams, StrandCurve } from "../curves/index.ts";
 import type { KnotTopology } from "../knot/index.ts";
-import { approxCubicBezierLength, splitCubicBezier } from "../math/index.ts";
+import {
+  approxCubicBezierLength,
+  cross,
+  cubicBezierTangent,
+  dot,
+  evalCubicBezier,
+  splitCubicBezier,
+  sub,
+} from "../math/index.ts";
+import type { CubicBezier, Vec2 } from "../math/index.ts";
 import { stepEndSegmentIndex } from "./crossingLookup.ts";
 import type { CrossingBridge } from "./types.ts";
 
 const MIN_BRIDGE_FRACTION = 1e-3;
 const MAX_BRIDGE_FRACTION = 0.45;
 const FALLBACK_BRIDGE_FRACTION = 0.35;
+const CLEARING_STEPS = 64;
 
 function clampFraction(value: number): number {
   return Math.min(MAX_BRIDGE_FRACTION, Math.max(MIN_BRIDGE_FRACTION, value));
@@ -20,6 +30,23 @@ function computeBridgeHalfLength(params: RibbonParams): number {
     params.ribbonWidth + params.crossingGap,
     (params.ribbonWidth * 0.5) / sinCross + params.crossingGap,
   );
+}
+
+/** Share of `seg`, which starts at the crossing, after which a square-cut end clears the under-ribbon and its gap. */
+function clearingFraction(seg: CubicBezier, underTangent: Vec2, params: RibbonParams): number {
+  const overTangent = cubicBezierTangent(seg, 0);
+  const clearance =
+    params.ribbonWidth * 0.5 * (1 + Math.abs(dot(overTangent, underTangent))) +
+    params.crossingGap * Math.abs(cross(overTangent, underTangent));
+  let prevOffset = 0;
+  for (let k = 1; k <= CLEARING_STEPS; k++) {
+    const offset = Math.abs(cross(sub(evalCubicBezier(seg, k / CLEARING_STEPS), seg.p0), underTangent));
+    if (offset >= clearance) {
+      return (k - 1 + (clearance - prevOffset) / (offset - prevOffset)) / CLEARING_STEPS;
+    }
+    prevOffset = offset;
+  }
+  return 1;
 }
 
 /**
@@ -64,10 +91,22 @@ export function buildCrossingBridges(
     const inLen = approxCubicBezierLength(segIn);
     const outLen = approxCubicBezierLength(segOut);
 
-    const fracIn =
+    let fracIn =
       inLen > 1e-12 ? clampFraction(desiredHalfLen / inLen) : FALLBACK_BRIDGE_FRACTION;
-    const fracOut =
+    let fracOut =
       outLen > 1e-12 ? clampFraction(desiredHalfLen / outLen) : FALLBACK_BRIDGE_FRACTION;
+
+    // Smoothing can make a crossing shallower than the weave angle these lengths assume.
+    if (resolved.smoothing > 0) {
+      const underCurve = curveById.get(crossing.underStrandId);
+      const underIn = underCurve?.segments[stepEndSegmentIndex(underCurve, crossing.underStepIndex)];
+      if (underIn) {
+        const underTangent = cubicBezierTangent(underIn, 1);
+        const reversedIn = { p0: segIn.p3, p1: segIn.p2, p2: segIn.p1, p3: segIn.p0 };
+        fracIn = Math.max(fracIn, clampFraction(clearingFraction(reversedIn, underTangent, resolved)));
+        fracOut = Math.max(fracOut, clampFraction(clearingFraction(segOut, underTangent, resolved)));
+      }
+    }
 
     const inSegment = splitCubicBezier(segIn, 1 - fracIn).right;
     const outSegment = splitCubicBezier(segOut, fracOut).left;

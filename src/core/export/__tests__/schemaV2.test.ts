@@ -107,7 +107,7 @@ describe("project schema v2", () => {
     expect(upgraded).toEqual({
       ...v1,
       version: 2,
-      ribbon: { ...v1.ribbon, vertexCornerStyle: "inherit" },
+      ribbon: { ...v1.ribbon, vertexCornerStyle: "inherit", smoothing: 0 },
       cornerOverrides: [],
       vertexCornerOverrides: [],
       ribbonStroke: DEFAULT_RIBBON_STROKE_STYLE,
@@ -117,14 +117,15 @@ describe("project schema v2", () => {
     expect(mesh.getEffectiveEdgeState(mesh.findEdgeBetween("v1", "v4")!.id)).toBe("wall");
     expect(deserializeProject(serializeProject(upgraded))).toEqual(upgraded);
 
-    // Older v2 document omitting ribbon.vertexCornerStyle, ribbonStroke.cornerJoin, and vertexCornerOverrides
+    // Older v2 document omitting ribbon.vertexCornerStyle, ribbon.smoothing, ribbonStroke.cornerJoin, and vertexCornerOverrides
     const base = meshToProjectData(generateMatrixMesh({ rows: 1, cols: 2, width: 200, height: 100 }));
-    const { vertexCornerStyle: _vcs, ...oldRibbon } = base.ribbon;
+    const { vertexCornerStyle: _vcs, smoothing: _smoothing, ...oldRibbon } = base.ribbon;
     const { cornerJoin: _cj, ...oldStroke } = base.ribbonStroke;
     const { vertexCornerOverrides: _vco, ...oldBase } = base;
     const legacyV2 = { ...oldBase, ribbon: oldRibbon, ribbonStroke: oldStroke };
     const migratedV2 = deserializeProject(legacyV2);
     expect(migratedV2.ribbon.vertexCornerStyle).toBe("inherit");
+    expect(migratedV2.ribbon.smoothing).toBe(0);
     expect(migratedV2.ribbonStroke.cornerJoin).toBe("round");
     expect(migratedV2.vertexCornerOverrides).toEqual([]);
   });
@@ -180,6 +181,9 @@ describe("project schema v2", () => {
     expect(() =>
       deserializeProject({ ...base, ribbon: { ...base.ribbon, vertexCornerStyle: "arc" } }),
     ).toThrow(/vertexCornerStyle/);
+    for (const smoothing of [null, 2, "0.5"]) {
+      expect(() => deserializeProject({ ...base, ribbon: { ...base.ribbon, smoothing } })).toThrow(/smoothing/);
+    }
     expect(() =>
       deserializeProject({ ...base, ribbonStroke: { ...base.ribbonStroke, cornerJoin: null } }),
     ).toThrow(/cornerJoin/);

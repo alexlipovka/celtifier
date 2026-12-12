@@ -127,6 +127,21 @@ describe("documentStore", () => {
     expect(store.getState().canRedo()).toBe(false);
   });
 
+  test("a smoothing drag coalesces into one undo step", () => {
+    const initial = createInitialProject();
+    const store = createDocumentStore(initial);
+    store.getState().beginTransaction();
+    for (const smoothing of [0.1, 0.4, 0.8]) {
+      store.getState().updateRibbonParamsLive({ smoothing });
+    }
+    store.getState().commitTransaction();
+    expect(store.getState().project.ribbon.smoothing).toBe(0.8);
+    expect(store.temporal.getState().pastStates).toHaveLength(1);
+
+    store.getState().undo();
+    expect(store.getState().project).toBe(initial);
+  });
+
   test("atomic transactions coalesce multiple live updates into exactly one undo step", () => {
     const initial = createInitialProject();
     const store = createDocumentStore(initial);

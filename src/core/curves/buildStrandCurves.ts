@@ -37,12 +37,20 @@ const CORNER_MARGIN_RATIO = 1e-6;
 const CLAMP_BISECTION_STEPS = 40;
 // Caps arc handles at a 240 degree arc so near-reversing tangents cannot blow up.
 const MIN_ARC_HALF_COS_SQ = 0.25;
+/** Smoothing may not make two strands cross at a shallower angle than this. */
+const MIN_CROSSING_ANGLE_RAD = Math.PI / 6;
 
 interface TransitionTangents {
   readonly tIn: Vec2;
   readonly tOut: Vec2;
   readonly inScale: number;
   readonly outScale: number;
+}
+
+interface CrossingPass {
+  /** Angle of the strand's tangent off the edge: 0 runs along the edge, PI/2 straight across it. */
+  readonly lean: number;
+  readonly handleScale: number;
 }
 
 function getEdgeFrame(
@@ -63,22 +71,91 @@ function getEdgeFrame(
 function computeCrossTangents(
   mesh: HalfEdgeMesh,
   step: StrandStep,
-  weaveAngleDeg: number,
+  { lean, handleScale }: CrossingPass,
 ): TransitionTangents {
   const { edgeDir, outNormal } = getEdgeFrame(mesh, step.targetHalfEdgeId);
-  const thetaRad = (weaveAngleDeg * Math.PI) / 180;
   const tangent = normalize(
     add(
-      scale(edgeDir, step.dir * Math.cos(thetaRad)),
-      scale(outNormal, Math.sin(thetaRad)),
+      scale(edgeDir, step.dir * Math.cos(lean)),
+      scale(outNormal, Math.sin(lean)),
     ),
   );
   return {
     tIn: tangent,
     tOut: tangent,
-    inScale: 1,
-    outScale: 1,
+    inScale: handleScale,
+    outScale: handleScale,
   };
+}
+
+/** The lean of `step`'s crossing pass, turned from the weave angle toward the chord between its neighbouring anchors. */
+function blendedLeanAngle(
+  mesh: HalfEdgeMesh,
+  step: StrandStep,
+  pPrev: Vec2,
+  pCurr: Vec2,
+  pNext: Vec2,
+  thetaRad: number,
+  smoothing: number,
+): number {
+  const chord = sub(pNext, pPrev);
+  if (len(chord) <= 1e-12) {
+    return thetaRad;
+  }
+  const { edgeDir, outNormal } = getEdgeFrame(mesh, step.targetHalfEdgeId);
+  const chordAngle = Math.atan2(dot(chord, outNormal), step.dir * dot(chord, edgeDir));
+  const cornerDamping = (dot(normalize(sub(pNext, pCurr)), normalize(sub(pCurr, pPrev))) + 1) / 2;
+  return thetaRad + smoothing * cornerDamping * (chordAngle - thetaRad);
+}
+
+/** Adjust a crossing's two leans, alike for both strands, so they cross no shallower than the minimum or the weave angle allows. */
+function guardCrossing(leanA: number, leanB: number, thetaRad: number): readonly [number, number] {
+  // The strands lean opposite ways, so the angle facing the edge midline is PI - leanA - leanB.
+  const minAngle = Math.min(MIN_CROSSING_ANGLE_RAD, 2 * thetaRad, Math.PI - 2 * thetaRad);
+  const minLean = minAngle / 2;
+  const maxSum = Math.PI - minAngle;
+  const excess = Math.max(0, leanA + leanB - maxSum) / 2;
+  const clampLean = (lean: number): number => Math.min(maxSum - minLean, Math.max(minLean, lean - excess));
+  return [clampLean(leanA), clampLean(leanB)];
+}
+
+function smoothCrossings(
+  mesh: HalfEdgeMesh,
+  topology: KnotTopology,
+  anchorsByStrand: ReadonlyMap<string, StrandAnchors>,
+  params: RibbonParams,
+): Map<StrandStep, CrossingPass> {
+  const thetaRad = (params.weaveAngleDeg * Math.PI) / 180;
+  const strandById = new Map(topology.strands.map((strand) => [strand.id, strand]));
+  const blend = (strandId: string, stepIndex: number): { step: StrandStep; lean: number } => {
+    const { steps } = strandById.get(strandId)!;
+    const { anchors } = anchorsByStrand.get(strandId)!;
+    const n = steps.length;
+    const step = steps[stepIndex]!;
+    const lean = blendedLeanAngle(
+      mesh,
+      step,
+      anchors[stepIndex]!,
+      anchors[(stepIndex + 1) % n]!,
+      anchors[(stepIndex + 2) % n]!,
+      thetaRad,
+      params.smoothing,
+    );
+    return { step, lean };
+  };
+
+  const passes = new Map<StrandStep, CrossingPass>();
+  for (const crossing of topology.crossings) {
+    const over = blend(crossing.overStrandId, crossing.overStepIndex);
+    const under = blend(crossing.underStrandId, crossing.underStepIndex);
+    const [overLean, underLean] = guardCrossing(over.lean, under.lean, thetaRad);
+    const leanSum = overLean + underLean;
+    const crossingAngle = Math.min(leanSum, Math.PI - leanSum);
+    const handleScale = 1 + params.smoothing * (crossingAngle / (Math.PI / 2) - 1);
+    passes.set(over.step, { lean: overLean, handleScale });
+    passes.set(under.step, { lean: underLean, handleScale });
+  }
+  return passes;
 }
 
 function computeWallTangents(
@@ -373,17 +450,16 @@ function sharedCornerVertex(mesh: HalfEdgeMesh, step: StrandStep): Vertex {
   return step.dir === 1 ? mesh.getHalfEdgeDest(startHe.id) : mesh.requireVertex(startHe.origin);
 }
 
-function buildCurveForStrand(
-  mesh: HalfEdgeMesh,
-  strand: Strand,
-  params: RibbonParams,
-): StrandCurve {
+interface StrandWalls {
+  readonly isWall: (i: number) => boolean;
+  readonly isCorner: (i: number) => boolean;
+  readonly isBoundaryWall: (i: number) => boolean;
+  readonly isSharpBoundaryCorner: (i: number) => boolean;
+}
+
+function classifyWalls(mesh: HalfEdgeMesh, strand: Strand, params: RibbonParams): StrandWalls {
   const steps = strand.steps;
   const n = steps.length;
-  if (n === 0) {
-    return { strandId: strand.id, segments: [], stepEndSegmentIndices: [] };
-  }
-
   const isWall = (i: number): boolean => steps[(i + n) % n]!.transition === "wall";
   const isCorner = (i: number): boolean => isWall(i - 1) && isWall(i);
   const isBoundaryWall = (i: number): boolean => isWall(i) && mesh.isBoundaryEdge(steps[(i + n) % n]!.targetEdgeId);
@@ -392,9 +468,21 @@ function buildCurveForStrand(
     isBoundaryWall(i - 1) &&
     isBoundaryWall(i) &&
     resolveVertexCornerStyle(mesh, sharedCornerVertex(mesh, steps[(i + n) % n]!).id, params) === "sharp";
+  return { isWall, isCorner, isBoundaryWall, isSharpBoundaryCorner };
+}
 
+interface StrandAnchors {
+  /** insetAnchors[i] is the unbowed anchor at the start of step i; anchors[i] adds "arc" bowing. */
+  readonly insetAnchors: readonly Vec2[];
+  readonly anchors: readonly Vec2[];
+  readonly bowed: readonly boolean[];
+}
+
+function computeStrandAnchors(mesh: HalfEdgeMesh, strand: Strand, params: RibbonParams): StrandAnchors {
+  const steps = strand.steps;
+  const n = steps.length;
+  const { isWall, isBoundaryWall, isSharpBoundaryCorner } = classifyWalls(mesh, strand, params);
   const halfSep = (params.ribbonWidth + params.crossingGap) / 2;
-  // insetAnchors[i] is the unbowed anchor at the start of step i; anchors[i] adds "arc" bowing.
   const insetAnchors: Vec2[] = new Array<Vec2>(n);
   const anchors: Vec2[] = new Array<Vec2>(n);
   const bowed: boolean[] = new Array<boolean>(n).fill(false);
@@ -427,7 +515,25 @@ function buildCurveForStrand(
     anchors[nextIdx] = add(insetAnchors[nextIdx]!, scale(outNormal, ARC_SAGITTA_RATIO * edgeLen));
     bowed[nextIdx] = true;
   }
+  return { insetAnchors, anchors, bowed };
+}
 
+function buildCurveForStrand(
+  mesh: HalfEdgeMesh,
+  strand: Strand,
+  { insetAnchors, anchors, bowed }: StrandAnchors,
+  smoothedPasses: ReadonlyMap<StrandStep, CrossingPass>,
+  params: RibbonParams,
+): StrandCurve {
+  const steps = strand.steps;
+  const n = steps.length;
+  if (n === 0) {
+    return { strandId: strand.id, segments: [], stepEndSegmentIndices: [] };
+  }
+
+  const { isWall, isCorner, isSharpBoundaryCorner } = classifyWalls(mesh, strand, params);
+  const halfSep = (params.ribbonWidth + params.crossingGap) / 2;
+  const fixedPass: CrossingPass = { lean: (params.weaveAngleDeg * Math.PI) / 180, handleScale: 1 };
   const startTangents: Vec2[] = new Array<Vec2>(n);
   const endTangents: Vec2[] = new Array<Vec2>(n);
   const startScales: number[] = new Array<number>(n);
@@ -439,7 +545,7 @@ function buildCurveForStrand(
     const afterNextIdx = (i + 2) % n;
     let trans: TransitionTangents;
     if (step.transition === "cross") {
-      trans = computeCrossTangents(mesh, step, params.weaveAngleDeg);
+      trans = computeCrossTangents(mesh, step, smoothedPasses.get(step) ?? fixedPass);
     } else if (step.transition === "straight") {
       trans = computeStraightTangents(mesh, step, anchors[i]!, anchors[nextIdx]!, anchors[afterNextIdx]!);
     } else {
@@ -513,5 +619,14 @@ export function buildStrandCurves(
   params?: Partial<RibbonParams>,
 ): StrandCurve[] {
   const resolved = resolveRibbonParams(params);
-  return topology.strands.map((strand) => buildCurveForStrand(mesh, strand, resolved));
+  const anchorsByStrand = new Map(
+    topology.strands.map((strand) => [strand.id, computeStrandAnchors(mesh, strand, resolved)]),
+  );
+  const smoothedPasses =
+    resolved.smoothing === 0
+      ? new Map<StrandStep, CrossingPass>()
+      : smoothCrossings(mesh, topology, anchorsByStrand, resolved);
+  return topology.strands.map((strand) =>
+    buildCurveForStrand(mesh, strand, anchorsByStrand.get(strand.id)!, smoothedPasses, resolved),
+  );
 }

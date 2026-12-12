@@ -12,6 +12,7 @@ export const DEFAULT_RIBBON_PARAMS: RibbonParams = {
   tension: 0.55,
   cornerStyle: "round",
   vertexCornerStyle: "inherit",
+  smoothing: 0,
 };
 
 export const CORNER_STYLES: readonly CornerStyle[] = ["round", "sharp", "pike", "pinched", "arc"];
@@ -56,6 +57,7 @@ export function resolveRibbonParams(params?: Partial<RibbonParams>): RibbonParam
       params?.vertexCornerStyle !== undefined
         ? params.vertexCornerStyle
         : DEFAULT_RIBBON_PARAMS.vertexCornerStyle,
+    smoothing: params?.smoothing !== undefined ? params.smoothing : DEFAULT_RIBBON_PARAMS.smoothing,
   };
 
   if (typeof resolved.ribbonWidth !== "number" || !Number.isFinite(resolved.ribbonWidth) || resolved.ribbonWidth <= 0) {
@@ -81,6 +83,14 @@ export function resolveRibbonParams(params?: Partial<RibbonParams>): RibbonParam
     resolved.tension > 1.5
   ) {
     throw new Error(`tension must be a finite number in (0, 1.5], received ${String(resolved.tension)}`);
+  }
+  if (
+    typeof resolved.smoothing !== "number" ||
+    !Number.isFinite(resolved.smoothing) ||
+    resolved.smoothing < 0 ||
+    resolved.smoothing > 1
+  ) {
+    throw new Error(`smoothing must be a finite number in [0, 1], received ${String(resolved.smoothing)}`);
   }
   if (!isCornerStyle(resolved.cornerStyle)) {
     throw new Error(`cornerStyle must be ${formatChoices(CORNER_STYLES)}, received ${String(resolved.cornerStyle)}`);
