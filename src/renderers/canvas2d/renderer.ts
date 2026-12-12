@@ -55,6 +55,7 @@ const VALID_DRAW_FILL = "rgba(14, 165, 233, 0.14)";
 
 interface MeshOverlayPalette {
   readonly boundaryEdge: string;
+  readonly cutBoundaryEdge: string;
   readonly crossEdge: string;
   readonly flippedCrossEdge: string;
   readonly wallEdge: string;
@@ -82,6 +83,7 @@ function getMeshOverlayPalette(theme: ResolvedTheme): MeshOverlayPalette {
   if (theme === "dark") {
     return {
       boundaryEdge: "rgba(148, 163, 184, 0.45)",
+      cutBoundaryEdge: "#fb7185",
       crossEdge: "rgba(148, 163, 184, 0.28)",
       flippedCrossEdge: "#f472b6",
       wallEdge: "#fbbf24",
@@ -107,6 +109,7 @@ function getMeshOverlayPalette(theme: ResolvedTheme): MeshOverlayPalette {
   }
   return {
     boundaryEdge: "rgba(71, 85, 105, 0.45)",
+    cutBoundaryEdge: "#e11d48",
     crossEdge: "rgba(100, 116, 139, 0.32)",
     flippedCrossEdge: "#db2777",
     wallEdge: "#d97706",
@@ -204,6 +207,7 @@ function drawRibbonStrokes(
 function drawStyledKnot(
   ctx2d: CanvasRenderingContext2D,
   paths: Omit<CachedKnotPaths, "geometryVersion">,
+  outlinedFillPaths: readonly (Path2D | null)[] | null,
   interlaced: InterlacedKnotPaths | null,
   params: Pick<RibbonParams, "ribbonWidth" | "crossingGap">,
   derived: DerivedKnotState,
@@ -229,7 +233,13 @@ function drawStyledKnot(
     ctx2d,
     ops,
     (op) => {
-      if (op.pass === "strand" || op.pass === "centerline") return paths.strands[op.index]?.path;
+      if (op.pass === "strand") {
+        if (outlinedFillPaths !== null && op.role === "fill" && !paths.strands[op.index]?.closed) {
+          return outlinedFillPaths[op.index] ?? undefined;
+        }
+        return paths.strands[op.index]?.path;
+      }
+      if (op.pass === "centerline") return paths.strands[op.index]?.path;
       if (op.pass === "rail") return interlaced?.rails[op.index]?.path;
       return bridges[op.index]?.path;
     },
@@ -252,9 +262,14 @@ function drawKnotRibbons(
     stroke.ribbonStyle === "interlaced"
       ? pathCache.getInterlacedPaths(derived, stroke.doubleGapRatio, stroke.cornerJoin)
       : null;
+  const outlinedFillPaths =
+    stroke.ribbonStyle === "outlined" && stroke.endCap === "flat" && derived.topology.openStrandCount > 0
+      ? pathCache.getOutlinedFillPaths(derived, stroke.outlineWidth)
+      : null;
   drawStyledKnot(
     ctx2d,
     pathCache.getPaths(derived),
+    outlinedFillPaths,
     interlaced,
     derived.geometry.params,
     derived,
@@ -475,6 +490,7 @@ function drawCoonsStaging(
     drawStyledKnot(
       ctx2d,
       preview.paths,
+      null,
       preview.interlaced,
       preview.geometry.params,
       derived,
@@ -810,7 +826,28 @@ function drawMeshOverlay(
       ctx2d.stroke();
     }
 
-    if (isBoundary) {
+    if (isBoundary && edge.cut) {
+      ctx2d.setLineDash([4 / zoom, 3 / zoom]);
+      ctx2d.lineWidth = 2.25 / zoom;
+      ctx2d.strokeStyle = palette.cutBoundaryEdge;
+      ctx2d.stroke();
+
+      const dx = v1.x - v0.x;
+      const dy = v1.y - v0.y;
+      const edgeLen = Math.hypot(dx, dy);
+      if (edgeLen > 1e-9) {
+        const mx = (v0.x + v1.x) / 2;
+        const my = (v0.y + v1.y) / 2;
+        const nx = (-dy / edgeLen) * (5 / zoom);
+        const ny = (dx / edgeLen) * (5 / zoom);
+        ctx2d.beginPath();
+        ctx2d.setLineDash([]);
+        ctx2d.moveTo(mx - nx, my - ny);
+        ctx2d.lineTo(mx + nx, my + ny);
+        ctx2d.stroke();
+      }
+      continue;
+    } else if (isBoundary) {
       ctx2d.setLineDash([4 / zoom, 4 / zoom]);
       ctx2d.lineWidth = 1.25 / zoom;
       ctx2d.strokeStyle = palette.boundaryEdge;

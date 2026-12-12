@@ -280,4 +280,19 @@ describe("weldStamp carry-over", () => {
     expect(project.generator).toEqual({ kind: "matrix" });
     expect(weld(grid(1, 1), stamp, at(150, 50)).project.generator).toBeUndefined();
   });
+
+  test("preserves cuts on unwelded boundaries and strips cuts on welded seams", () => {
+    const target = gridMesh(1, 1);
+    target.setEdgeCut(edgeAt(target, 100, 50), true);
+    target.setEdgeCut(edgeAt(target, 0, 50), true);
+    const stamp = gridMesh(1, 1);
+    stamp.setEdgeCut(edgeAt(stamp, 0, 50), true);
+    stamp.setEdgeCut(edgeAt(stamp, 100, 50), true);
+
+    const { project } = weld(meshToProjectData(target), meshToProjectData(stamp), at(150, 50));
+    const mesh = projectDataToMesh(project);
+    expect(mesh.isEdgeCut(edgeAt(mesh, 100, 50))).toBe(false);
+    expect(mesh.isEdgeCut(edgeAt(mesh, 0, 50))).toBe(true);
+    expect(mesh.isEdgeCut(edgeAt(mesh, 200, 50))).toBe(true);
+  });
 });

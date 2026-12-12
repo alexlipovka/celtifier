@@ -58,5 +58,5 @@ export interface KnotFabricationResult {
 
 export type FabricationSilhouetteOptions = Pick<
   FabricationOptions,
-  "chordTolerance" | "cornerJoin" | "miterLimit"
+  "chordTolerance" | "cornerJoin" | "miterLimit" | "ribbonStroke"
 >;

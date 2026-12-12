@@ -98,12 +98,21 @@ export function formatKnotBadge(invariants: KnotInvariants): string | null {
   if (invariants.strandCount === 0) {
     return null;
   }
+  const unit = invariants.reducedCrossingCount === 1 ? "crossing" : "crossings";
+  if (invariants.openStrandCount > 0) {
+    const openLabel =
+      invariants.loopCount > 0
+        ? `${invariants.openStrandCount} open, ${invariants.loopCount} ${invariants.loopCount === 1 ? "loop" : "loops"}`
+        : invariants.openStrandCount === 1
+          ? "1 open strand"
+          : `${invariants.openStrandCount} open strands`;
+    return `${openLabel} · ${invariants.reducedCrossingCount} ${unit}`;
+  }
   const { classification } = invariants;
   if (classification !== null) {
     return formatClassificationLabel(classification);
   }
   const kind = invariants.strandCount === 1 ? "Knot" : `${invariants.strandCount}-link`;
-  const unit = invariants.reducedCrossingCount === 1 ? "crossing" : "crossings";
   return `${kind} · ${invariants.reducedCrossingCount} ${unit}`;
 }
 
@@ -163,6 +172,9 @@ function breaklineHintRest(mode: BreaklineMode): string {
   }
   if (mode === "flip") {
     return "or brush crossings to flip over/under";
+  }
+  if (mode === "cut") {
+    return "or brush boundary edges to cut or rejoin strands";
   }
   return mode === "toggle"
     ? "or brush interior edges to toggle wall/cross"

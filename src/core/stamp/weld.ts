@@ -198,6 +198,9 @@ function weld(target: ProjectData, stamp: ProjectData, placement: StampPlacement
     ...entry,
     vertices: remap(entry.vertices),
   });
+  // Strip any boundary cut entries on edges that just became interior seams.
+  const notSeam = (entry: { readonly vertices: VertexPair }): boolean =>
+    !seamKeys.has(vertexPairKey(entry.vertices));
   // "arc" is boundary-only, so it cannot stay on an edge that became interior.
   const staysValid = (o: ProjectData["cornerOverrides"][number]): boolean =>
     o.cornerStyle !== "arc" || !seamKeys.has(vertexPairKey(o.vertices));
@@ -206,8 +209,8 @@ function weld(target: ProjectData, stamp: ProjectData, placement: StampPlacement
     vertices,
     faces: [...target.faces, ...stampFaces],
     edgeStates: [
-      ...target.edgeStates,
-      ...placed.edgeStates.map(remapEntry),
+      ...target.edgeStates.filter(notSeam),
+      ...placed.edgeStates.map(remapEntry).filter(notSeam),
       ...seams.map((pair) => ({ vertices: pair, state: "wall" as const })),
     ],
     cornerOverrides: mergeByKey(

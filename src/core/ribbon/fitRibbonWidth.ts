@@ -144,6 +144,9 @@ function approachesPastEnd({ x, y, next, prev }: FlatCenterlines, i: number, alo
   }
   const end = along === 0 ? i : next[i]!;
   const beyond = along === 0 ? prev[i]! : next[end]!;
+  if (beyond < 0) {
+    return false;
+  }
   const stepX = x[beyond]! - x[end]!;
   const stepY = y[beyond]! - y[end]!;
   const gapX = target.x - x[end]!;
@@ -158,6 +161,9 @@ function approachesPastEnd({ x, y, next, prev }: FlatCenterlines, i: number, alo
 function leadsTowards({ x, y, next, prev }: FlatCenterlines, i: number, j: number, reach: number): boolean {
   const other = next[j]!;
   const leadsPast = (end: number, start: number, beyond: number): boolean => {
+    if (beyond < 0) {
+      return false;
+    }
     const pieceX = x[end]! - x[start]!;
     const pieceY = y[end]! - y[start]!;
     const stepX = x[beyond]! - x[end]!;
@@ -354,7 +360,8 @@ function limitByHoles({ lines, spans, grid }: Centerlines, below: number): Width
 function buildCenterlines(mesh: HalfEdgeMesh, subject: Subject, params: RibbonParams): Centerlines {
   const { topology, reachedVertices, exactSteps } = subject;
   const lines = flattenCenterlines(topology, buildStrandCurves(mesh, topology, params), reachedVertices);
-  const isMeasured = (i: number): boolean => exactSteps === null || exactSteps[lines.strand[i]!]!.has(lines.step[i]!);
+  const isMeasured = (i: number): boolean =>
+    lines.next[i]! >= 0 && (exactSteps === null || exactSteps[lines.strand[i]!]!.has(lines.step[i]!));
   const pieces = [...lines.x.keys()].filter(isMeasured);
   return {
     lines,

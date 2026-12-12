@@ -1,4 +1,4 @@
-import { bridgeSegments, buildInterlacedRailGeometry } from "../../core/index.ts";
+import { bridgeSegments, buildInterlacedRailGeometry, trimStrandCurveEnds } from "../../core/index.ts";
 import type {
   CornerJoin,
   CubicBezier,
@@ -11,6 +11,7 @@ import type { DerivedKnotState } from "../../editor/pipeline.ts";
 
 export interface CachedStrandPath {
   readonly strandId: string;
+  readonly closed: boolean;
   readonly path: Path2D;
 }
 
@@ -53,7 +54,7 @@ function buildBezierPath(segments: readonly CubicBezier[]): Path2D {
 
 function buildStrandPath(strand: StrandCurve): Path2D {
   const path = buildBezierPath(strand.segments);
-  if (strand.segments.length > 0) {
+  if (strand.closed && strand.segments.length > 0) {
     path.closePath();
   }
   return path;
@@ -81,6 +82,7 @@ export function buildKnotPaths(geometry: KnotGeometry): Omit<CachedKnotPaths, "g
   return {
     strands: geometry.strands.map((strand) => ({
       strandId: strand.strandId,
+      closed: strand.closed,
       path: buildStrandPath(strand),
     })),
     bridges: geometry.bridges.map((bridge) => ({
@@ -98,7 +100,7 @@ export function buildInterlacedKnotPaths(
   doubleGapRatio: number,
   cornerJoin: CornerJoin,
   topology?: KnotTopology,
-): InterlacedKnotPaths {
+): InterlacedKnotPaths & { readonly railClosed: readonly boolean[] } {
   const interlaced = buildInterlacedRailGeometry(geometry, {
     doubleGapRatio,
     cornerJoin,
@@ -107,8 +109,9 @@ export function buildInterlacedKnotPaths(
   return {
     rails: interlaced.rails.map((rail) => ({
       strandIndex: rail.strandIndex,
-      path: buildPolylinePath(rail.points, true),
+      path: buildPolylinePath(rail.points, rail.closed),
     })),
+    railClosed: interlaced.rails.map((rail) => rail.closed),
     bridges: interlaced.bridges.map((bridge) => ({
       overStrandId: bridge.overStrandId,
       path: buildPolylinePath(bridge.points, false),
@@ -119,7 +122,12 @@ export function buildInterlacedKnotPaths(
 /** Caches Canvas2D `Path2D` instances for knot strands and crossing bridges by `geometryVersion`. */
 export class Canvas2DPathCache {
   private cached: CachedKnotPaths | null = null;
-  private cachedInterlaced: CachedInterlacedKnotPaths | null = null;
+  private cachedInterlaced: (CachedInterlacedKnotPaths & { readonly railClosed: readonly boolean[] }) | null = null;
+  private cachedOutlinedFill: {
+    readonly geometryVersion: number;
+    readonly outlineWidth: number;
+    readonly paths: readonly (Path2D | null)[];
+  } | null = null;
 
   getPaths(derived: DerivedKnotState): CachedKnotPaths {
     if (this.cached !== null && this.cached.geometryVersion === derived.geometryVersion) {
@@ -129,11 +137,35 @@ export class Canvas2DPathCache {
     return this.cached;
   }
 
+  /** Inner fill paths trimmed back by `outlineWidth` at open flat ends so the outline border closes across the cut. */
+  getOutlinedFillPaths(derived: DerivedKnotState, outlineWidth: number): readonly (Path2D | null)[] {
+    if (
+      this.cachedOutlinedFill !== null &&
+      this.cachedOutlinedFill.geometryVersion === derived.geometryVersion &&
+      this.cachedOutlinedFill.outlineWidth === outlineWidth
+    ) {
+      return this.cachedOutlinedFill.paths;
+    }
+    const paths = derived.geometry.strands.map((strand) => {
+      if (strand.closed) {
+        return null;
+      }
+      const trimmed = trimStrandCurveEnds(strand, outlineWidth);
+      return trimmed ? buildBezierPath(trimmed.segments) : null;
+    });
+    this.cachedOutlinedFill = {
+      geometryVersion: derived.geometryVersion,
+      outlineWidth,
+      paths,
+    };
+    return paths;
+  }
+
   getInterlacedPaths(
     derived: DerivedKnotState,
     doubleGapRatio: number,
     cornerJoin: CornerJoin,
-  ): CachedInterlacedKnotPaths {
+  ): CachedInterlacedKnotPaths & { readonly railClosed: readonly boolean[] } {
     if (
       this.cachedInterlaced !== null &&
       this.cachedInterlaced.geometryVersion === derived.geometryVersion &&
@@ -154,5 +186,6 @@ export class Canvas2DPathCache {
   clear(): void {
     this.cached = null;
     this.cachedInterlaced = null;
+    this.cachedOutlinedFill = null;
   }
 }

@@ -1,5 +1,5 @@
 import { CORNER_STYLES, VERTEX_CORNER_STYLES } from "../core/index.ts";
-import type { CornerJoin, CornerStyle, VertexCornerSetting, VertexCornerStyle } from "../core/index.ts";
+import type { CornerJoin, CornerStyle, EndCapStyle, VertexCornerSetting, VertexCornerStyle } from "../core/index.ts";
 import type { CornerBrushStyle, VertexCornerBrushStyle } from "../editor/index.ts";
 
 export interface LabelledOption<T extends string> {
@@ -40,4 +40,9 @@ export const VERTEX_CORNER_BRUSH_STYLES: readonly LabelledOption<VertexCornerBru
 export const CORNER_JOIN_OPTIONS: readonly LabelledOption<CornerJoin>[] = [
   { id: "round", label: "Round" },
   { id: "miter", label: "Miter" },
+];
+
+export const END_CAP_OPTIONS: readonly LabelledOption<EndCapStyle>[] = [
+  { id: "flat", label: "Flat" },
+  { id: "round", label: "Round" },
 ];

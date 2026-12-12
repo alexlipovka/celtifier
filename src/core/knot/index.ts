@@ -6,7 +6,7 @@ export type {
   Strand,
   StrandStep,
 } from "./types.ts";
-export { countFaceComponents, solveSingleStrand } from "./solveSingleStrand.ts";
+export { countFaceComponents, countMinimumStrands, solveSingleStrand } from "./solveSingleStrand.ts";
 export type { EdgeFlip, SingleStrandOptions, SingleStrandResult } from "./solveSingleStrand.ts";
 export {
   MAX_JONES_REDUCED_CROSSINGS,

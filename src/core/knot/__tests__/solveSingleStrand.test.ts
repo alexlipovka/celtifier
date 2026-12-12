@@ -340,4 +340,23 @@ describe("solveSingleStrand", () => {
       }
     }
   });
+
+  test("merges closed loops into open strands down to max(1, cutsInComponent) without merging open+open", () => {
+    const mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 200, height: 200 });
+    const boundary = mesh.getEdges().filter((e) => mesh.isBoundaryEdge(e.id));
+    mesh.setEdgeCut(boundary[0]!.id, true);
+    expect(solveKnot(mesh)).toMatchObject({ loopCount: 1, openStrandCount: 1 });
+
+    const res1 = solveSingleStrand(mesh);
+    expect(res1.beforeLoopCount).toBe(2);
+    expect(res1.afterLoopCount).toBe(1);
+    expect(solveKnot(mesh)).toMatchObject({ loopCount: 0, openStrandCount: 1 });
+
+    // Second cut splits the open strand into 2 open strands; solver leaves 2 open strands untouched
+    mesh.setEdgeCut(boundary[1]!.id, true);
+    expect(solveKnot(mesh)).toMatchObject({ loopCount: 0, openStrandCount: 2 });
+    const res2 = solveSingleStrand(mesh);
+    expect(res2.flips).toEqual([]);
+    expect(res2.afterLoopCount).toBe(2);
+  });
 });

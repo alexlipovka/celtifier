@@ -53,6 +53,7 @@ export function buildKnotMesh3d(
           resolved.profile,
           radialSegments,
           qualityCfg,
+          resolved.ribbonStroke.endCap,
         )
       : null;
   const zTargetsByStrand =
@@ -80,6 +81,7 @@ export function buildKnotMesh3d(
         qualityCfg,
         railConfigs,
         params.strandStyle === "straight",
+        resolved.ribbonStroke.endCap,
       );
     for (const shell of shells) {
       knotBounds = mergeBounds3d(knotBounds, shell.bounds);

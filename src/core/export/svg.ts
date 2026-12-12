@@ -1,4 +1,4 @@
-import { resolveRibbonParams } from "../curves/index.ts";
+import { resolveRibbonParams, trimStrandCurveEnds } from "../curves/index.ts";
 import { cubicBezierBounds } from "../math/index.ts";
 import type { BoundingBox, CubicBezier, Vec2 } from "../math/index.ts";
 import { bridgeSegments, buildInterlacedRailGeometry } from "../ribbon/index.ts";
@@ -172,16 +172,26 @@ export function exportToSvg(geometry: KnotGeometry, options?: SvgExportOptions):
     haloColor,
   });
 
+  const openCap: "round" | "butt" = stroke.endCap === "flat" ? "butt" : "round";
   lines.push('  <g class="strands">');
   geometry.strands.forEach((strand, i) => {
     lines.push(`    <g id="${escapeXmlAttr(strand.strandId)}">`);
+    const linecap = strand.closed ? "round" : openCap;
     const paths = interlaced
-      ? interlaced.railsByStrand.get(strand.strandId)!.map((rail) => polylinePath(rail.points, true))
-      : [strand.segments.length > 0 ? `${bezierPath(strand.segments)} Z` : ""];
+      ? interlaced.railsByStrand.get(strand.strandId)!.map((rail) => polylinePath(rail.points, rail.closed))
+      : [strand.segments.length > 0 ? `${bezierPath(strand.segments)}${strand.closed ? " Z" : ""}` : ""];
     for (const d of paths.filter((path) => path !== "")) {
       for (const layer of plan.strands[i]!) {
+        let layerD = d;
+        if (!interlaced && !strand.closed && layer.role === "fill" && stroke.endCap === "flat") {
+          const trimmed = trimStrandCurveEnds(strand, stroke.outlineWidth);
+          if (!trimmed || trimmed.segments.length === 0) {
+            continue;
+          }
+          layerD = bezierPath(trimmed.segments);
+        }
         const cls = layer.role === "stroke" ? null : `ribbon-${layer.role}`;
-        lines.push(`      ${strokePath(cls, d, layer, "round", stroke.cornerJoin)}`);
+        lines.push(`      ${strokePath(cls, layerD, layer, linecap, stroke.cornerJoin)}`);
       }
     }
     lines.push("    </g>");

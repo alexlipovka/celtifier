@@ -53,6 +53,7 @@ export interface BrushStrokeState {
   readonly visitedIds: ReadonlySet<string>;
   readonly latchedEdgeState: EdgeState | null;
   readonly latchedChirality?: CrossingChirality | null;
+  readonly latchedCut?: boolean | null;
 }
 
 export type CoonsHandleRef =

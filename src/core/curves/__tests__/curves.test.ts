@@ -18,6 +18,7 @@ import {
   isCornerStyle,
   isVertexCornerSetting,
   isVertexCornerStyle,
+  trimStrandCurveEnds,
   resolveRibbonParams,
   VERTEX_CORNER_STYLES,
 } from "../index.ts";
@@ -670,5 +671,49 @@ describe("buildStrandCurves — wall and straight separation", () => {
     expect(ys).toHaveLength(2);
     expect(ys[0]!).toBeCloseTo(3, 10);
     expect(ys[1]!).toBeCloseTo(17, 10);
+  });
+
+  test("open strands pull free ends back across a scissors-cut gap in curved and straight styles and trim cleanly", () => {
+    for (const strandStyle of ["curved", "straight"] as const) {
+      for (const crossingAngleMode of ["auto", "manual"] as const) {
+        const mesh = generateMatrixMesh({ rows: 1, cols: 2, width: 200, height: 100 });
+        const cutEdge = mesh.getEdges().find((e) => mesh.isBoundaryEdge(e.id))!;
+        mesh.setEdgeCut(cutEdge.id, true);
+        const topo = solveKnot(mesh);
+        const ribbonWidth = 10;
+        const crossingGap = 4;
+        const curves = buildStrandCurves(mesh, topo, {
+          ribbonWidth,
+          crossingGap,
+          strandStyle,
+          crossingAngleMode,
+        });
+        expect(curves).toHaveLength(1);
+        const curve = curves[0]!;
+        expect(curve.closed).toBe(false);
+        const startPt = curve.segments[0]!.p0;
+        const endPt = curve.segments[curve.segments.length - 1]!.p3;
+        expect(dist(startPt, endPt)).toBeGreaterThanOrEqual(ribbonWidth + crossingGap - 0.5);
+
+        // Trimming ends for outlined flat cap shortens endpoints and returns null if too short
+        const trimmed = trimStrandCurveEnds(curve, 1.5);
+        expect(trimmed).not.toBeNull();
+        expect(dist(trimmed!.segments[0]!.p0, startPt)).toBeCloseTo(1.5, 1);
+        expect(trimStrandCurveEnds(curve, 1000)).toBeNull();
+      }
+    }
+
+    // 1-step open strand (all 4 edges cut on a 1x1 quad) stays valid and non-empty
+    const quad = generateMatrixMesh({ rows: 1, cols: 1, width: 100, height: 100 });
+    for (const e of quad.getEdges()) {
+      quad.setEdgeCut(e.id, true);
+    }
+    const quadCurves = buildStrandCurves(quad, solveKnot(quad), { ribbonWidth: 10, crossingGap: 4 });
+    expect(quadCurves).toHaveLength(4);
+    for (const c of quadCurves) {
+      expect(c.closed).toBe(false);
+      expect(c.segments.length).toBeGreaterThanOrEqual(1);
+      expect(dist(c.segments[0]!.p0, c.segments[c.segments.length - 1]!.p3)).toBeGreaterThan(10);
+    }
   });
 });

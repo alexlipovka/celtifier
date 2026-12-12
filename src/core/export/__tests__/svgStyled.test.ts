@@ -267,3 +267,31 @@ describe("exportToSvg — corner join", () => {
     }
   });
 });
+
+describe("exportToSvg — open strands and endCap", () => {
+  test("open strands omit Z, use butt/round linecaps per endCap, and border flat outlined ends", () => {
+    const mesh = generateMatrixMesh({ rows: 1, cols: 2, width: 200, height: 100 });
+    const cutEdge = mesh.getEdges().find((e) => mesh.isBoundaryEdge(e.id))!;
+    mesh.setEdgeCut(cutEdge.id, true);
+    const geometry = buildKnotGeometry(mesh, solveKnot(mesh), { ribbonWidth: 10, crossingGap: 3 });
+
+    for (const endCap of ["flat", "round"] as const) {
+      const expectedCap = endCap === "flat" ? "butt" : "round";
+      for (const ribbonStyle of ["solid", "outlined", "double", "interlaced"] as const) {
+        const svg = exportToSvg(geometry, { ribbonStroke: { ribbonStyle, endCap, outlineWidth: 1.5 } });
+        const strandGroupXml = svg.slice(svg.indexOf('<g class="strands">'), svg.indexOf('<g class="bridges">'));
+        const strandPaths = strandGroupXml.match(/<path[^>]*\/>/g)!;
+        expect(strandPaths.length).toBeGreaterThan(0);
+        for (const p of strandPaths) {
+          expect(attr(p, "d")).not.toContain("Z");
+          expect(attr(p, "stroke-linecap")).toBe(expectedCap);
+        }
+        if (ribbonStyle === "outlined" && endCap === "flat") {
+          const outlineD = attr(pathsOfClass(strandGroupXml, "ribbon-outline")[0]!, "d");
+          const fillD = attr(pathsOfClass(strandGroupXml, "ribbon-fill")[0]!, "d");
+          expect(fillD).not.toBe(outlineD);
+        }
+      }
+    }
+  });
+});

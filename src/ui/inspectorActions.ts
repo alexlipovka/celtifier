@@ -1,4 +1,9 @@
-import { countFaceComponents, fitRibbonWidth, type ProjectData, type SubdivisionBoundaryMode } from "../core/index.ts";
+import {
+  countMinimumStrands,
+  fitRibbonWidth,
+  type ProjectData,
+  type SubdivisionBoundaryMode,
+} from "../core/index.ts";
 import type { EditorContext } from "../editor/index.ts";
 import type { DerivedKnotState } from "../editor/pipeline.ts";
 
@@ -21,9 +26,9 @@ export function countCornerOverrides(
   return project.cornerOverrides.length + (project.vertexCornerOverrides?.length ?? 0);
 }
 
-/** False once every face component already forms exactly one strand. */
+/** False once every face component is already at its minimum strand count. */
 export function canMakeSingleStrand(derived: Pick<DerivedKnotState, "mesh" | "topology">): boolean {
-  return derived.topology.loopCount > countFaceComponents(derived.mesh);
+  return derived.topology.strands.length > countMinimumStrands(derived.mesh);
 }
 
 function disconnectedPartsMessage(componentCount: number, strandCount: number): string {
@@ -37,7 +42,7 @@ export function makeSingleStrand(ctx: EditorContext): void {
   }
   const result = ctx.doc.getState().applySingleStrandSolver();
   ctx.ui.getState().setPinnedStrandId(null);
-  if (result.afterLoopCount > 1) {
+  if (result.componentCount > 1 && result.afterLoopCount > 1) {
     ctx.ui.getState().setWarningMessage(disconnectedPartsMessage(result.componentCount, result.afterLoopCount));
   } else {
     ctx.ui.getState().clearWarning();

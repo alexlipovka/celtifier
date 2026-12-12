@@ -442,4 +442,23 @@ describe("buildInterlacedRailGeometry — bridge cuts", () => {
       expect(uncut).toBe(0);
     }
   });
+
+  test("open strands produce open interlaced rails and valid bridges", () => {
+    const mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 200, height: 200 });
+    const cutEdge = mesh.getEdges().find((e) => mesh.isBoundaryEdge(e.id))!;
+    mesh.setEdgeCut(cutEdge.id, true);
+    const topology = solveKnot(mesh);
+    const geometry = buildKnotGeometry(mesh, topology, { ribbonWidth: 12, crossingGap: 3 });
+    const interlaced = buildInterlacedRailGeometry(geometry, { topology });
+
+    const openRails = interlaced.rails.filter((r) => !r.closed);
+    const closedRails = interlaced.rails.filter((r) => r.closed);
+    expect(openRails).toHaveLength(2);
+    expect(closedRails).toHaveLength(2);
+    for (const rail of openRails) {
+      expect(rail.points.length).toBeGreaterThan(2);
+      expect(dist(rail.points[0]!, rail.points[rail.points.length - 1]!)).toBeGreaterThan(10);
+    }
+    expect(interlaced.bridges.length).toBe(4 * geometry.bridges.length);
+  });
 });

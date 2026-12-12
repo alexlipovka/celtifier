@@ -1,5 +1,6 @@
 export type RibbonStyle = "solid" | "outlined" | "double" | "interlaced";
 export type CornerJoin = "round" | "miter";
+export type EndCapStyle = "flat" | "round";
 
 export interface RibbonStrokeStyle {
   readonly ribbonStyle: RibbonStyle;
@@ -11,6 +12,8 @@ export interface RibbonStrokeStyle {
   readonly doubleGapRatio: number;
   /** Outer join style for sharp corners (`"round"` or `"miter"`). */
   readonly cornerJoin: CornerJoin;
+  /** End cap style for open strand ends (`"flat"` or `"round"`). */
+  readonly endCap: EndCapStyle;
 }
 
 export type ColorMode = "single" | "palette";

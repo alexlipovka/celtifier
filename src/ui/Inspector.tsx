@@ -476,7 +476,7 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
   const showGrid = useStore(ctx.ui, (s) => s.showGrid);
   const showFabricationOutlines = useStore(ctx.ui, (s) => s.showFabricationOutlines);
 
-  const loopCount = useStore(ctx.doc, (s) => s.getDerived().topology.loopCount);
+  const strandCount = useStore(ctx.doc, (s) => s.getDerived().topology.strands.length);
   const singleStrandAvailable = useStore(ctx.doc, (s) => canMakeSingleStrand(s.getDerived()));
   const seamDoorsAvailable = useStore(ctx.doc, (s) => hasSeams(s.project));
 
@@ -521,7 +521,7 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
         >
           <InspectorToggleIcon />
           <span className="studio-btn-label">Inspector</span>
-          <span className="studio-badge">{formatStrandCount(loopCount)}</span>
+          <span className="studio-badge">{formatStrandCount(strandCount)}</span>
         </button>
       </div>
     );
@@ -533,7 +533,7 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
         <div className="studio-inspector-title-group">
           <span className="studio-inspector-title">Inspector</span>
           <span className="studio-badge" data-testid="strand-count-badge">
-            {formatStrandCount(loopCount)}
+            {formatStrandCount(strandCount)}
           </span>
           <button
             type="button"

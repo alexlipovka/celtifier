@@ -239,4 +239,13 @@ describe("subdivideCatmullClark", () => {
     expect(seams.map((e) => e.id).sort()).toEqual([edgeAt(out, 100, 25), edgeAt(out, 100, 75)].sort());
     expect(seams.every((e) => e.state === "wall")).toBe(true);
   });
+
+  test("subdivision clears boundary cut flags instead of doubling or biasing them", () => {
+    const mesh = generateMatrixMesh({ rows: 1, cols: 2, width: 200, height: 100, margin: 0 });
+    const boundary = mesh.getEdges().find((e) => mesh.isBoundaryEdge(e.id))!;
+    mesh.setEdgeCut(boundary.id, true);
+
+    const out = subdivideCatmullClark(mesh);
+    expect(out.getEdges().some((e) => e.cut)).toBe(false);
+  });
 });
