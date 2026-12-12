@@ -91,6 +91,23 @@ describe("project schema v2", () => {
     );
   });
 
+  test("round-trips interlaced ribbon stroke style with doubleGapRatio and cornerJoin", () => {
+    const mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 200, height: 200 });
+    const project = meshToProjectData(mesh, undefined, undefined, {
+      ribbonStroke: {
+        ribbonStyle: "interlaced",
+        doubleGapRatio: 0.35,
+        cornerJoin: "miter",
+      },
+    });
+    expect(project.ribbonStroke.ribbonStyle).toBe("interlaced");
+    expect(project.ribbonStroke.doubleGapRatio).toBe(0.35);
+    expect(project.ribbonStroke.cornerJoin).toBe("miter");
+
+    const restored = deserializeProject(serializeProject(project));
+    expect(restored).toEqual(project);
+  });
+
   test("defaults stroke style, style and overrides when not supplied", () => {
     const project = meshToProjectData(generateMatrixMesh({ rows: 1, cols: 1 }));
     expect(project.cornerOverrides).toEqual([]);
