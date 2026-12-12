@@ -46,11 +46,8 @@ const MIN_BEND_SIN = 0.02;
 const MIN_RUN_RATIO = 0.05;
 /** Shortest run along a wall or uncrossed edge in automatic mode, relative to the ribbon's inset from it. */
 const MIN_TURN_RUN_RATIO = 0.2;
-/**
- * Run along a wall, relative to the ribbon width, given to a strand that would meet the wall too late. Less tears the 3D
- * ribbon at the bend, more crowds wide ribbons at the crossing.
- */
-const AIMED_TURN_RUN_RATIO = 0.56;
+/** Run along a wall, relative to the ribbon width, given to a strand that would meet it too late. More crowds wide ribbons at the crossing. */
+const AIMED_TURN_RUN_RATIO = 0.35;
 
 interface TransitionTangents {
   readonly tIn: Vec2;

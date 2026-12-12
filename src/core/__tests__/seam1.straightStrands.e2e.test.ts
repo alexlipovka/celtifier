@@ -222,6 +222,9 @@ describe("Seam 1 E2E — straight strand style", () => {
     ["hexagons of radius 40", generateHexagonalMesh({ rows: 3, cols: 3, radius: 40 }), { ribbonWidth: 19, crossingGap: 2 }],
     ["hexagons of radius 60", generateHexagonalMesh({ rows: 3, cols: 3, radius: 60 }), { ribbonWidth: 24, crossingGap: 2 }],
     ["a 7-sector polar ring", generatePolarRingMesh({ rings: 3, sectors: 7 }), { ribbonWidth: 10, crossingGap: 0.5 }],
+    ["a 9-sector polar ring", generatePolarRingMesh({ rings: 3, sectors: 9 }), { ribbonWidth: 17, crossingGap: 0.5 }],
+    ["a 12-sector polar ring", generatePolarRingMesh({ rings: 3, sectors: 12 }), { ribbonWidth: 12, crossingGap: 0.5 }],
+    ["a 16-sector polar ring", generatePolarRingMesh({ rings: 3, sectors: 16 }), { ribbonWidth: 8, crossingGap: 0.5 }],
   ] as const) {
     test(`${name}, automatic: wide ribbons that do not touch stay separate pieces`, () => {
       expectOnePiecePerUnderPass(mesh, { strandStyle: "straight", crossingAngleMode: "auto", ...ribbon });
