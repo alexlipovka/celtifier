@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { computeRailMetrics, resolveRibbonStrokeStyle } from "../../../core/index.ts";
-import { planInterlacedRibbonStrokes, planKnotRibbonStrokes } from "../ribbonPlan.ts";
-import type { InterlacedRibbonPlanInput, KnotRibbonPlanInput } from "../ribbonPlan.ts";
+import { resolveRibbonStrokeStyle } from "../../../core/index.ts";
+import { planKnotRibbonStrokes } from "../ribbonPlan.ts";
+import type { KnotRibbonPlanInput } from "../ribbonPlan.ts";
 
 const base: KnotRibbonPlanInput = {
   strands: [{ strandId: "s0" }, { strandId: "s1" }],
@@ -76,32 +76,18 @@ describe("planKnotRibbonStrokes", () => {
   });
 });
 
-describe("planInterlacedRibbonStrokes", () => {
+describe("planKnotRibbonStrokes — interlaced rails", () => {
   // railWidth=3, innerGap=4, effectiveGap=1.8 -> halo=6.6
-  const metrics = computeRailMetrics(10, 0.4, 3);
-  const interlacedBase: InterlacedRibbonPlanInput = {
-    strands: [{ strandId: "s0" }, { strandId: "s1" }],
-    rails: [
-      { strandId: "s0" },
-      { strandId: "s0" },
-      { strandId: "s1" },
-      { strandId: "s1" },
-    ],
+  const interlacedBase: KnotRibbonPlanInput = {
+    ...base,
+    rails: [{ strandIndex: 0 }, { strandIndex: 0 }, { strandIndex: 1 }, { strandIndex: 1 }],
     bridges: [{ overStrandId: "s1" }, { overStrandId: "s0" }],
-    metrics,
-    strandColors: ["#aa0000", "#00aa00"],
-    ribbonWidth: 10,
-    inkColor: "#111111",
-    haloColor: "#fafafa",
-    highlightedStrandId: null,
-    theme: "light",
+    crossingGap: 3,
+    stroke: resolveRibbonStrokeStyle({ ribbonStyle: "interlaced", doubleGapRatio: 0.4 }),
   };
 
   test("emits rails, then bridge halos, then bridge rail over-strokes", () => {
-    const summary = planInterlacedRibbonStrokes(interlacedBase).map(
-      (op) => `${op.pass}:${op.index}:${op.color}:${op.width}:${op.cap}:${op.alpha}`,
-    );
-    expect(summary).toEqual([
+    expect(summarize(interlacedBase)).toEqual([
       "rail:0:#aa0000:3:round:1",
       "rail:1:#aa0000:3:round:1",
       "rail:2:#00aa00:3:round:1",
@@ -114,7 +100,7 @@ describe("planInterlacedRibbonStrokes", () => {
   });
 
   test("highlights a strand by dimming other rails/bridges and drawing a contrasting strand centerline", () => {
-    const ops = planInterlacedRibbonStrokes({
+    const ops = planKnotRibbonStrokes({
       ...interlacedBase,
       highlightedStrandId: "s1",
     });
@@ -134,7 +120,7 @@ describe("planInterlacedRibbonStrokes", () => {
     expect(centerline.width).toBe(2.2);
     expect(centerline.cap).toBe("round");
 
-    const amberOps = planInterlacedRibbonStrokes({
+    const amberOps = planKnotRibbonStrokes({
       ...interlacedBase,
       strandColors: ["#aa0000", "#38BDF8"],
       highlightedStrandId: "s1",

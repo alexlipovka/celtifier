@@ -4,8 +4,6 @@ import type {
   CrossingBridge,
   KnotGeometry,
   KnotTopology,
-  RailMetrics,
-  RailSide,
   StrandCurve,
   Vec2,
 } from "../../core/index.ts";
@@ -29,24 +27,9 @@ export interface CachedKnotPaths {
   readonly bridges: readonly CachedBridgePath[];
 }
 
-export interface CachedInterlacedRailPath {
-  readonly strandId: string;
-  readonly strandIndex: number;
-  readonly side: RailSide;
-  readonly path: Path2D;
-}
-
-export interface CachedInterlacedBridgePath {
-  readonly edgeId: string;
-  readonly overStrandId: string;
-  readonly underStrandId: string;
-  readonly path: Path2D;
-}
-
 export interface InterlacedKnotPaths {
-  readonly metrics: RailMetrics;
-  readonly rails: readonly CachedInterlacedRailPath[];
-  readonly bridges: readonly CachedInterlacedBridgePath[];
+  readonly rails: readonly { readonly strandIndex: number; readonly path: Path2D }[];
+  readonly bridges: readonly { readonly overStrandId: string; readonly path: Path2D }[];
 }
 
 export interface CachedInterlacedKnotPaths extends InterlacedKnotPaths {
@@ -139,17 +122,12 @@ export function buildInterlacedKnotPaths(
     topology,
   });
   return {
-    metrics: interlaced.metrics,
     rails: interlaced.rails.map((rail) => ({
-      strandId: rail.strandId,
       strandIndex: rail.strandIndex,
-      side: rail.side,
       path: buildPolylinePath(rail.points, true),
     })),
     bridges: interlaced.bridges.map((bridge) => ({
-      edgeId: bridge.edgeId,
       overStrandId: bridge.overStrandId,
-      underStrandId: bridge.underStrandId,
       path: buildPolylinePath(bridge.points, false),
     })),
   };

@@ -8,6 +8,7 @@ import {
   generateMatrixMesh,
   generatePerspectiveMesh,
   generatePolarRingMesh,
+  generatePrimeKnotMesh,
 } from "../../generators/index.ts";
 import { solveKnot, solveSingleStrand } from "../../knot/index.ts";
 import type { CubicBezier, Vec2 } from "../../math/index.ts";
@@ -33,8 +34,8 @@ import {
 import type {
   InterlacedKnotGeometry,
   InterlacedRailCurve,
-  RailMetrics,
 } from "../../ribbon/index.ts";
+import type { RailMetrics } from "../../style/index.ts";
 import type { FabricationPolygon } from "../index.ts";
 import {
   buildKnotFabricationOutlines,
@@ -458,7 +459,7 @@ function sampleCutGaps(interlaced: InterlacedKnotGeometry): Vec2[] {
   const samples: Vec2[] = [];
   for (const rail of interlaced.rails) {
     for (const crossing of rail.subCrossings.filter((s) => s.parity === "under")) {
-      const bridge = interlaced.bridges[crossing.otherBridgeIndex!]!;
+      const bridge = interlaced.bridges[crossing.bridgeIndex]!;
       const over = interlaced.railsByStrand.get(bridge.overStrandId)![bridge.overSide === 1 ? 0 : 1];
       const others = interlaced.rails.filter((r) => r !== rail && r !== over);
       const reach = (2 * railHalfWidth + effectiveGap) / Math.max(0.25, crossing.sinCross);
@@ -564,6 +565,25 @@ describe("buildKnotFabricationOutlines — interlaced ribbon style", () => {
       }
     },
   );
+
+  test("keeps narrowly spaced rails apart at uneven mitered corners", () => {
+    const mesh = generatePrimeKnotMesh({ knot: "6_2", size: 300 });
+    const topology = solveKnot(mesh);
+    const geometry = buildKnotGeometry(mesh, topology, {
+      ribbonWidth: 10,
+      crossingGap: 4,
+      cornerStyle: "sharp",
+    });
+    const res = buildKnotFabricationOutlines(geometry, {
+      ribbonStroke: { ribbonStyle: "interlaced", doubleGapRatio: 0.15 },
+      cornerJoin: "miter",
+      topology,
+    });
+    const pieces = res.strands.flatMap((s) => s.layers[0]!.polygons);
+    assertValidPolygons(pieces);
+    expect(pieces).toHaveLength(4 * topology.crossings.length);
+    expect(pieces.flatMap((p) => p.holes)).toEqual([]);
+  });
 
   test("leaves no pinholes or pinched contours where zero-gap rails of one outline meet", () => {
     for (const mergeSilhouette of [false, true]) {

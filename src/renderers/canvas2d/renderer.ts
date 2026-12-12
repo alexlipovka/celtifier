@@ -41,7 +41,7 @@ import {
 } from "./overlays.ts";
 import { Canvas2DPathCache, buildInterlacedKnotPaths, buildKnotPaths } from "./pathCache.ts";
 import type { CachedKnotPaths, InterlacedKnotPaths } from "./pathCache.ts";
-import { planInterlacedRibbonStrokes, planKnotRibbonStrokes } from "./ribbonPlan.ts";
+import { planKnotRibbonStrokes } from "./ribbonPlan.ts";
 import type { RibbonStrokeOp } from "./ribbonPlan.ts";
 
 const COONS_DIM_ALPHA = 0.72;
@@ -207,36 +207,12 @@ function drawStyledKnot(
   highlightedStrandId: string | null,
 ): void {
   const stroke = resolveRibbonStrokeStyle(derived.project.ribbonStroke);
-  const strandColors = resolveStrandColors(derived.project.style, paths.strands.length, colors);
-  if (stroke.ribbonStyle === "interlaced" && interlaced !== null) {
-    const ops = planInterlacedRibbonStrokes({
-      strands: paths.strands,
-      rails: interlaced.rails,
-      bridges: interlaced.bridges,
-      metrics: interlaced.metrics,
-      strandColors,
-      ribbonWidth: params.ribbonWidth,
-      inkColor: colors.inkColor,
-      haloColor: colors.backgroundColor,
-      highlightedStrandId,
-      theme: colors.resolvedTheme,
-    });
-    drawRibbonStrokes(
-      ctx2d,
-      ops,
-      (op) => {
-        if (op.pass === "centerline") return paths.strands[op.index]?.path;
-        if (op.pass === "rail") return interlaced.rails[op.index]?.path;
-        return interlaced.bridges[op.index]?.path;
-      },
-      stroke.cornerJoin,
-    );
-    return;
-  }
+  const { bridges } = interlaced ?? paths;
   const ops = planKnotRibbonStrokes({
     strands: paths.strands,
-    bridges: paths.bridges,
-    strandColors,
+    rails: interlaced?.rails,
+    bridges,
+    strandColors: resolveStrandColors(derived.project.style, paths.strands.length, colors),
     ribbonWidth: params.ribbonWidth,
     crossingGap: params.crossingGap,
     stroke,
@@ -248,10 +224,11 @@ function drawStyledKnot(
   drawRibbonStrokes(
     ctx2d,
     ops,
-    (op) =>
-      op.pass === "strand" || op.pass === "centerline"
-        ? paths.strands[op.index]?.path
-        : paths.bridges[op.index]?.path,
+    (op) => {
+      if (op.pass === "strand" || op.pass === "centerline") return paths.strands[op.index]?.path;
+      if (op.pass === "rail") return interlaced?.rails[op.index]?.path;
+      return bridges[op.index]?.path;
+    },
     stroke.cornerJoin,
   );
 }

@@ -1,8 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  buildInterlacedRailGeometry as buildFromCore,
-  computeRailMetrics as computeFromCore,
-} from "../../index.ts";
+import { buildInterlacedRailGeometry as buildFromCore } from "../../index.ts";
 import {
   generateMatrixMesh,
   generatePerspectiveMesh,
@@ -10,15 +7,16 @@ import {
   generatePrimeKnotMesh,
 } from "../../generators/index.ts";
 import { solveKnot } from "../../knot/index.ts";
-import { dist, pointToSegmentDistance } from "../../math/index.ts";
+import type { CrossingParity } from "../../knot/index.ts";
+import { cross, dist, dot, pointToSegmentDistance, sub } from "../../math/index.ts";
 import type { Vec2 } from "../../math/index.ts";
 import {
   buildKnotGeometry,
   buildInterlacedRailGeometry,
-  computeRailMetrics,
   type InterlacedKnotGeometry,
   type RailSide,
 } from "../index.ts";
+import { computeRailMetrics } from "../../style/index.ts";
 
 describe("computeRailMetrics", () => {
   test("computes rail width, offset, inner gap, and effective gap", () => {
@@ -72,14 +70,12 @@ describe("buildInterlacedRailGeometry — zero crossings", () => {
       expect(rail.subCrossings).toEqual([]);
       expect(rail.points.length).toBeGreaterThan(8);
       expect(rail.arcLengths).toHaveLength(rail.points.length);
-      expect(rail.centerArcLengths).toHaveLength(rail.points.length);
       expect(rail.arcLengths[0]).toBe(0);
       for (let i = 1; i < rail.points.length; i++) {
         expect(rail.arcLengths[i]!).toBeCloseTo(
           rail.arcLengths[i - 1]! + dist(rail.points[i - 1]!, rail.points[i]!),
           6,
         );
-        expect(rail.centerArcLengths[i]!).toBeGreaterThanOrEqual(rail.centerArcLengths[i - 1]! - 1e-9);
       }
     }
 
@@ -167,9 +163,7 @@ function assertValidInterlacedWeave(
 
       if (cur.parity === "over") {
         totalOver++;
-        expect(cur.bridgeIndex).toBeDefined();
-        expect(cur.otherBridgeIndex).toBeUndefined();
-        const bridge = result.bridges[cur.bridgeIndex!]!;
+        const bridge = result.bridges[cur.bridgeIndex]!;
         expect(bridge.overStrandId).toBe(rail.strandId);
         expect(bridge.overSide).toBe(rail.side);
         expect(bridge.edgeId).toBe(cur.edgeId);
@@ -178,9 +172,7 @@ function assertValidInterlacedWeave(
         expect(minDistToClosedPolyline(cur.point, bridge.points)).toBeLessThan(1e-4);
       } else {
         totalUnder++;
-        expect(cur.otherBridgeIndex).toBeDefined();
-        expect(cur.bridgeIndex).toBeUndefined();
-        const bridge = result.bridges[cur.otherBridgeIndex!]!;
+        const bridge = result.bridges[cur.bridgeIndex]!;
         expect(bridge.underStrandId).toBe(rail.strandId);
         expect(bridge.underSide).toBe(rail.side);
         expect(bridge.edgeId).toBe(cur.edgeId);
@@ -269,19 +261,62 @@ describe("buildInterlacedRailGeometry — knots & links", () => {
             expect(Number.isFinite(pt.x)).toBe(true);
             expect(Number.isFinite(pt.y)).toBe(true);
           }
-          for (let i = 1; i < rail.centerArcLengths.length; i++) {
-            expect(rail.centerArcLengths[i]!).toBeGreaterThanOrEqual(
-              rail.centerArcLengths[i - 1]! - 1e-9,
-            );
-          }
         }
       }
     }
   });
 
+  test("rails turn uneven corners without doubling back", () => {
+    const mesh = generatePrimeKnotMesh({ knot: "6_2", size: 300 });
+    const topology = solveKnot(mesh);
+    const jogs: string[] = [];
+    for (const cornerStyle of ["sharp", "pinched", "pike"] as const) {
+      for (const cornerJoin of ["round", "miter"] as const) {
+        const geometry = buildKnotGeometry(mesh, topology, { ribbonWidth: 10, crossingGap: 4, cornerStyle });
+        const { rails } = buildInterlacedRailGeometry(geometry, { cornerJoin, topology });
+        for (const { points } of rails) {
+          const at = (i: number) => points[i % points.length]!;
+          const turnAt = (i: number) => {
+            const a = sub(at(i + 1), at(i));
+            const b = sub(at(i + 2), at(i + 1));
+            return (Math.atan2(cross(a, b), dot(a, b)) * 180) / Math.PI;
+          };
+          points.forEach((_, i) => {
+            const [turn, next] = [turnAt(i), turnAt(i + 1)];
+            if (turn * next < 0 && Math.min(Math.abs(turn), Math.abs(next)) > 15) {
+              const { x, y } = at(i + 1);
+              jogs.push(`${cornerStyle}/${cornerJoin} at ${x.toFixed(1)},${y.toFixed(1)}`);
+            }
+          });
+        }
+      }
+    }
+    expect(jogs).toEqual([]);
+  });
+
+  test("one pair of rails passes over at the left and right of a crossing, the other pair at its y extremes", () => {
+    const mesh = generateMatrixMesh({ rows: 1, cols: 2, width: 200, height: 100 });
+    const topology = solveKnot(mesh);
+    const geometry = buildKnotGeometry(mesh, topology, { ribbonWidth: 10, crossingGap: 2 });
+    expect(geometry.bridges.map((b) => b.crossingPoint)).toEqual([{ x: 100, y: 50 }]);
+
+    const overByPosition = buildInterlacedRailGeometry(geometry, { topology }).bridges.map((b) => {
+      const dx = b.crossingPoint.x - 100;
+      const dy = b.crossingPoint.y - 50;
+      const position = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? "left" : "right") : dy < 0 ? "low y" : "high y";
+      const run = sub(b.points[b.points.length - 1]!, b.points[0]!);
+      return [position, run.x * run.y > 0 ? "x and y grow together" : "x grows as y shrinks"];
+    });
+    expect(Object.fromEntries(overByPosition)).toEqual({
+      left: "x and y grow together",
+      right: "x and y grow together",
+      "low y": "x grows as y shrinks",
+      "high y": "x grows as y shrinks",
+    });
+  });
+
   test("over-bridges stay strictly shorter than distance to adjacent under-crossings' halos and handle zero crossingGap", () => {
     expect(buildFromCore).toBe(buildInterlacedRailGeometry);
-    expect(computeFromCore).toBe(computeRailMetrics);
 
     const configs = [
       { mesh: generateMatrixMesh({ rows: 2, cols: 2, width: 180, height: 180 }), ribbonWidth: 12, crossingGap: 0, smoothing: 0 },
@@ -321,7 +356,7 @@ describe("buildInterlacedRailGeometry — knots & links", () => {
           const prevHalo = (railHalfWidth + effectiveGap) / Math.max(0.25, prevUnder.sinCross);
           const nextHalo = (railHalfWidth + effectiveGap) / Math.max(0.25, nextUnder.sinCross);
 
-          const bridge = interlaced.bridges[sub.bridgeIndex!]!;
+          const bridge = interlaced.bridges[sub.bridgeIndex]!;
           let bridgeLen = 0;
           let reachPrev = 0;
           let reachNext = 0;
@@ -381,13 +416,13 @@ describe("buildInterlacedRailGeometry — bridge cuts", () => {
       let uncut = 0;
       bridges.forEach((bridge, bridgeIndex) => {
         // Over and under can be the same rail, so select each passage by arc length, not by distance.
-        const passage = (strandId: string, side: RailSide, key: "bridgeIndex" | "otherBridgeIndex") => {
+        const passage = (strandId: string, side: RailSide, parity: CrossingParity) => {
           const rail = railsByStrand.get(strandId)!.find((r) => r.side === side)!;
-          const { arcLen } = rail.subCrossings.find((s) => s[key] === bridgeIndex)!;
+          const { arcLen } = rail.subCrossings.find((s) => s.parity === parity && s.bridgeIndex === bridgeIndex)!;
           return rail.points.filter((_, k) => Math.abs(rail.arcLengths[k]! - arcLen) < 4 * haloHalfWidth);
         };
-        const over = passage(bridge.overStrandId, bridge.overSide, "bridgeIndex");
-        const under = passage(bridge.underStrandId, bridge.underSide, "otherBridgeIndex");
+        const over = passage(bridge.overStrandId, bridge.overSide, "over");
+        const under = passage(bridge.underStrandId, bridge.underSide, "under");
         for (let i = 1; i < under.length; i++) {
           const a = under[i - 1]!;
           const b = under[i]!;

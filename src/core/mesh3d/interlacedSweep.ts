@@ -1,10 +1,7 @@
-import { add, cross, dist, dot, lerp, normalize, scale, sub } from "../math/index.ts";
+import { add, cross, dot, lerp, normalize, scale, sub } from "../math/index.ts";
 import type { Vec2 } from "../math/index.ts";
-import type {
-  InterlacedKnotGeometry,
-  InterlacedRailCurve,
-  InterlacedRailSubCrossing,
-} from "../ribbon/index.ts";
+import { pointAtArcLen, wrapArcLen } from "../ribbon/index.ts";
+import type { InterlacedKnotGeometry, InterlacedRailCurve } from "../ribbon/index.ts";
 import type { MeshQualityConfig } from "./params.ts";
 import { buildCrossSectionProfile } from "./profiles.ts";
 import { buildSweepRingsForSpans, sweepRingsWithProfile, type SpanSample } from "./sweep.ts";
@@ -32,42 +29,8 @@ interface RailVertex {
   endsSpan: boolean;
 }
 
-function wrap(s: number, loopLen: number): number {
-  return ((s % loopLen) + loopLen) % loopLen;
-}
-
-function railLoopLength(rail: InterlacedRailCurve): number {
-  const last = rail.points.length - 1;
-  return last < 1 ? 0 : rail.arcLengths[last]! + dist(rail.points[last]!, rail.points[0]!);
-}
-
-function pointAtArcLen(rail: InterlacedRailCurve, loopLen: number, arcLen: number): Vec2 {
-  const s = wrap(arcLen, loopLen);
-  let lo = 0;
-  let hi = rail.points.length - 1;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if (rail.arcLengths[mid]! <= s) lo = mid;
-    else hi = mid - 1;
-  }
-  const a = rail.points[lo]!;
-  const b = rail.points[(lo + 1) % rail.points.length]!;
-  const len = dist(a, b);
-  return len > 1e-12 ? lerp(a, b, Math.min(1, (s - rail.arcLengths[lo]!) / len)) : a;
-}
-
 function directionAt(rail: InterlacedRailCurve, arcLen: number, reach: number): Vec2 {
-  const loopLen = railLoopLength(rail);
-  return normalize(
-    sub(
-      pointAtArcLen(rail, loopLen, arcLen + reach),
-      pointAtArcLen(rail, loopLen, arcLen - reach),
-    ),
-  );
-}
-
-function bridgeOf(crossing: InterlacedRailSubCrossing): number {
-  return (crossing.bridgeIndex ?? crossing.otherBridgeIndex)!;
+  return normalize(sub(pointAtArcLen(rail, arcLen + reach), pointAtArcLen(rail, arcLen - reach)));
 }
 
 function buildPlateaus(
@@ -76,11 +39,11 @@ function buildPlateaus(
   halfWidth: number,
   weaveHeight: number,
 ): Plateau[] {
-  const loopLen = railLoopLength(rail);
+  const { loopLen } = rail;
   const crossings = rail.subCrossings.map((c) => {
     const tangent = directionAt(rail, c.arcLen, halfWidth);
     const other = railsByBridge
-      .get(bridgeOf(c))!
+      .get(c.bridgeIndex)!
       .find((p) => p.rail !== rail || p.arcLen !== c.arcLen)!;
     const otherTangent = directionAt(other.rail, other.arcLen, halfWidth);
     const sin = cross(tangent, otherTangent);
@@ -145,7 +108,7 @@ function waveKnots(
     const next = plateaus[i + 1];
     const toStart = next ? next.start : plateaus[0]!.start + loopLen;
     return Array.from({ length: steps + 1 }, (_, k) => ({
-      s: wrap(from.end + ((toStart - from.end) * k) / steps, loopLen),
+      s: wrapArcLen(from.end + ((toStart - from.end) * k) / steps, loopLen),
       endsSpan: k === 0 || k === steps,
     }));
   });
@@ -153,10 +116,9 @@ function waveKnots(
 
 function buildRailVertices(
   rail: InterlacedRailCurve,
-  loopLen: number,
   knots: readonly { readonly s: number; readonly endsSpan: boolean }[],
 ): RailVertex[] {
-  const { points, arcLengths } = rail;
+  const { points, arcLengths, loopLen } = rail;
   const n = points.length;
   const vertices: RailVertex[] = points.map((pt, i) => {
     const prev = points[(i - 1 + n) % n]!;
@@ -204,8 +166,8 @@ function buildRailSpans(
   plateaus: readonly Plateau[],
   waveSteps: number,
 ): SpanSample[][] {
-  const loopLen = railLoopLength(rail);
-  const vertices = buildRailVertices(rail, loopLen, waveKnots(plateaus, loopLen, waveSteps));
+  const { loopLen } = rail;
+  const vertices = buildRailVertices(rail, waveKnots(plateaus, loopLen, waveSteps));
   const toSample = (v: RailVertex, tan: Vec2): SpanSample => ({
     x: v.pt.x,
     y: v.pt.y,
@@ -248,10 +210,9 @@ export function sweepInterlacedRailMeshes(
   const railsByBridge = new Map<number, { rail: InterlacedRailCurve; arcLen: number }[]>();
   for (const rail of interlaced.rails) {
     for (const crossing of rail.subCrossings) {
-      const bridge = bridgeOf(crossing);
-      const pair = railsByBridge.get(bridge) ?? [];
+      const pair = railsByBridge.get(crossing.bridgeIndex) ?? [];
       pair.push({ rail, arcLen: crossing.arcLen });
-      railsByBridge.set(bridge, pair);
+      railsByBridge.set(crossing.bridgeIndex, pair);
     }
   }
 

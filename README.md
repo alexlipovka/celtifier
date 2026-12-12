@@ -35,7 +35,7 @@ Other shortcuts: `F` fit to view, `M` toggle mesh overlay, `G` toggle grid, `Ctr
 **Symmetry**: D1, D2, Cn and Dn modes. Edits are mirrored across the mesh.
 
 **Knot styling**
-- Ribbon width, gap and tension; Solid, Outlined or Double ribbons.
+- Ribbon width, gap and tension; Solid, Outlined, Double or Interlaced ribbons.
 - Corner styles (Round, Sharp, Pike, Pinched, Arc, Bevel), set project-wide, per edge or per vertex, plus a stroke corner join.
 - Strand palettes, per-strand colors, ink and background colors, and light/dark/system theme.
 - **Make Single Strand** button: flips edges until the knot is one continuous strand.

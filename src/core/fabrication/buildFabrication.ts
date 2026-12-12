@@ -5,23 +5,27 @@ import type { StrandCurve } from "../curves/index.ts";
 import type { KnotTopology } from "../knot/index.ts";
 import {
   approxCubicBezierLength,
-  dist,
   dot,
   lenSq,
-  lerp,
   pointToSegmentDistance,
   splitCubicBezier,
   sub,
 } from "../math/index.ts";
 import type { CubicBezier, Vec2 } from "../math/index.ts";
-import { buildInterlacedRailGeometry, resolveBridgeSegmentIndices } from "../ribbon/index.ts";
+import {
+  buildInterlacedRailGeometry,
+  pointAtArcLen,
+  resolveBridgeSegmentIndices,
+  sampleArcRange,
+  wrapArcLen,
+} from "../ribbon/index.ts";
 import type {
   CrossingBridge,
   InterlacedKnotGeometry,
   InterlacedRailCurve,
   KnotGeometry,
-  RailMetrics,
 } from "../ribbon/index.ts";
+import type { RailMetrics } from "../style/index.ts";
 import {
   booleanPaths64,
   collectHairlineLoops,
@@ -518,37 +522,6 @@ function buildOutlinedLayers(
 /** Longest cut along a rail, in multiples of the rail-to-rail clearance. */
 const MAX_CUT_REACH = 8;
 
-function wrapMod(value: number, modulus: number): number {
-  if (modulus <= 0) {
-    return 0;
-  }
-  const r = value % modulus;
-  return r < 0 ? r + modulus : r;
-}
-
-function findArcSegmentIndex(arcLengths: readonly number[], s: number): number {
-  let lo = 0;
-  let hi = arcLengths.length - 1;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if (arcLengths[mid]! <= s) {
-      lo = mid;
-    } else {
-      hi = mid - 1;
-    }
-  }
-  return lo;
-}
-
-function railPointAt(rail: InterlacedRailCurve, loopLen: number, s: number): Vec2 {
-  const wrapped = wrapMod(s, loopLen);
-  const i = findArcSegmentIndex(rail.arcLengths, wrapped);
-  const a = rail.points[i]!;
-  const b = rail.points[(i + 1) % rail.points.length]!;
-  const segLen = dist(a, b);
-  return segLen > 1e-12 ? lerp(a, b, Math.min(1, (wrapped - rail.arcLengths[i]!) / segLen)) : a;
-}
-
 function distanceToPolyline(pt: Vec2, polyline: readonly Vec2[]): number {
   let best = Infinity;
   for (let i = 0; i < polyline.length - 1; i++) {
@@ -557,35 +530,8 @@ function distanceToPolyline(pt: Vec2, polyline: readonly Vec2[]): number {
   return best;
 }
 
-function sampleRailArcRange(
-  rail: InterlacedRailCurve,
-  loopLen: number,
-  startS: number,
-  endS: number,
-): Vec2[] {
-  const span = Math.min(endS - startS, loopLen * 0.999999);
-  if (span <= 1e-12) {
-    return [];
-  }
-  const m = rail.points.length;
-  const s0 = wrapMod(startS, loopLen);
-  const firstIdx = findArcSegmentIndex(rail.arcLengths, s0);
-  const out: Vec2[] = [railPointAt(rail, loopLen, s0)];
-  for (let k = 1; k <= m; k++) {
-    const idx = (firstIdx + k) % m;
-    const ahead = rail.arcLengths[idx]! + (firstIdx + k >= m ? loopLen : 0) - s0;
-    if (ahead >= span) {
-      break;
-    }
-    out.push(rail.points[idx]!);
-  }
-  out.push(railPointAt(rail, loopLen, s0 + span));
-  return out;
-}
-
-function railLoopLength(rail: InterlacedRailCurve): number {
-  const last = rail.points.length - 1;
-  return last < 1 ? 0 : rail.arcLengths[last]! + dist(rail.points[last]!, rail.points[0]!);
+function railPointsBetween(rail: InterlacedRailCurve, start: number, end: number): Vec2[] {
+  return sampleArcRange(rail, start, end).map((s) => s.pt);
 }
 
 /**
@@ -600,10 +546,9 @@ function measureClearReach(
   other: readonly Vec2[],
   clearance: number,
 ): number {
-  const loopLen = railLoopLength(rail);
   const step = clearance / 16;
   for (let reach = step; reach < maxReach; reach += step) {
-    const pt = railPointAt(rail, loopLen, fromS + direction * reach);
+    const pt = pointAtArcLen(rail, fromS + direction * reach);
     if (distanceToPolyline(pt, other) >= clearance) {
       return reach;
     }
@@ -631,27 +576,26 @@ function buildRailCutouts(
 
   const underCenterlines = new Map<number, readonly Vec2[]>();
   for (const rail of interlaced.rails) {
-    for (const { otherBridgeIndex, arcLen } of rail.subCrossings) {
-      if (otherBridgeIndex !== undefined) {
+    for (const { parity, bridgeIndex, arcLen } of rail.subCrossings) {
+      if (parity === "under") {
         underCenterlines.set(
-          otherBridgeIndex,
-          sampleRailArcRange(rail, railLoopLength(rail), arcLen - maxReach, arcLen + maxReach),
+          bridgeIndex,
+          railPointsBetween(rail, arcLen - maxReach, arcLen + maxReach),
         );
       }
     }
   }
 
   for (const rail of interlaced.rails) {
-    const loopLen = railLoopLength(rail);
+    const { loopLen } = rail;
     const reachLimit = Math.min(maxReach, 0.45 * loopLen);
-    for (const { bridgeIndex, arcLen } of rail.subCrossings) {
-      if (bridgeIndex === undefined) {
+    for (const { parity, bridgeIndex, arcLen } of rail.subCrossings) {
+      if (parity === "under") {
         continue;
       }
       const under = underCenterlines.get(bridgeIndex)!;
-      const overCenterline = sampleRailArcRange(
+      const overCenterline = railPointsBetween(
         rail,
-        loopLen,
         arcLen - measureClearReach(rail, arcLen, -1, reachLimit, under, clearance),
         arcLen + measureClearReach(rail, arcLen, 1, reachLimit, under, clearance),
       );
@@ -702,7 +646,7 @@ function buildInterlacedRailPaths64(
   railCtx: RibbonOffsetContext,
   mergeSilhouette: boolean,
 ): Paths64 {
-  const loopLen = railLoopLength(rail);
+  const { loopLen } = rail;
   if (loopLen <= 1e-12) {
     return [];
   }
@@ -725,16 +669,16 @@ function buildInterlacedRailPaths64(
   for (let r = 0; r < underIndices.length; r++) {
     const startIdx = underIndices[r]!;
     const endIdx = underIndices[(r + 1) % underIndices.length]!;
-    const startCutout = cutouts[subs[startIdx]!.otherBridgeIndex!]!;
-    const endCutout = cutouts[subs[endIdx]!.otherBridgeIndex!]!;
+    const startCutout = cutouts[subs[startIdx]!.bridgeIndex]!;
+    const endCutout = cutouts[subs[endIdx]!.bridgeIndex]!;
     const overSub = subs[(startIdx + 1) % subs.length]!;
 
     const sStart = subs[startIdx]!.arcLen;
-    const span = wrapMod(subs[endIdx]!.arcLen - sStart, loopLen) || loopLen;
+    const span = wrapArcLen(subs[endIdx]!.arcLen - sStart, loopLen) || loopLen;
     const sEnd = sStart + span;
 
     if (overSub.parity !== "over") {
-      const spanPts = sampleRailArcRange(rail, loopLen, sStart, sEnd);
+      const spanPts = railPointsBetween(rail, sStart, sEnd);
       out.push(
         ...offsetAndSubtractMask(spanPts, railCtx, [...maskFor(startCutout), ...maskFor(endCutout)]),
       );
@@ -743,7 +687,7 @@ function buildInterlacedRailPaths64(
 
     // Each end is cut only by its own over rail, so a loop returning to the same crossing is
     // never cut where it passes over.
-    const toOver = wrapMod(overSub.arcLen - sStart, loopLen);
+    const toOver = wrapArcLen(overSub.arcLen - sStart, loopLen);
     const fromOver = span - toOver;
     const startReach = measureClearReach(rail, sStart, 1, toOver, startCutout.overCenterline, clearance);
     const endReach = measureClearReach(rail, sEnd, -1, fromOver, endCutout.overCenterline, clearance);
@@ -751,9 +695,9 @@ function buildInterlacedRailPaths64(
     const cutEnd = sStart + startReach;
     const cutStart = sEnd - endReach;
 
-    const startPts = sampleRailArcRange(rail, loopLen, sStart, cutEnd + overlap);
-    const midPts = sampleRailArcRange(rail, loopLen, cutEnd, cutStart);
-    const endPts = sampleRailArcRange(rail, loopLen, cutStart - overlap, sEnd);
+    const startPts = railPointsBetween(rail, sStart, cutEnd + overlap);
+    const midPts = railPointsBetween(rail, cutEnd, cutStart);
+    const endPts = railPointsBetween(rail, cutStart - overlap, sEnd);
     out.push(
       ...offsetAndSubtractMask(startPts, railCtx, maskFor(startCutout)),
       ...offsetAndSubtractMask(midPts, railCtx, []),

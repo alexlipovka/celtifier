@@ -146,14 +146,14 @@ describe("ribbon stroke layers", () => {
     ]);
   });
 
-  test("interlaced is a single rails layer of width ribbonWidth * (1 - doubleGapRatio) * 0.5", () => {
+  test("interlaced is a single rail layer of width ribbonWidth * (1 - doubleGapRatio) * 0.5", () => {
     expect(
       computeRibbonStrokeLayers(stroke({ ribbonStyle: "interlaced", doubleGapRatio: 0.4 }), 10, {
         strand: "#aa0000",
         ink: "#111111",
         halo: "#ffffff",
       }),
-    ).toEqual([{ role: "rails", color: "#aa0000", width: 3 }]);
+    ).toEqual([{ role: "rail", color: "#aa0000", width: 3 }]);
   });
 });
 

@@ -27,12 +27,6 @@ export function buildKnotMesh3d(
   const qualityCfg = getMeshQualityConfig(resolved.quality);
   const radialSegments =
     resolved.profile === "dome" ? qualityCfg.domeSegments : qualityCfg.tubeSegments;
-  const zTargetsByStrand = resolveStrandZTargets(
-    geometry,
-    options?.topology,
-    resolved.weaveHeight,
-  );
-
   const railConfigs =
     resolved.ribbonStroke.ribbonStyle === "double"
       ? (() => {
@@ -61,6 +55,10 @@ export function buildKnotMesh3d(
           qualityCfg,
         )
       : null;
+  const zTargetsByStrand =
+    interlacedShells === null
+      ? resolveStrandZTargets(geometry, options?.topology, resolved.weaveHeight)
+      : null;
 
   const strands: StrandMesh3d[] = [];
   let knotBounds: BoundingBox3d | null = null;
@@ -74,7 +72,7 @@ export function buildKnotMesh3d(
       interlacedShells?.get(strand.strandId) ??
       sweepStrandMeshes(
         strand,
-        zTargetsByStrand.get(strand.strandId)!,
+        zTargetsByStrand!.get(strand.strandId)!,
         params.ribbonWidth,
         resolved.thickness,
         resolved.profile,
