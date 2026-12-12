@@ -493,6 +493,32 @@ describe("exportController - JSON export and import", () => {
     expect(ctx.doc.getState().canUndo()).toBe(true);
     expect(ctx.doc.getState().canRedo()).toBe(false);
   });
+
+  test("persists and restores interlaced ribbonStroke across autosave, loadWorkspace, and JSON export/import", () => {
+    const storage = createMemoryStorage();
+    const ctx = createEditorContext();
+    const autosave = createAutosaveController(ctx, storage, { debounceMs: 0 });
+    ctx.doc.getState().setRibbonStroke({
+      ribbonStyle: "interlaced",
+      doubleGapRatio: 0.35,
+      cornerJoin: "miter",
+    });
+    autosave.flush();
+    autosave.dispose();
+
+    const loaded = loadWorkspace(storage);
+    expect(loaded.warning).toBeNull();
+    expect(loaded.project.ribbonStroke).toEqual({
+      ...ctx.doc.getState().project.ribbonStroke,
+      ribbonStyle: "interlaced",
+      doubleGapRatio: 0.35,
+      cornerJoin: "miter",
+    });
+
+    const reimported = createEditorContext();
+    expect(importProjectJson(reimported, exportProjectJson(loaded.project))).toEqual({ ok: true });
+    expect(reimported.doc.getState().project.ribbonStroke).toEqual(loaded.project.ribbonStroke);
+  });
 });
 
 describe("exportController - SVG export", () => {
