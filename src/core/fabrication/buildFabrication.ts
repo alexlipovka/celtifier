@@ -13,7 +13,7 @@ import {
   sub,
 } from "../math/index.ts";
 import type { CubicBezier, Vec2 } from "../math/index.ts";
-import { bridgeSegments, resolveBridgeSegmentIndices } from "../ribbon/index.ts";
+import { bridgeSegments, resolveBridgeSegmentIndices, stepCount, stepSegmentRange } from "../ribbon/index.ts";
 import type { CrossingBridge, KnotGeometry } from "../ribbon/index.ts";
 import {
   booleanPaths64,
@@ -163,12 +163,12 @@ function expandSingleSegmentWithOverBridges(
   idx: number,
   seg: CubicBezier,
   segCount: number,
-  overCrossingsByStep: ReadonlyMap<number, ResolvedCrossingBridge>,
+  overCrossingsBySegment: ReadonlyMap<number, ResolvedCrossingBridge>,
 ): CubicBezier[] {
   const out: CubicBezier[] = [];
   let current = seg;
-  const overAsOut = overCrossingsByStep.get((idx - 1 + segCount) % segCount);
-  const overAsIn = overCrossingsByStep.get(idx);
+  const overAsOut = overCrossingsBySegment.get((idx - 1 + segCount) % segCount);
+  const overAsIn = overCrossingsBySegment.get(idx);
 
   if (overAsOut && overAsOut.overStrandId === strandId) {
     const tOut = recoverOutBridgeSplitT(current, overAsOut.bridge.outSegment);
@@ -195,7 +195,7 @@ function expandSegmentsWithOverBridges(
   strandId: string,
   segIndices: readonly number[],
   segments: readonly CubicBezier[],
-  overCrossingsByStep: ReadonlyMap<number, ResolvedCrossingBridge>,
+  overCrossingsBySegment: ReadonlyMap<number, ResolvedCrossingBridge>,
 ): CubicBezier[] {
   const n = segments.length;
   const out: CubicBezier[] = [];
@@ -206,7 +206,7 @@ function expandSegmentsWithOverBridges(
         idx,
         segments[idx]!,
         n,
-        overCrossingsByStep,
+        overCrossingsBySegment,
       ),
     );
   }
@@ -273,12 +273,11 @@ function densifyEvenly(pts: readonly Vec2[]): Vec2[] {
 
 /** Indices of `strand`'s segments, grouped by strand step or one by one. */
 function groupSegments(strand: StrandCurve, byStep: boolean): number[][] {
-  const ends = byStep ? strand.stepEndSegmentIndices : undefined;
-  if (!ends) {
+  if (!byStep) {
     return strand.segments.map((_, i) => [i]);
   }
-  return ends.map((end, step) => {
-    const start = step === 0 ? 0 : ends[step - 1]! + 1;
+  return Array.from({ length: stepCount(strand) }, (_, step) => {
+    const [start, end] = stepSegmentRange(strand, step);
     return Array.from({ length: end - start + 1 }, (_, k) => start + k);
   });
 }
@@ -318,7 +317,7 @@ function offsetAndSubtractMask(
 function buildStrandSolidPaths64(
   strand: StrandCurve,
   underCrossings: readonly ResolvedCrossingBridge[],
-  overCrossingsByStep: ReadonlyMap<number, ResolvedCrossingBridge>,
+  overCrossingsBySegment: ReadonlyMap<number, ResolvedCrossingBridge>,
   offsetCtx: RibbonOffsetContext,
 ): Paths64 {
   const n = strand.segments.length;
@@ -332,7 +331,7 @@ function buildStrandSolidPaths64(
       strand.strandId,
       allIndices,
       strand.segments,
-      overCrossingsByStep,
+      overCrossingsBySegment,
     );
     const pts = flattenBezierSegments(expandedSegs, offsetCtx.chordTolerance, true);
     const path64 = toPath64(pts, offsetCtx.scale, true);
@@ -366,8 +365,8 @@ function buildStrandSolidPaths64(
   const groupStartingAt = new Map(groups.map((group, i) => [group[0]!, i]));
   const groupLength = (group: readonly number[]): number =>
     group.reduce((total, idx) => total + approxCubicBezierLength(strand.segments[idx]!), 0);
-  const startsAtOver = (group: readonly number[]): boolean => overCrossingsByStep.has((group[0]! - 1 + n) % n);
-  const endsAtOver = (group: readonly number[]): boolean => overCrossingsByStep.has(group.at(-1)!);
+  const startsAtOver = (group: readonly number[]): boolean => overCrossingsBySegment.has((group[0]! - 1 + n) % n);
+  const endsAtOver = (group: readonly number[]): boolean => overCrossingsBySegment.has(group.at(-1)!);
 
   for (let r = 0; r < uCount; r++) {
     const startJunction = junctions[r]!;
@@ -391,7 +390,7 @@ function buildStrandSolidPaths64(
         strand.strandId,
         span[0]!,
         strand.segments,
-        overCrossingsByStep,
+        overCrossingsBySegment,
       );
       const pts = flattenBezierSegments(segs, offsetCtx.chordTolerance, false);
       accumulatedPaths64.push(
@@ -430,14 +429,13 @@ function buildStrandSolidPaths64(
       endSplitSpanPos = m - 2;
     }
 
-    // Flatten each group of the span while tracking exact group vertex ranges.
     const spanPts: Vec2[] = [];
     const groupStartVertex: number[] = new Array(m);
     const groupEndVertex: number[] = new Array(m);
 
     for (let pos = 0; pos < m; pos++) {
       const group = span[pos]!;
-      const pieces = expandSegmentsWithOverBridges(strand.strandId, group, strand.segments, overCrossingsByStep);
+      const pieces = expandSegmentsWithOverBridges(strand.strandId, group, strand.segments, overCrossingsBySegment);
       const needInterior = pos === startSplitSpanPos || pos === endSplitSpanPos;
       const isBent = group.length > 1;
       const flattened = flattenSegmentWithBounds(pieces, offsetCtx.chordTolerance, needInterior && !isBent);
@@ -569,7 +567,7 @@ export function buildKnotFabricationOutlines(
   const resolvedCrossings = resolveCrossingBridges(geometry, options?.topology, offsetCtx);
 
   const underCrossingsByStrand = new Map<string, ResolvedCrossingBridge[]>();
-  const overCrossingsByStrandStep = new Map<string, Map<number, ResolvedCrossingBridge>>();
+  const overCrossingsByStrandSegment = new Map<string, Map<number, ResolvedCrossingBridge>>();
   for (const rc of resolvedCrossings) {
     let underList = underCrossingsByStrand.get(rc.underStrandId);
     if (!underList) {
@@ -578,10 +576,10 @@ export function buildKnotFabricationOutlines(
     }
     underList.push(rc);
 
-    let overMap = overCrossingsByStrandStep.get(rc.overStrandId);
+    let overMap = overCrossingsByStrandSegment.get(rc.overStrandId);
     if (!overMap) {
       overMap = new Map();
-      overCrossingsByStrandStep.set(rc.overStrandId, overMap);
+      overCrossingsByStrandSegment.set(rc.overStrandId, overMap);
     }
     overMap.set(rc.overSegmentIndex, rc);
   }
@@ -598,11 +596,11 @@ export function buildKnotFabricationOutlines(
     }
 
     const underCrossings = underCrossingsByStrand.get(strand.strandId) ?? [];
-    const overCrossingsByStep = overCrossingsByStrandStep.get(strand.strandId) ?? new Map();
+    const overCrossingsBySegment = overCrossingsByStrandSegment.get(strand.strandId) ?? new Map();
     const rawPaths64 = buildStrandSolidPaths64(
       strand,
       underCrossings,
-      overCrossingsByStep,
+      overCrossingsBySegment,
       offsetCtx,
     );
     const unionTree = booleanPaths64(ClipType.Union, rawPaths64, null, FillRule.NonZero);
@@ -614,7 +612,7 @@ export function buildKnotFabricationOutlines(
       const slitRawPaths64 = buildStrandSolidPaths64(
         strand,
         underCrossings,
-        overCrossingsByStep,
+        overCrossingsBySegment,
         { ...offsetCtx, halfWidth64: slitHalfWidth64 },
       );
       const slitTree = booleanPaths64(ClipType.Union, slitRawPaths64, null, FillRule.NonZero);

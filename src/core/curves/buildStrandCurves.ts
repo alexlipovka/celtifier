@@ -316,10 +316,11 @@ function makeBevel(p0: Vec2, t0: Vec2 | null, p3: Vec2, t3: Vec2 | null): CubicB
   return { p0, p1: add(p0, scale(t0 ?? chordDir, h)), p2: sub(p3, scale(t3 ?? chordDir, h)), p3 };
 }
 
-/**
- * Two straight runs along the tangents at `p0` and `p3`, meeting where those lines cross. Null when the lines are near
- * parallel, or cross behind an anchor, within a sliver of one, farther than the chord, or outside `face`.
- */
+function makeLine(p0: Vec2, p3: Vec2): CubicBezier {
+  return makeBevel(p0, null, p3, null);
+}
+
+/** Two straight runs along the tangents at `p0` and `p3` that bend once inside `face`, or null when no clean bend exists. */
 function makeStraightRuns(
   p0: Vec2,
   t0: Vec2,
@@ -343,7 +344,7 @@ function makeStraightRuns(
   if (!isStrictlyInsidePolygon(bend, face, chordLen * CORNER_MARGIN_RATIO)) {
     return null;
   }
-  return [makeBevel(p0, null, bend, null), makeBevel(bend, null, p3, null)];
+  return [makeLine(p0, bend), makeLine(bend, p3)];
 }
 
 /**

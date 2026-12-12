@@ -16,7 +16,7 @@ import {
   sub,
 } from "../math/index.ts";
 import type { CubicBezier, Vec2 } from "../math/index.ts";
-import { stepEndSegmentIndex, stepSegments } from "./crossingLookup.ts";
+import { stepCount, stepEndSegmentIndex, stepSegments } from "./crossingLookup.ts";
 import type { CrossingBridge } from "./types.ts";
 
 const MIN_BRIDGE_FRACTION = 1e-3;
@@ -126,8 +126,7 @@ function clearingFraction(
 
 /** The steps of `strand` that end and start at the crossing closing step `stepIndex`. */
 function stepsAround(strand: StrandCurve, stepIndex: number): readonly [StepPath, StepPath] {
-  const stepCount = strand.stepEndSegmentIndices?.length ?? strand.segments.length;
-  return [stepSegments(strand, stepIndex), stepSegments(strand, (stepIndex + 1) % stepCount)];
+  return [stepSegments(strand, stepIndex), stepSegments(strand, (stepIndex + 1) % stepCount(strand))];
 }
 
 /**
