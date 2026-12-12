@@ -10,7 +10,7 @@ Built with Bun, React 19, Zustand (with zundo undo/redo), Canvas 2D, three.js fo
 bun install
 bun dev      # dev server with hot reload
 bun test     # unit and end-to-end tests
-bun run build  # production bundle in dist/
+bun run build  # production bundle in dist/, with the offline worker
 bun start    # serve in production mode
 ```
 
@@ -56,6 +56,11 @@ Other shortcuts: `F` fit to view, `M` toggle mesh overlay, `G` toggle grid, `Ctr
 
 Works with touch: toolbars collapse and stack on narrow screens.
 
+**Install and offline use**: The published site can be installed as an app, and works fully offline after the first visit, 3D view and exports included.
+- *iPad*: in Safari, Share → Add to Home Screen. *Chrome or Edge*: the install button in the address bar.
+- On iPad the installed app keeps its own storage, apart from Safari's. To bring a project over, save it as Project JSON in Safari and load it in the app. Capsules do not carry over: save each one's design as a project file and add it to *Capsules* in the app.
+- A new version downloads in the background and offers a *Reload*. Reloading keeps the project but clears the undo history. Otherwise the new version starts once every Celtifier window is closed.
+
 ## Layout
 
 ```
@@ -72,12 +77,15 @@ src/
     stamp/       placing, snapping and welding one project into another
     export/      SVG, fabrication SVG, STL, JSON (schema v2)
   editor/      stores (document / UI / transient / capsules), derived pipeline, tools, persistence
+  pwa/         offline worker and update detection
   renderers/   canvas2d (2D studio), three3d (3D viewport and GLB export)
   ui/          React studio chrome: tool rail, inspector, action bar, export popover
+  icons/       app icons; the PNGs are rendered from icon.svg
+scripts/       build step that adds the offline worker to dist/
 ```
 
 The editor derives everything from the project document in stages: mesh → topology → geometry, each with its own version number so that only stale stages recompute. `docs/ARCHITECTURE_REVIEW.md` records the original design research and roadmap.
 
 ## Deploy
 
-Pushes to `main` run `.github/workflows/deploy.yml`: typecheck, test, `bun run build`, then publish `dist/` to GitHub Pages. Pages must be set to deploy from GitHub Actions (Settings → Pages → Source).
+Pushes to `main` run `.github/workflows/deploy.yml`: typecheck, test, `bun run build`, then publish `dist/` to GitHub Pages. Offline use is only set up in this build, not by `bun dev` or `bun start`; to try it locally, serve `dist/` with a static file server on `localhost`. Pages must be set to deploy from GitHub Actions (Settings → Pages → Source).
