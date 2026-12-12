@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { HalfEdgeMesh, createCoonsPatchPreset, validateCoonsPatch } from "../../../core/index.ts";
+import {
+  HalfEdgeMesh,
+  analyzeKnotInvariants,
+  createCoonsPatchPreset,
+  generateMatrixMesh,
+  validateCoonsPatch,
+} from "../../../core/index.ts";
 import type { Vec2 } from "../../../core/index.ts";
 import { resolveSymmetryConfig } from "../../../editor/tools/symmetry.ts";
 import type { ExtrudeDraftState } from "../../../editor/transientStore.ts";
@@ -8,8 +14,10 @@ import {
   getCoonsOverlayModel,
   getCornerOverrideMarkers,
   getExtrudePreview,
+  getRedundantCrossingMarkers,
   getSnapMarkerSize,
   getSymmetryOverlayLines,
+  getTaitGraphOverlayModel,
   getVertexCornerOverrideMarkers,
   getViewWorldBounds,
   shouldShowCornerIndicators,
@@ -204,5 +212,88 @@ describe("Coons staging overlay", () => {
     const model = getCoonsOverlayModel(validation, pinched);
     const p = validation.points;
     expect(model.invalidCells[0]).toEqual([p[0]![0]!, p[0]![1]!, p[1]![1]!, p[1]![0]!]);
+  });
+});
+
+describe("Tait graph and redundant crossing overlay models", () => {
+  test("getTaitGraphOverlayModel resolves vertex positions, parallel edges, chirality, and self-loops", () => {
+    // 2x2 with 3 straight edges and 1 flipped cross edge -> 1 Tait vertex, 1 self-loop with chirality "right"
+    const selfLoopMesh = generateMatrixMesh({ rows: 2, cols: 2, width: 100, height: 100 });
+    const interior = selfLoopMesh.getEdges().filter((e) => !selfLoopMesh.isBoundaryEdge(e.id));
+    selfLoopMesh.setEdgeState(interior[0]!.id, "straight");
+    selfLoopMesh.setEdgeState(interior[1]!.id, "straight");
+    selfLoopMesh.setEdgeState(interior[2]!.id, "straight");
+    selfLoopMesh.setEdgeChirality(interior[3]!.id, "right");
+
+    const selfLoopModel = getTaitGraphOverlayModel(analyzeKnotInvariants(selfLoopMesh));
+    expect(selfLoopModel.vertices).toHaveLength(1);
+    expect(selfLoopModel.edges).toEqual([
+      {
+        edgeId: interior[3]!.id,
+        from: selfLoopModel.vertices[0]!.position,
+        to: selfLoopModel.vertices[0]!.position,
+        midpoint: selfLoopMesh.getEdgeMidpoint(interior[3]!.id),
+        chirality: "right",
+        isSelfLoop: true,
+      },
+    ]);
+
+    // 1x3 matrix with middle crossing replaced by two faces merged -> 2x2 with 2 opposite straight edges -> parallel digon
+    const parallelMesh = generateMatrixMesh({ rows: 2, cols: 2, width: 100, height: 100 });
+    const pInt = parallelMesh.getEdges().filter((e) => !parallelMesh.isBoundaryEdge(e.id));
+    // Find two non-adjacent interior edges (or simply merge two pairs of faces: e0 and opposite edge)
+    // In a 2x2 mesh, interior edges meet at the center vertex; merging (0,0)-(0,1) and (1,0)-(1,1)
+    // produces 2 Tait vertices (left pair, right pair) with 2 parallel cross edges between them.
+    const leftTop = parallelMesh.getFaces()[0]!;
+    const rightTop = parallelMesh.getFaces()[1]!;
+    const leftBot = parallelMesh.getFaces()[2]!;
+    const rightBot = parallelMesh.getFaces()[3]!;
+    const findShared = (fA: string, fB: string) =>
+      parallelMesh.getEdges().find((e) => {
+        const he = parallelMesh.requireHalfEdge(e.halfEdge);
+        const tw = parallelMesh.requireHalfEdge(he.twin);
+        return (he.face === fA && tw.face === fB) || (he.face === fB && tw.face === fA);
+      })!;
+    const eTop = findShared(leftTop.id, rightTop.id);
+    const eBot = findShared(leftBot.id, rightBot.id);
+    parallelMesh.setEdgeState(eTop.id, "straight");
+    parallelMesh.setEdgeState(eBot.id, "straight");
+
+    const parallelModel = getTaitGraphOverlayModel(analyzeKnotInvariants(parallelMesh));
+    expect(parallelModel.vertices).toHaveLength(2);
+    expect(parallelModel.edges).toHaveLength(2);
+    expect(parallelModel.edges.every((e) => !e.isSelfLoop)).toBe(true);
+    expect(parallelModel.edges[0]!.midpoint).not.toEqual(parallelModel.edges[1]!.midpoint);
+    void pInt;
+  });
+
+  test("getRedundantCrossingMarkers emits R1 and R2 markers with edge endpoints and midpoints", () => {
+    const r1Mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 100, height: 100 });
+    const r1Int = r1Mesh.getEdges().filter((e) => !r1Mesh.isBoundaryEdge(e.id));
+    r1Mesh.setEdgeState(r1Int[0]!.id, "straight");
+    r1Mesh.setEdgeState(r1Int[1]!.id, "straight");
+    r1Mesh.setEdgeState(r1Int[2]!.id, "straight");
+
+    const r1Markers = getRedundantCrossingMarkers(r1Mesh, analyzeKnotInvariants(r1Mesh));
+    expect(r1Markers).toHaveLength(1);
+    const [a1, b1] = r1Mesh.getEdgeEndpoints(r1Int[3]!.id);
+    expect(r1Markers[0]).toEqual({
+      edgeId: r1Int[3]!.id,
+      move: "R1",
+      a: { x: a1.x, y: a1.y },
+      b: { x: b1.x, y: b1.y },
+      midpoint: r1Mesh.getEdgeMidpoint(r1Int[3]!.id),
+    });
+
+    // Trefoil (no redundant crossings) -> empty, then flip one crossing -> R2 markers
+    const r2Mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 100, height: 100 });
+    const r2Int = r2Mesh.getEdges().filter((e) => !r2Mesh.isBoundaryEdge(e.id));
+    r2Mesh.setEdgeState(r2Int[0]!.id, "straight");
+    expect(getRedundantCrossingMarkers(r2Mesh, analyzeKnotInvariants(r2Mesh))).toEqual([]);
+
+    r2Mesh.setEdgeChirality(r2Int[1]!.id, "right");
+    const r2Markers = getRedundantCrossingMarkers(r2Mesh, analyzeKnotInvariants(r2Mesh));
+    expect(r2Markers.length).toBeGreaterThan(0);
+    expect(r2Markers.some((m) => m.move === "R2")).toBe(true);
   });
 });

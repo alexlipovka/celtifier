@@ -1,5 +1,6 @@
 import {
   DEFAULT_RIBBON_PARAMS,
+  analyzeKnotInvariants,
   buildKnotGeometry,
   cubicBezierBounds,
   dist,
@@ -9,6 +10,7 @@ import {
   meshToProjectData,
   pointToSegmentDistance,
   projectDataToMesh,
+  refreshTaitGraphPositions,
   solveKnot,
 } from "../core/index.ts";
 import type {
@@ -18,6 +20,7 @@ import type {
   EdgeState,
   HalfEdgeMesh,
   KnotGeometry,
+  KnotInvariants,
   KnotTopology,
   ProjectData,
   ProjectEdgeState,
@@ -44,6 +47,7 @@ export interface DerivedKnotState {
   readonly project: ProjectData;
   readonly mesh: HalfEdgeMesh;
   readonly topology: KnotTopology;
+  readonly invariants: KnotInvariants;
   readonly geometry: KnotGeometry;
   readonly strandPolylines: readonly StrandPolyline[];
   readonly bounds: BoundingBox | null;
@@ -409,6 +413,7 @@ export class KnotPipeline {
       this.meshVersion += 1;
 
       const topology = solveKnot(mesh);
+      const invariants = analyzeKnotInvariants(mesh, topology);
       this.topologyVersion += 1;
 
       const geometry = buildKnotGeometry(mesh, topology, project.ribbon);
@@ -419,6 +424,7 @@ export class KnotPipeline {
         project,
         mesh,
         topology,
+        invariants,
         geometry,
         strandPolylines,
         bounds,
@@ -511,12 +517,18 @@ export class KnotPipeline {
       }
 
       let topology = prev.topology;
+      let invariants = prev.invariants;
       let nextTopologyVersion = this.topologyVersion;
       if (edgeStatesChanged || chiralityChanged) {
         topology = solveKnot(prev.mesh);
+        invariants = analyzeKnotInvariants(prev.mesh, topology);
         nextTopologyVersion += 1;
       } else if (coordsChanged) {
         topology = refreshCrossingMidpoints(prev.mesh, prev.topology);
+        invariants = {
+          ...prev.invariants,
+          taitGraph: refreshTaitGraphPositions(prev.mesh, prev.invariants.taitGraph),
+        };
       }
 
       const geometry = buildKnotGeometry(prev.mesh, topology, project.ribbon);
@@ -528,6 +540,7 @@ export class KnotPipeline {
         project,
         mesh: prev.mesh,
         topology,
+        invariants,
         geometry,
         strandPolylines,
         bounds,

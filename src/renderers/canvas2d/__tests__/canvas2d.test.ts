@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
-import { HalfEdgeMesh, STRAND_PALETTES, meshToProjectData } from "../../../core/index.ts";
+import { DEFAULT_RIBBON_PARAMS, HalfEdgeMesh, STRAND_PALETTES, generateMatrixMesh, meshToProjectData } from "../../../core/index.ts";
 import { createInitialProject } from "../../../editor/pipeline.ts";
+import { withProjectEdgeChirality } from "../../../editor/projectEdits.ts";
 import { screenToWorld } from "../../../editor/tools/coords.ts";
 import { EditorToolController } from "../../../editor/tools/toolController.ts";
 import { createEditorContext } from "../../../editor/index.ts";
@@ -177,6 +178,12 @@ function createMockCanvas2DContext() {
     },
     lineTo(...args: unknown[]) {
       calls.push({ op: "lineTo", args, state: this.snapshot() });
+    },
+    quadraticCurveTo(...args: unknown[]) {
+      calls.push({ op: "quadraticCurveTo", args, state: this.snapshot() });
+    },
+    bezierCurveTo(...args: unknown[]) {
+      calls.push({ op: "bezierCurveTo", args, state: this.snapshot() });
     },
     arc(...args: unknown[]) {
       calls.push({ op: "arc", args, state: this.snapshot() });
@@ -782,6 +789,180 @@ describe("Canvas2DRenderer", () => {
         (c) => c.op === "stroke" && c.args.length === 0 && c.state.strokeStyle === "#10b981",
       );
       expect(darkWireframeStrokes.length).toBe(1);
+
+      renderer.dispose();
+    } finally {
+      globalThis.requestAnimationFrame = origRaf;
+    }
+  });
+
+  test("draws right-chirality crossings dashed with flippedCrossEdge style in mesh overlay", () => {
+    const origRaf = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = (() => 1) as unknown as typeof requestAnimationFrame;
+    try {
+      const base = createInitialProject();
+      const crossPair = base.edgeStates.find((e) => e.state === "cross")!.vertices;
+      const ctx = createEditorContext(withProjectEdgeChirality(base, crossPair, "right"));
+      ctx.ui.getState().setShowGrid(false);
+      ctx.ui.getState().setShowMeshOverlay(true);
+      ctx.transient.getState().setCamera({ x: 0, y: 0, zoom: 2 });
+
+      const { canvas, calls } = createMockCanvas(800, 600);
+      const renderer = new Canvas2DRenderer(canvas, ctx);
+
+      calls.length = 0;
+      renderer.renderNow();
+
+      const flippedStrokes = calls.filter(
+        (c) =>
+          c.op === "stroke" &&
+          c.args.length === 0 &&
+          c.state.lineDash.length === 2 &&
+          c.state.lineDash[0] === 2.5 &&
+          c.state.lineDash[1] === 2 &&
+          c.state.lineWidth === 0.875 &&
+          c.state.strokeStyle === "#db2777",
+      );
+      expect(flippedStrokes).toHaveLength(1);
+
+      renderer.dispose();
+    } finally {
+      globalThis.requestAnimationFrame = origRaf;
+    }
+  });
+
+  test("draws Tait graph overlay (solid left, dashed right, parallel quadratic curves, self-loop) only when showTaitGraph is enabled", () => {
+    const origRaf = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = (() => 1) as unknown as typeof requestAnimationFrame;
+    try {
+      // 2x2 grid with 2 opposite straight edges -> 2 Tait vertices, 2 parallel cross edges (1 left, 1 right)
+      const mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 100, height: 100 });
+      const faces = mesh.getFaces();
+      const findShared = (fA: string, fB: string) =>
+        mesh.getEdges().find((e) => {
+          const he = mesh.requireHalfEdge(e.halfEdge);
+          const tw = mesh.requireHalfEdge(he.twin);
+          return (he.face === fA && tw.face === fB) || (he.face === fB && tw.face === fA);
+        })!;
+      const eTop = findShared(faces[0]!.id, faces[1]!.id);
+      const eBot = findShared(faces[2]!.id, faces[3]!.id);
+      const eLeft = findShared(faces[0]!.id, faces[2]!.id);
+      mesh.setEdgeState(eTop.id, "straight");
+      mesh.setEdgeState(eBot.id, "straight");
+      mesh.setEdgeChirality(eLeft.id, "right");
+
+      const ctx = createEditorContext(meshToProjectData(mesh, DEFAULT_RIBBON_PARAMS));
+      ctx.ui.getState().setShowGrid(false);
+      ctx.ui.getState().setShowMeshOverlay(false);
+
+      const { canvas, calls } = createMockCanvas(800, 600);
+      const renderer = new Canvas2DRenderer(canvas, ctx);
+
+      // Default (false): no Tait graph draw calls
+      calls.length = 0;
+      renderer.renderNow();
+      expect(calls.some((c) => c.op === "quadraticCurveTo" || c.op === "bezierCurveTo")).toBe(false);
+
+      // Enabled: draws parallel quadratic edges (solid left, dashed right) and 2 vertex circles
+      ctx.ui.getState().setShowTaitGraph(true);
+      calls.length = 0;
+      renderer.renderNow();
+
+      const quads = calls.filter((c) => c.op === "quadraticCurveTo");
+      expect(quads).toHaveLength(2);
+      // Parallel edges separate cleanly through their distinct crossing midpoints
+      expect(quads[0]!.args.slice(0, 2)).not.toEqual(quads[1]!.args.slice(0, 2));
+
+      const leftStrokes = calls.filter(
+        (c) => c.op === "stroke" && c.args.length === 0 && c.state.strokeStyle === "#059669" && c.state.lineDash.length === 0,
+      );
+      const rightStrokes = calls.filter(
+        (c) => c.op === "stroke" && c.args.length === 0 && c.state.strokeStyle === "#e11d48" && c.state.lineDash.length > 0,
+      );
+      expect(leftStrokes).toHaveLength(1);
+      expect(rightStrokes).toHaveLength(1);
+
+      const vertexFills = calls.filter((c) => c.op === "fill" && c.state.fillStyle === "#059669");
+      expect(vertexFills).toHaveLength(2);
+
+      // Self-loop case (3 straight edges, 1 cross edge) -> smooth bezier loop
+      const eRight = findShared(faces[1]!.id, faces[3]!.id);
+      const [er0, er1] = mesh.getEdgeEndpoints(eRight.id);
+      ctx.doc.getState().setProject({
+        ...ctx.doc.getState().project,
+        edgeStates: ctx.doc.getState().project.edgeStates.map((es) =>
+          (es.vertices[0] === er0.id && es.vertices[1] === er1.id) ||
+          (es.vertices[0] === er1.id && es.vertices[1] === er0.id)
+            ? { vertices: es.vertices, state: "straight" as const }
+            : es,
+        ),
+      });
+      calls.length = 0;
+      renderer.renderNow();
+      expect(calls.filter((c) => c.op === "bezierCurveTo")).toHaveLength(1);
+
+      // Suspended during Coons staging
+      ctx.transient.getState().setCoonsDraft(createCoonsDraft("rectangle", 2, 2));
+      calls.length = 0;
+      renderer.renderNow();
+      expect(calls.some((c) => c.op === "bezierCurveTo" || c.op === "quadraticCurveTo")).toBe(false);
+
+      renderer.dispose();
+    } finally {
+      globalThis.requestAnimationFrame = origRaf;
+    }
+  });
+
+  test("draws redundant crossing markers (R1 vs R2) only when showRedundantCrossings is enabled", () => {
+    const origRaf = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = (() => 1) as unknown as typeof requestAnimationFrame;
+    try {
+      // R1 self-loop mesh
+      const r1Mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 100, height: 100 });
+      const r1Int = r1Mesh.getEdges().filter((e) => !r1Mesh.isBoundaryEdge(e.id));
+      r1Mesh.setEdgeState(r1Int[0]!.id, "straight");
+      r1Mesh.setEdgeState(r1Int[1]!.id, "straight");
+      r1Mesh.setEdgeState(r1Int[2]!.id, "straight");
+
+      const ctx = createEditorContext(meshToProjectData(r1Mesh, DEFAULT_RIBBON_PARAMS));
+      ctx.ui.getState().setShowGrid(false);
+      ctx.ui.getState().setShowMeshOverlay(false);
+
+      const { canvas, calls } = createMockCanvas(800, 600);
+      const renderer = new Canvas2DRenderer(canvas, ctx);
+
+      // Default (false): zero redundant markers
+      calls.length = 0;
+      renderer.renderNow();
+      expect(
+        calls.some((c) => c.op === "stroke" && (c.state.strokeStyle === "#d97706" || c.state.strokeStyle === "#dc2626")),
+      ).toBe(false);
+
+      // Enabled on R1: draws R1 amber highlight + ring at midpoint
+      ctx.ui.getState().setShowRedundantCrossings(true);
+      calls.length = 0;
+      renderer.renderNow();
+      const r1Mid = r1Mesh.getEdgeMidpoint(r1Int[3]!.id);
+      expect(calls.filter((c) => c.op === "stroke" && c.state.strokeStyle === "#d97706").length).toBeGreaterThanOrEqual(2);
+      expect(calls.some((c) => c.op === "arc" && c.args[0] === r1Mid.x && c.args[1] === r1Mid.y)).toBe(true);
+
+      // R2 case: 2x2 trefoil with one flipped crossing
+      const r2Mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 100, height: 100 });
+      const r2Int = r2Mesh.getEdges().filter((e) => !r2Mesh.isBoundaryEdge(e.id));
+      r2Mesh.setEdgeState(r2Int[0]!.id, "straight");
+      r2Mesh.setEdgeChirality(r2Int[1]!.id, "right");
+      ctx.doc.getState().setProject(meshToProjectData(r2Mesh, DEFAULT_RIBBON_PARAMS));
+      calls.length = 0;
+      renderer.renderNow();
+      expect(calls.filter((c) => c.op === "stroke" && c.state.strokeStyle === "#dc2626").length).toBeGreaterThanOrEqual(2);
+
+      // Suspended during Coons staging
+      ctx.transient.getState().setCoonsDraft(createCoonsDraft("rectangle", 2, 2));
+      calls.length = 0;
+      renderer.renderNow();
+      expect(
+        calls.some((c) => c.op === "stroke" && (c.state.strokeStyle === "#d97706" || c.state.strokeStyle === "#dc2626")),
+      ).toBe(false);
 
       renderer.dispose();
     } finally {

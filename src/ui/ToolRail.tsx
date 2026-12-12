@@ -52,6 +52,7 @@ const BREAKLINE_MODES: readonly { readonly id: BreaklineMode; readonly label: st
   { id: "cross", label: "Cross" },
   { id: "straight", label: "Straight" },
   { id: "corner", label: "Corner" },
+  { id: "flip", label: "Flip" },
 ];
 
 export function ToolRail({ ctx, getToolController }: ToolRailProps) {

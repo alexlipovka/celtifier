@@ -4,9 +4,13 @@ import type {
   CoonsPatchControls,
   CoonsPatchValidation,
   CornerStyle,
+  CrossingChirality,
   HalfEdgeMesh,
   KnotGeometry,
+  KnotInvariants,
+  ReidemeisterMove,
   RibbonParams,
+  TaitVertex,
   Vec2,
   VertexCornerStyle,
 } from "../../core/index.ts";
@@ -192,4 +196,72 @@ export function buildCoonsPreviewGeometry(
   }
   const mesh = generateCoonsPatchMesh(opts);
   return buildKnotGeometry(mesh, solveKnot(mesh), ribbon);
+}
+
+export interface TaitGraphOverlayEdge {
+  readonly edgeId: string;
+  readonly from: Vec2;
+  readonly to: Vec2;
+  readonly midpoint: Vec2;
+  readonly chirality: CrossingChirality;
+  readonly isSelfLoop: boolean;
+}
+
+export interface TaitGraphOverlayModel {
+  readonly vertices: readonly TaitVertex[];
+  readonly edges: readonly TaitGraphOverlayEdge[];
+}
+
+export function getTaitGraphOverlayModel(invariants: KnotInvariants): TaitGraphOverlayModel {
+  const { vertices, edges } = invariants.taitGraph;
+  const vertexPosById = new Map<string, Vec2>();
+  for (const v of vertices) {
+    vertexPosById.set(v.id, v.position);
+  }
+  const overlayEdges: TaitGraphOverlayEdge[] = [];
+  for (const edge of edges) {
+    const from = vertexPosById.get(edge.u);
+    const to = vertexPosById.get(edge.v);
+    if (from === undefined || to === undefined) {
+      continue;
+    }
+    overlayEdges.push({
+      edgeId: edge.edgeId,
+      from,
+      to,
+      midpoint: edge.midpoint,
+      chirality: edge.chirality,
+      isSelfLoop: edge.u === edge.v,
+    });
+  }
+  return { vertices, edges: overlayEdges };
+}
+
+export interface RedundantCrossingMarker {
+  readonly edgeId: string;
+  readonly move: ReidemeisterMove;
+  readonly a: Vec2;
+  readonly b: Vec2;
+  readonly midpoint: Vec2;
+}
+
+export function getRedundantCrossingMarkers(
+  mesh: HalfEdgeMesh,
+  invariants: KnotInvariants,
+): RedundantCrossingMarker[] {
+  const markers: RedundantCrossingMarker[] = [];
+  for (const rc of invariants.redundantCrossings) {
+    if (mesh.getEdge(rc.edgeId) === undefined) {
+      continue;
+    }
+    const [a, b] = mesh.getEdgeEndpoints(rc.edgeId);
+    markers.push({
+      edgeId: rc.edgeId,
+      move: rc.move,
+      a: { x: a.x, y: a.y },
+      b: { x: b.x, y: b.y },
+      midpoint: mesh.getEdgeMidpoint(rc.edgeId),
+    });
+  }
+  return markers;
 }
