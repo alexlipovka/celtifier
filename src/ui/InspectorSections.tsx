@@ -131,6 +131,7 @@ export function RibbonSection({ ctx }: SectionProps) {
   const stroke = useStore(ctx.doc, (s) => s.project.ribbonStroke);
   const overrideCount = useStore(ctx.doc, (s) => countCornerOverrides(s.project));
   const hasEars = useStore(ctx.doc, (s) => hasCatsEars(s.project));
+  const hasWidthOverrides = useStore(ctx.doc, (s) => (s.project.widthOverrides?.length ?? 0) > 0);
   const projectStyle = useStore(ctx.doc, (s) => s.project.style);
   const themePreference = useStore(ctx.ui, (s) => s.themePreference);
   const systemDark = useStore(ctx.ui, (s) => s.systemDark);
@@ -155,6 +156,16 @@ export function RibbonSection({ ctx }: SectionProps) {
           <Fragment key={key}>
             <SliderRow {...spec} value={ribbon[key]} tx={tx} onChange={(value) => setRibbonValue(key, value)} />
             {key === "ribbonWidth" && <FitWidthControl ctx={ctx} />}
+            {key === "ribbonWidth" && hasWidthOverrides && (
+              <button
+                type="button"
+                className="studio-btn studio-btn-subtle studio-btn-block"
+                title="Give every strand the ribbon Width again"
+                onClick={() => ctx.doc.getState().resetAllWidthOverrides()}
+              >
+                Reset widths
+              </button>
+            )}
           </Fragment>
         ))}
 

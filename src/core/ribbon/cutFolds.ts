@@ -1,21 +1,23 @@
-import { add, dist, dot, lerp, scale, segmentSegmentIntersection, sub } from "../math/index.ts";
+import { add, dist, dot, scale, segmentSegmentIntersection, sub } from "../math/index.ts";
 import type { Vec2 } from "../math/index.ts";
+import { lerpRibbonPoint, ribbonPoint } from "./ribbonPoint.ts";
+import type { RibbonPoint } from "./ribbonPoint.ts";
 
 /** A path; `folds[i]` tells whether the stretch from point `i` to the next runs backward. */
 export interface FoldedPath {
-  readonly points: readonly Vec2[];
+  readonly points: readonly RibbonPoint[];
   readonly folds: readonly boolean[];
   readonly closed: boolean;
 }
 
 export interface CutPath {
-  readonly points: readonly Vec2[];
+  readonly points: readonly RibbonPoint[];
   /** For each point of the folded path, the index of the point that stands for it in `points`. */
   readonly indexOf: readonly number[];
 }
 
 interface PathNode {
-  readonly pt: Vec2;
+  readonly pt: RibbonPoint;
   /** Whether the stretch to the next node runs backward. */
   readonly isFold: boolean;
   /** Null only at the ends of an open path, as is `next`. */
@@ -27,7 +29,7 @@ interface PathNode {
 
 /** The point that replaces a fold, and the nodes on either side of it that stay, if any. */
 interface Cut {
-  readonly pt: Vec2;
+  readonly pt: RibbonPoint;
   readonly before: PathNode | null;
   readonly after: PathNode | null;
 }
@@ -66,7 +68,8 @@ function findCrossing(first: PathNode, last: PathNode, outside: number, maxReach
       const near = other.path[k - 1]!;
       const far = other.path[k]!;
       if ((isBack ? near : far).isFold) continue;
-      const pt = segmentSegmentIntersection(from.pt, to.pt, near.pt, far.pt);
+      const hit = segmentSegmentIntersection(from.pt, to.pt, near.pt, far.pt);
+      const pt = hit && ribbonPoint(hit, lerpRibbonPoint(first.pt, last.pt, 0.5).widthScale);
       if (pt) return { pt, before: isBack ? to : far, after: isBack ? far : to };
     }
   }
@@ -90,7 +93,7 @@ function shrinkFold(foldStart: PathNode, foldEnd: PathNode): Cut {
   const foldLength = dist(foldStart.pt, foldEnd.pt);
   const first = skipToNearEnd(foldStart, "prev", foldLength);
   const last = skipToNearEnd(foldEnd, "next", foldLength);
-  const pt = !first.prev ? first.pt : !last.next ? last.pt : lerp(first.pt, last.pt, 0.5);
+  const pt = !first.prev ? first.pt : !last.next ? last.pt : lerpRibbonPoint(first.pt, last.pt, 0.5);
   const overshoots = (node: PathNode, farther: PathNode): boolean =>
     dot(sub(pt, node.pt), sub(node.pt, farther.pt)) < 0 && dist(pt, node.pt) < dist(first.pt, last.pt);
   let before = first.prev;
@@ -135,14 +138,14 @@ export function cutFolds(path: FoldedPath, maxReach: number): CutPath {
     for (; last.isFold && last !== node; size++) last = last.next!;
     for (; first.prev?.isFold && first.prev !== last; size++) first = first.prev;
     if (size >= remaining) {
-      const middle = scale(points.reduce(add), 1 / points.length);
+      const middle = ribbonPoint(scale(points.reduce((sum: Vec2, p) => add(sum, p), { x: 0, y: 0 }), 1 / points.length), first.pt.widthScale);
       return { points: [middle], indexOf: points.map(() => 0) };
     }
     const cut = findCrossing(first, last, remaining - size, maxReach) ?? shrinkFold(first, last);
     remaining += 1 - spliceCut(cut, first);
   }
 
-  const out: Vec2[] = [];
+  const out: RibbonPoint[] = [];
   const indices = new Map<PathNode, number>();
   if (nodes.length > 0) {
     const start = survivorOf(nodes[0]!);

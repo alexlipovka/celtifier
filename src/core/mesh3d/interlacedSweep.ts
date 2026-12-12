@@ -1,8 +1,8 @@
 import type { CrossingParity } from "../knot/index.ts";
 import { add, cross, dot, len, lerp, normalize, scale, sub } from "../math/index.ts";
 import type { Vec2 } from "../math/index.ts";
-import { cutFolds, pointAtArcLen, wrapArcLen } from "../ribbon/index.ts";
-import type { ArcLengthLoop, ArcSample, InterlacedKnotGeometry, InterlacedRailCurve } from "../ribbon/index.ts";
+import { cutFolds, lerpRibbonPoint, pointAtArcLen, wrapArcLen } from "../ribbon/index.ts";
+import type { ArcLengthLoop, ArcSample, InterlacedKnotGeometry, InterlacedRailCurve, RibbonPoint } from "../ribbon/index.ts";
 import type { EndCapStyle } from "../style/index.ts";
 import type { MeshQualityConfig } from "./params.ts";
 import { buildCrossSectionProfile } from "./profiles.ts";
@@ -45,6 +45,10 @@ function directionAt(rail: InterlacedRailCurve, arcLen: number, reach: number): 
   return Math.hypot(delta.x, delta.y) > 1e-12 ? normalize(delta) : { x: 1, y: 0 };
 }
 
+function widthScaleOf(rail: InterlacedRailCurve, arcLen: number): number {
+  return pointAtArcLen(rail, arcLen).widthScale ?? 1;
+}
+
 function buildPlateaus(
   rail: InterlacedRailCurve,
   railsByBridge: ReadonlyMap<number, readonly RailPassage[]>,
@@ -61,10 +65,11 @@ function buildPlateaus(
     const sin = cross(tangent, otherTangent);
     const cos = dot(tangent, otherTangent);
     const absSin = Math.max(Math.abs(sin), 1 / Math.hypot(1, MAX_SKEW));
+    const widest = Math.max(widthScaleOf(rail, c.arcLen), widthScaleOf(other.rail, other.arcLen));
     return {
       s: c.arcLen,
       z: c.parity === "over" ? weaveHeight : -weaveHeight,
-      reach: halfWidth / absSin,
+      reach: (halfWidth * widest) / absSin,
       skew: ((sin < 0 ? -1 : 1) * cos) / absSin,
     };
   });
@@ -283,7 +288,7 @@ function buildRailVertices(
       }
       const t = endS > a.arcLen + 1e-12 ? (s - a.arcLen) / (endS - a.arcLen) : 0;
       const tan = normalize(add(scale(a.tanOut, 1 - t), scale(b.tanIn, t)));
-      out.push({ arcLen: s, pt: lerp(a.pt, b.pt, t), tanIn: tan, tanOut: tan, endsSpan });
+      out.push({ arcLen: s, pt: lerpRibbonPoint(a.pt, b.pt, t), tanIn: tan, tanOut: tan, endsSpan });
     }
   }
   if (!closed) {
@@ -308,6 +313,8 @@ function buildRailSpans(
     ty: tan.y,
     // Upright cross-sections keep the rail's vertical thickness constant on steep transitions.
     tz: 0,
+    width: v.pt.widthScale,
+    isTip: v.pt.isTip,
     ...evalWave(plateaus, loopLen, closed ? wrapArcLen(v.arcLen, loopLen) : v.arcLen, closed),
   });
 
@@ -342,8 +349,10 @@ function buildRailSpans(
 /** Reshape rings that cross at tight bends so that they fan out from a point on the inner edge, at full width outside it. */
 function fanOutRings(rings: readonly SweepRing[], halfWidth: number, closed: boolean): SweepRing[] {
   const count = rings.length;
+  const halfWidths = rings.map(({ width = 1 }) => halfWidth * width);
+  const widest = Math.max(...halfWidths, halfWidth);
   const edges = ([1, -1] as const).map((side) =>
-    rings.map(({ cx, cy, nx, ny }) => add({ x: cx, y: cy }, scale({ x: nx, y: ny }, side * halfWidth))),
+    rings.map(({ cx, cy, nx, ny }, i) => add({ x: cx, y: cy }, scale({ x: nx, y: ny }, side * halfWidths[i]!))),
   ) as [Vec2[], Vec2[]];
   const aheadOf = (i: number): Vec2 => {
     const across = sub(edges[0][i]!, edges[1][i]!);
@@ -356,7 +365,7 @@ function fanOutRings(rings: readonly SweepRing[], halfWidth: number, closed: boo
       const next = (i + 1) % count;
       return dot(sub(points[next]!, pt), add(aheadOf(i), aheadOf(next))) < 0;
     });
-    return cutFolds({ points, folds, closed }, MAX_FOLD_REACH * halfWidth);
+    return cutFolds({ points, folds, closed }, MAX_FOLD_REACH * widest);
   });
   cuts.forEach(({ points, indexOf }, e) => {
     edges[e] = indexOf.map((i) => points[i]!);
@@ -371,15 +380,15 @@ function fanOutRings(rings: readonly SweepRing[], halfWidth: number, closed: boo
     for (const edge of edges) {
       const step = sub(edge[next]!, edge[i]!);
       const isBehind = dot(step, aheadOf(i)) < 0 || dot(step, aheadOf(next)) < 0;
-      if (isBehind && len(step) < halfWidth) edge[next] = edge[i]!;
+      if (isBehind && len(step) < halfWidths[i]!) edge[next] = edge[i]!;
     }
   }
 
   return rings.map((ring, i) => {
     const [left, right] = [edges[0][i]!, edges[1][i]!];
     const center = lerp(left, right, 0.5);
-    const lateral = scale(sub(left, right), 0.5 / halfWidth);
-    return { ...ring, cx: center.x, cy: center.y, nx: lateral.x, ny: lateral.y, widthScale: 1 };
+    const lateral = scale(sub(left, right), 0.5 / halfWidths[i]!);
+    return { ...ring, cx: center.x, cy: center.y, nx: lateral.x, ny: lateral.y, widthScale: ring.width ?? 1 };
   });
 }
 

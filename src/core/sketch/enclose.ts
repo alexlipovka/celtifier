@@ -5,7 +5,7 @@ import type { SketchStroke } from "./types.ts";
 
 export interface SketchEnclosure {
   readonly mesh: HalfEdgeMesh;
-  /** Per stroke, the vertex ids of the mesh edge its crossing sits on. */
+  /** Per stroke, the vertex ids of the mesh edge its crossing sits on, with the stroke's start on its left. */
   readonly crossings: readonly (readonly [string, string])[];
 }
 
@@ -381,9 +381,7 @@ export function encloseSketch(strokes: readonly SketchStroke[]): SketchEnclosure
     }
     return id;
   };
-  for (const loop of cells.loops) {
-    mesh.addFace(loop.map(vertexAt));
-  }
+  const faceIds = cells.loops.map((loop) => mesh.addFace(loop.map(vertexAt)).id);
 
   for (const edge of mesh.getEdges()) {
     mesh.setEdgeState(edge.id, "wall");
@@ -398,13 +396,17 @@ export function encloseSketch(strokes: readonly SketchStroke[]): SketchEnclosure
     const [u, v] = wallBetween.get(sideKey(a, b))!;
     return [vertexAt(u), vertexAt(v)];
   };
-  const crossings = strokes.map(({ state = "cross", chirality }, i) => {
+  const crossings = strokes.map(({ state = "cross", chirality, widthScales }, i) => {
     const chain = chains[i]!;
     for (const link of linksOf(chain)) {
       mesh.setEdgeState(mesh.findEdgeBetween(...edgeOf(link))!.id, "straight");
     }
-    const pair = edgeOf(crossingLink(chain, centers));
-    const edgeId = mesh.findEdgeBetween(...pair)!.id;
+    const link = crossingLink(chain, centers);
+    const [u, v] = edgeOf(link);
+    const edgeId = mesh.findEdgeBetween(u, v)!.id;
+    const { origin, face } = mesh.requireHalfEdge(mesh.getEdge(edgeId)!.halfEdge);
+    const pair = (origin === u) === (face === faceIds[link.a]) ? ([u, v] as const) : ([v, u] as const);
+    mesh.setEdgeWidthScales(edgeId, widthScales, pair[0]);
     mesh.setEdgeState(edgeId, state);
     if (state === "cross" && chirality === "right") {
       mesh.setEdgeChirality(edgeId, "right");

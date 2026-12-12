@@ -1,7 +1,21 @@
 import { describe, expect, test } from "bun:test";
-import { buildKnotFabricationOutlines, buildKnotGeometry, buildKnotSilhouettePolygons, dist, pointInPolygon, pointToSegmentDistance, segmentSegmentIntersection, solveKnot } from "../index.ts";
+import {
+  buildKnotFabricationOutlines,
+  buildKnotGeometry,
+  buildKnotMesh3d,
+  buildKnotSilhouettePolygons,
+  dist,
+  exportToSvg,
+  getStrandPasses,
+  lerp,
+  pointInPolygon,
+  pointToSegmentDistance,
+  segmentSegmentIntersection,
+  setPassWidthScale,
+  solveKnot,
+} from "../index.ts";
 import type { FabricationPolygon, KnotGeometry, RibbonStyle, Vec2 } from "../index.ts";
-import { assertValidFabricationPolygons } from "./e2eAssertions.ts";
+import { assertStrictClosedManifold, assertValidFabricationPolygons } from "./e2eAssertions.ts";
 import { trefoilFanMesh } from "./referenceKnots.ts";
 
 const REACH = 0.8;
@@ -96,6 +110,7 @@ describe("trefoil with cat's ears (Kaplan & Cohen Fig. 4b)", () => {
     ["outlined", "outline", 2],
     // Rails take up the share of the width that the default slit ratio of 0.4 leaves.
     ["double", "rails", (14 * 0.6) / 2],
+    ["interlaced", "rails", (14 * 0.6) / 2],
   ] as const)("keeps the edge of %s ribbons equally thick round the tip", (ribbonStyle, role, thickness) => {
     const outerRings = fabricate(eared, "solid").map((p) => p.outer);
     const rings = fabricate(eared, ribbonStyle, role).flatMap((p) => [p.outer, ...p.holes]);
@@ -103,6 +118,55 @@ describe("trefoil with cat's ears (Kaplan & Cohen Fig. 4b)", () => {
       const [tip, innerTip] = alongAxis(rings, lobe);
       expect(dist(tip!, tipFor(lobe, REACH))).toBeLessThan(0.05);
       expect(distanceToRings(innerTip!, outerRings)).toBeCloseTo(thickness, 1);
+    }
+  });
+
+  test("starts from the local width where the strand is wider at the lobe", () => {
+    const { mesh: wide, lobeVertices: wideLobes } = trefoilFanMesh();
+    const strand = solveKnot(wide).strands[0]!;
+    for (const pass of getStrandPasses(wide, strand)) setPassWidthScale(wide, pass, 1.5);
+    const tipsOf = (style: "round" | "catsEar"): Vec2[] => {
+      const geometry = buildKnotGeometry(wide, solveKnot(wide), { ...RIBBON, vertexCornerStyle: style, earReach: REACH });
+      const points = fabricate(geometry, "solid").flatMap((p) => p.outer);
+      return wideLobes.map((id) => nearest(points, wide.getVertex(id)!));
+    };
+    const [middles, tips] = [tipsOf("round"), tipsOf("catsEar")];
+    wideLobes.forEach((id, i) => {
+      expect(dist(tips[i]!, lerp(middles[i]!, wide.getVertex(id)!, REACH))).toBeLessThan(0.05);
+    });
+  });
+
+  test.each(["solid", "outlined", "double", "interlaced"] as const)("is drawn in SVG with %s ribbons", (ribbonStyle) => {
+    const svg = exportToSvg(eared, { ribbonStroke: { ribbonStyle }, padding: 0 });
+    const [minX, minY, width, height] = svg.match(/viewBox="([^"]+)"/)![1]!.split(" ").map(Number) as [number, number, number, number];
+    const strandPaths = svg.slice(svg.indexOf('class="strands"'), svg.indexOf('class="bridges"'));
+    const points = [...strandPaths.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map(([, x, y]) => ({ x: Number(x), y: Number(y) }));
+    for (const lobe of lobes) {
+      const tip = tipFor(lobe, REACH);
+      expect(tip.x).toBeLessThan(minX + width + 0.05);
+      expect(tip.y).toBeGreaterThan(minY - 0.05);
+      expect(tip.y).toBeLessThan(minY + height + 0.05);
+      if (ribbonStyle !== "interlaced") expect(dist(nearest(points, tip), tip)).toBeLessThan(0.1);
+    }
+  });
+
+  test.each([
+    ["solid", "flat"],
+    ["solid", "dome"],
+    ["double", "flat"],
+    ["double", "tube"],
+    ["interlaced", "flat"],
+  ] as const)("is sharp in the 3D model with %s ribbons and a %s profile", (ribbonStyle, profile) => {
+    const build = (geometry: KnotGeometry) =>
+      buildKnotMesh3d(geometry, { topology, profile, quality: "fine", ribbonStroke: { ribbonStyle } });
+    const model = build(eared);
+    const shells = model.strands.flatMap((s) => s.shells);
+    shells.forEach(assertStrictClosedManifold);
+    const points = shells.flatMap(({ positions }) =>
+      Array.from({ length: positions.length / 3 }, (_, i) => ({ x: positions[3 * i]!, y: positions[3 * i + 1]! })),
+    );
+    for (const lobe of lobes) {
+      expect(dist(nearest(points, lobe), tipFor(lobe, REACH))).toBeLessThan(0.3);
     }
   });
 

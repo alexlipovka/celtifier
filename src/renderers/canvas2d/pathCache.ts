@@ -1,9 +1,13 @@
-import { bridgeSegments, buildInterlacedRailGeometry, trimStrandCurveEnds } from "../../core/index.ts";
+import { bridgeSegments, buildInterlacedRailGeometry, buildLayerOutline, trimStrandCurveEnds } from "../../core/index.ts";
 import type {
   CornerJoin,
   CubicBezier,
   KnotGeometry,
   KnotTopology,
+  LayerPath,
+  RibbonLayerRole,
+  RibbonPoint,
+  RibbonStrokeStyle,
   StrandCurve,
   Vec2,
 } from "../../core/index.ts";
@@ -29,8 +33,12 @@ export interface CachedKnotPaths {
 }
 
 export interface InterlacedKnotPaths {
-  readonly rails: readonly { readonly strandIndex: number; readonly path: Path2D }[];
-  readonly bridges: readonly { readonly overStrandId: string; readonly path: Path2D }[];
+  readonly rails: readonly { readonly strandIndex: number; readonly path: Path2D; readonly points: readonly RibbonPoint[] }[];
+  readonly bridges: readonly {
+    readonly overStrandId: string;
+    readonly path: Path2D;
+    readonly points: readonly RibbonPoint[];
+  }[];
 }
 
 export interface CachedInterlacedKnotPaths extends InterlacedKnotPaths {
@@ -60,11 +68,28 @@ function buildStrandPath(strand: StrandCurve): Path2D {
   return path;
 }
 
+function buildRingsPath(rings: readonly (readonly Vec2[])[]): Path2D {
+  const path = new Path2D();
+  for (const ring of rings) {
+    tracePolyline(path, ring, true);
+  }
+  return path;
+}
+
+function hasSameStroke(a: RibbonStrokeStyle, b: RibbonStrokeStyle): boolean {
+  return (Object.keys(a) as (keyof RibbonStrokeStyle)[]).every((key) => a[key] === b[key]);
+}
+
 function buildPolylinePath(points: readonly Vec2[], closed: boolean): Path2D {
   const path = new Path2D();
+  tracePolyline(path, points, closed);
+  return path;
+}
+
+function tracePolyline(path: Path2D, points: readonly Vec2[], closed: boolean): void {
   const first = points[0];
   if (!first) {
-    return path;
+    return;
   }
   path.moveTo(first.x, first.y);
   for (let i = 1; i < points.length; i++) {
@@ -74,7 +99,6 @@ function buildPolylinePath(points: readonly Vec2[], closed: boolean): Path2D {
   if (closed) {
     path.closePath();
   }
-  return path;
 }
 
 /** `Path2D`s for every strand and crossing bridge of `geometry`. */
@@ -110,13 +134,21 @@ export function buildInterlacedKnotPaths(
     rails: interlaced.rails.map((rail) => ({
       strandIndex: rail.strandIndex,
       path: buildPolylinePath(rail.points, rail.closed),
+      points: rail.points,
     })),
     railClosed: interlaced.rails.map((rail) => rail.closed),
     bridges: interlaced.bridges.map((bridge) => ({
       overStrandId: bridge.overStrandId,
       path: buildPolylinePath(bridge.points, false),
+      points: bridge.points,
     })),
   };
+}
+
+export interface TaperedLayer {
+  readonly pass: "strand" | "rail" | "bridge";
+  readonly index: number;
+  readonly role: RibbonLayerRole | "halo";
 }
 
 /** Caches Canvas2D `Path2D` instances for knot strands and crossing bridges by `geometryVersion`. */
@@ -128,6 +160,45 @@ export class Canvas2DPathCache {
     readonly outlineWidth: number;
     readonly paths: readonly (Path2D | null)[];
   } | null = null;
+
+  private cachedTapered: {
+    readonly geometryVersion: number;
+    readonly stroke: RibbonStrokeStyle;
+    readonly paths: Map<string, Path2D | null>;
+  } | null = null;
+
+  /** The area to fill for `layer` where its ribbon changes width or has a cat's ear, or null where a plain stroke paints it. */
+  getTaperedFill(
+    derived: Pick<DerivedKnotState, "geometry" | "geometryVersion">,
+    interlaced: InterlacedKnotPaths | null,
+    stroke: RibbonStrokeStyle,
+    { pass, index, role }: TaperedLayer,
+  ): Path2D | null {
+    const { geometry, geometryVersion } = derived;
+    let cached = this.cachedTapered;
+    if (cached === null || cached.geometryVersion !== geometryVersion || !hasSameStroke(cached.stroke, stroke)) {
+      cached = { geometryVersion, stroke, paths: new Map() };
+      this.cachedTapered = cached;
+    }
+    const key = `${pass}:${index}:${role}`;
+    let path = cached.paths.get(key);
+    if (path === undefined) {
+      const strand = pass === "strand" ? geometry.strands[index]! : null;
+      const rail = pass === "rail" ? interlaced!.rails[index]! : null;
+      const closed = pass !== "bridge" && (strand ?? geometry.strands[rail!.strandIndex]!).closed;
+      const trimmed = strand && !closed && role === "fill" && stroke.endCap === "flat";
+      const source: LayerPath | null = strand
+        ? trimmed
+          ? trimStrandCurveEnds(strand, stroke.outlineWidth)
+          : strand
+        : (rail ?? interlaced?.bridges[index] ?? { segments: bridgeSegments(geometry.bridges[index]!) });
+      const roundCaps = pass !== "bridge" && stroke.endCap === "round";
+      const rings = source && buildLayerOutline(source, closed, role, { params: geometry.params, stroke }, roundCaps);
+      path = rings && buildRingsPath(rings);
+      cached.paths.set(key, path);
+    }
+    return path;
+  }
 
   getPaths(derived: DerivedKnotState): CachedKnotPaths {
     if (this.cached !== null && this.cached.geometryVersion === derived.geometryVersion) {
@@ -187,5 +258,6 @@ export class Canvas2DPathCache {
     this.cached = null;
     this.cachedInterlaced = null;
     this.cachedOutlinedFill = null;
+    this.cachedTapered = null;
   }
 }

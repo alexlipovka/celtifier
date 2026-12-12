@@ -167,7 +167,7 @@ function toolHintWording(ctx: ToolHintContext): Wording {
         };
       }
       const rest = breaklineHintRest(ctx.breaklineMode);
-      return { mouse: `Click ${rest}`, touch: `Tap ${rest}` };
+      return { mouse: `Click ${rest}`, touch: `Tap ${rest.split(" · ")[0]}` };
     }
     case "deleteFace":
       return { mouse: "Click or brush faces to delete", touch: "Tap or brush faces to delete" };
@@ -192,6 +192,9 @@ function toolHintWording(ctx: ToolHintContext): Wording {
 function breaklineHintRest(mode: BreaklineMode): string {
   if (mode === "corner") {
     return "or brush wall edges to paint corner styles";
+  }
+  if (mode === "width") {
+    return "or brush strands to paint their width · Shift paints the whole strand";
   }
   if (mode === "flip") {
     return "or brush crossings to flip over/under";

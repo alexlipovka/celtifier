@@ -10,9 +10,11 @@ import {
   generatePerspectiveMesh,
   generatePrimeKnotMesh,
   meshToProjectData,
+  resolveRibbonStrokeStyle,
   solveKnot,
 } from "../../../core/index.ts";
 import type { VertexPair } from "../../../core/index.ts";
+import { bodyOverLegKnot } from "../../../core/__tests__/referenceKnots.ts";
 import { exportProjectSvg } from "../../../editor/exportController.ts";
 import { readProjectSketch } from "../../../editor/sketchProject.ts";
 import { createInitialProject } from "../../../editor/pipeline.ts";
@@ -79,6 +81,31 @@ afterEach(() => {
 });
 
 describe("Canvas2DPathCache", () => {
+  test("fills the strand up to the tips of its cat's ears, and again when their reach changes", () => {
+    const ctx = createEditorContext(createInitialProject());
+    const cache = new Canvas2DPathCache();
+    const stroke = resolveRibbonStrokeStyle();
+    const { vertices } = ctx.doc.getState().project;
+    const left = Math.min(...vertices.map((v) => v.x));
+    const top = Math.min(...vertices.map((v) => v.y));
+    const distanceToCorner = (): number | null => {
+      const derived = ctx.doc.getState().getDerived();
+      const fills = derived.geometry.strands.map((_, index) =>
+        cache.getTaperedFill(derived, null, stroke, { pass: "strand", index, role: "stroke" }),
+      );
+      if (fills.includes(null)) return null;
+      const points = fills.flatMap((path) => (path as unknown as FakePath2D).commands.filter((c) => c.args.length === 2));
+      return Math.min(...points.map(({ args: [x, y] }) => Math.hypot(x! - left, y! - top)));
+    };
+    expect(distanceToCorner()).toBeNull();
+
+    ctx.doc.getState().setRibbonParams({ vertexCornerStyle: "catsEar", earReach: 0.5 });
+    const halfway = distanceToCorner()!;
+    ctx.doc.getState().setRibbonParams({ earReach: 1 });
+    expect(halfway).toBeGreaterThan(3);
+    expect(distanceToCorner()).toBeCloseTo(0, 6);
+  });
+
   test("builds closed strand Path2D and bridge Path2D and caches strictly by geometryVersion", () => {
     const ctx = createEditorContext(createInitialProject());
     const cache = new Canvas2DPathCache();
@@ -278,8 +305,8 @@ function createMockCanvas2DContext() {
       lineDash = [...segments];
       calls.push({ op: "setLineDash", args: [segments], state: this.snapshot() });
     },
-    fill() {
-      calls.push({ op: "fill", args: [], state: this.snapshot() });
+    fill(path?: Path2D) {
+      calls.push({ op: "fill", args: path ? [path] : [], state: this.snapshot() });
     },
     stroke(path?: Path2D) {
       calls.push({ op: "stroke", args: path ? [path] : [], state: this.snapshot() });
@@ -1237,6 +1264,46 @@ describe("Canvas2DRenderer", () => {
       });
     }
     renderer.dispose();
+  });
+
+  test("fills strands that change width and strokes the rest", () => {
+    const origRaf = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = (() => 1) as unknown as typeof requestAnimationFrame;
+    try {
+      const { mesh } = bodyOverLegKnot();
+      const ctx = createEditorContext(meshToProjectData(mesh, { ...DEFAULT_RIBBON_PARAMS, ribbonWidth: 14, crossingGap: 3 }));
+      ctx.ui.getState().setShowGrid(false);
+      ctx.ui.getState().setShowMeshOverlay(false);
+      const { canvas, calls } = createMockCanvas(800, 600);
+      const renderer = new Canvas2DRenderer(canvas, ctx);
+      const painted = (op: string) => calls.filter((c) => c.op === op && c.args[0] instanceof FakePath2D);
+
+      for (const [ribbonStyle, strandLayers, bridgeLayers] of [
+        ["solid", 1, 1],
+        ["outlined", 2, 2],
+        ["double", 2, 2],
+        ["interlaced", 2, 4],
+      ] as const) {
+        ctx.doc.getState().setRibbonStroke({ ribbonStyle });
+        const { geometry } = ctx.doc.getState().getDerived();
+        const tapered = geometry.strands.filter((s) => s.segments.some((seg) => seg.taper));
+        expect(tapered).toHaveLength(2);
+        calls.length = 0;
+        renderer.renderNow();
+        expect(painted("fill").length).toBeGreaterThan(2 * strandLayers);
+        const halos = ribbonStyle === "interlaced" ? 4 : 1;
+        expect(painted("fill").length + painted("stroke").length).toBe(
+          geometry.strands.length * strandLayers + geometry.bridges.length * (halos + bridgeLayers),
+        );
+        const again = painted("fill").map((c) => c.args[0]);
+        calls.length = 0;
+        renderer.renderNow();
+        painted("fill").forEach((c, i) => expect(c.args[0]).toBe(again[i]));
+      }
+      renderer.dispose();
+    } finally {
+      globalThis.requestAnimationFrame = origRaf;
+    }
   });
 
   test("renders interlaced ribbons with rail widths, two-pass bridges, highlight dimming, and Coons staging preview", () => {

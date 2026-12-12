@@ -1,4 +1,4 @@
-import { encloseSketch, isCrossingChirality, meshToProjectData, sameVertexPair } from "../core/index.ts";
+import { encloseSketch, isCrossingChirality, meshToProjectData, reverseEdgeWidthScales, sameVertexPair } from "../core/index.ts";
 import type { ProjectData, SketchStroke, Vec2, VertexPair } from "../core/index.ts";
 
 const SKETCH_KIND = "sketch";
@@ -53,10 +53,14 @@ function parseSketch(project: ProjectData): readonly SketchStroke[] | null {
   }
   return (saved as SavedStroke[]).map(({ points, crossing }) => {
     const edge = project.edgeStates.find((entry) => sameVertexPair(entry.vertices, crossing));
+    const widths = project.widthOverrides?.find((entry) => sameVertexPair(entry.vertices, crossing));
     return {
       points,
       ...(edge && edge.state !== "cross" ? { state: edge.state } : {}),
       ...(isCrossingChirality(edge?.chirality) ? { chirality: edge.chirality } : {}),
+      ...(widths
+        ? { widthScales: widths.vertices[0] === crossing[0] ? widths.scales : reverseEdgeWidthScales(widths.scales) }
+        : {}),
     };
   });
 }

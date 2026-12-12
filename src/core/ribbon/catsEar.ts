@@ -10,13 +10,14 @@ import {
   scale,
   signedArea,
   sub,
+  widthScaleAt,
 } from "../math/index.ts";
 import type { CatsEar, CubicBezier, Vec2 } from "../math/index.ts";
 import { cutFolds } from "./cutFolds.ts";
 
 export type EarSegment = CubicBezier & { readonly ear: CatsEar };
-/** Half the width of the ribbon, or a distance across it, at a parameter of its curve. */
-export type AcrossAt = (t: number) => number;
+/** A distance across the ribbon, by its width scale. */
+type AcrossAt = (widthScale: number) => number;
 
 export interface EarLine {
   readonly points: readonly Vec2[];
@@ -43,17 +44,17 @@ function outward(segment: EarSegment, t: number): Vec2 {
  * The outline with its middle moved toward the vertex. The squared falloff to the ends leaves both sides nearly
  * straight; a linear one would bulge them into the walls.
  */
-function sharpOutline(segment: EarSegment, halfWidthAt: AcrossAt): (t: number) => Vec2 {
+function sharpOutline(segment: EarSegment, halfWidth: number): (t: number) => Vec2 {
   const { vertex, reach } = segment.ear;
-  const roundAt = (t: number): Vec2 => add(evalCubicBezier(segment, t), scale(outward(segment, t), halfWidthAt(t)));
+  const roundAt = (t: number): Vec2 => add(evalCubicBezier(segment, t), scale(outward(segment, t), halfWidth * widthScaleAt(segment, t)));
   const toVertex = sub(vertex, roundAt(TIP));
   const shift = dot(toVertex, outward(segment, TIP)) > 0 ? scale(toVertex, reach) : { x: 0, y: 0 };
   return (t) => add(roundAt(t), scale(shift, (1 - Math.abs(2 * t - 1)) ** 2));
 }
 
-/** Parameters at which to sample an ear on a ribbon at most `2 * halfWidth` wide, the tip among them. */
+/** Parameters at which to sample an ear on a ribbon `2 * halfWidth` wide at scale 1, the tip among them. */
 export function sampleEar(segment: EarSegment, halfWidth: number, chordTolerance: number): number[] {
-  const outline = sharpOutline(segment, () => halfWidth);
+  const outline = sharpOutline(segment, halfWidth);
   const params = [0];
   const refine = (from: number, to: number, depth: number): void => {
     const mid = (from + to) / 2;
@@ -74,19 +75,20 @@ export function sampleEar(segment: EarSegment, halfWidth: number, chordTolerance
 export function buildEarLine(
   segment: EarSegment,
   params: readonly number[],
-  halfWidthAt: AcrossAt,
+  halfWidth: number,
   insetAt: AcrossAt = () => 0,
 ): EarLine {
-  const outline = params.map(sharpOutline(segment, halfWidthAt));
+  const outline = params.map(sharpOutline(segment, halfWidth));
   const tipSample = params.indexOf(TIP);
-  if (params.every((t) => insetAt(t) === 0)) {
+  const insets = params.map((t) => insetAt(widthScaleAt(segment, t)));
+  if (insets.every((inset) => inset === 0)) {
     return { points: outline, indexOf: params.map((_, i) => i), tipSample };
   }
   const normals = outline.slice(1).map((pt, i) => scale(perp(normalize(sub(pt, outline[i]!))), segment.ear.side));
   const points: Vec2[] = [];
   const sampleOf: number[] = [];
   const pushInset = (sample: number, normal: Vec2): void => {
-    points.push(sub(outline[sample]!, scale(normal, insetAt(params[sample]!))));
+    points.push(sub(outline[sample]!, scale(normal, insets[sample]!)));
     sampleOf.push(sample);
   };
   params.forEach((t, i) => {
@@ -106,23 +108,30 @@ export function buildEarLine(
     const [from, to] = [sampleOf[i]!, sampleOf[i + 1]!];
     return from === to || dot(sub(next, pt), sub(outline[to]!, outline[from]!)) < 0;
   });
-  const cut = cutFolds({ points, folds, closed: false }, MAX_FOLD_REACH * Math.max(...params.map(insetAt)));
+  const cut = cutFolds({ points, folds, closed: false }, MAX_FOLD_REACH * Math.max(...insets));
   return { points: cut.points, indexOf: params.map((_, i) => cut.indexOf[sampleOf.indexOf(i)]!), tipSample };
 }
 
+/** Where the outline of a ribbon `2 * halfWidth` wide at scale 1 comes to its point. */
+export function earTip(segment: EarSegment, halfWidth: number): Vec2 {
+  return sharpOutline(segment, halfWidth)(TIP);
+}
+
 /**
- * Counter-clockwise area between the curve and the sharpened edge of a paint layer `2 * layerHalfWidthAt` wide. The edge
- * keeps the layer's distance from the ribbon's own outline, so that borders are equally thick all round the tip.
+ * Counter-clockwise area between the curve and the sharpened edge of a paint layer. The edge keeps the layer's distance
+ * from the ribbon's own outline, so that borders are equally thick all round the tip. Null where the layer runs out.
  */
 export function buildEarPatch(
   segment: EarSegment,
-  halfWidthAt: AcrossAt,
+  halfWidth: number,
   layerHalfWidthAt: AcrossAt,
   chordTolerance: number,
-): Vec2[] {
-  const widest = Math.max(halfWidthAt(0), halfWidthAt(TIP), halfWidthAt(1));
-  const params = sampleEar(segment, widest, chordTolerance);
-  const { points } = buildEarLine(segment, params, halfWidthAt, (t) => halfWidthAt(t) - layerHalfWidthAt(t));
+): Vec2[] | null {
+  if ([0, TIP, 1].some((t) => layerHalfWidthAt(widthScaleAt(segment, t)) <= 0)) {
+    return null;
+  }
+  const params = sampleEar(segment, halfWidth, chordTolerance);
+  const { points } = buildEarLine(segment, params, halfWidth, (widthScale) => halfWidth * widthScale - layerHalfWidthAt(widthScale));
   const ring = [...params.map((t) => evalCubicBezier(segment, t)), ...points.toReversed()];
   return signedArea(ring) < 0 ? ring.reverse() : ring;
 }

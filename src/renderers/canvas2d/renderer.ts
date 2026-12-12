@@ -1,4 +1,4 @@
-import { DEFAULT_MITER_LIMIT, resolveRibbonStrokeStyle } from "../../core/index.ts";
+import { DEFAULT_MITER_LIMIT, maxWidthScale, resolveRibbonStrokeStyle } from "../../core/index.ts";
 import type {
   BoundingBox,
   CornerJoin,
@@ -16,6 +16,7 @@ import type {
   VertexCornerStyle,
 } from "../../core/index.ts";
 import type { EditorContext } from "../../editor/index.ts";
+import { getPassSpots } from "../../editor/pipeline.ts";
 import type { DerivedKnotState } from "../../editor/pipeline.ts";
 import { getImagePlacement } from "../../editor/referenceImage.ts";
 import type { ReferenceImage } from "../../editor/referenceImage.ts";
@@ -188,14 +189,22 @@ function drawRibbonStrokes(
   ctx2d: CanvasRenderingContext2D,
   ops: readonly RibbonStrokeOp[],
   resolvePath: (op: RibbonStrokeOp) => Path2D | undefined,
+  resolveFill: (op: RibbonStrokeOp) => Path2D | null,
   cornerJoin: CornerJoin,
 ): void {
   ctx2d.setLineDash([]);
   ctx2d.lineJoin = cornerJoin;
   ctx2d.miterLimit = DEFAULT_MITER_LIMIT;
   for (const op of ops) {
+    const area = resolveFill(op);
+    if (area !== null) {
+      ctx2d.fillStyle = op.color;
+      ctx2d.globalAlpha = op.alpha;
+      ctx2d.fill(area);
+      continue;
+    }
     const path = resolvePath(op);
-    if (path === undefined) {
+    if (path === undefined || op.width <= 0) {
       continue;
     }
     ctx2d.lineCap = op.cap;
@@ -212,19 +221,24 @@ function drawStyledKnot(
   paths: Omit<CachedKnotPaths, "geometryVersion">,
   outlinedFillPaths: readonly (Path2D | null)[] | null,
   interlaced: InterlacedKnotPaths | null,
-  params: Pick<RibbonParams, "ribbonWidth" | "crossingGap">,
-  derived: DerivedKnotState,
+  /** What `paths` were built from. */
+  drawn: Pick<DerivedKnotState, "geometry" | "geometryVersion">,
+  pathCache: Canvas2DPathCache,
+  project: ProjectData,
   colors: ResolvedCanvasColors,
   highlightedStrandId: string | null,
 ): void {
-  const stroke = resolveRibbonStrokeStyle(derived.project.ribbonStroke);
+  const stroke = resolveRibbonStrokeStyle(project.ribbonStroke);
+  const { params } = drawn.geometry;
+  const hasOutlines = drawn.geometry.strands.some((s) => s.segments.some((seg) => seg.taper || seg.ear));
   const { bridges } = interlaced ?? paths;
   const ops = planKnotRibbonStrokes({
     strands: paths.strands,
     rails: interlaced?.rails,
     bridges,
-    strandColors: resolveStrandColors(derived.project.style, paths.strands.length, colors),
+    strandColors: resolveStrandColors(project.style, paths.strands.length, colors),
     ribbonWidth: params.ribbonWidth,
+    maxWidthScale: maxWidthScale(drawn.geometry),
     crossingGap: params.crossingGap,
     stroke,
     inkColor: colors.inkColor,
@@ -245,6 +259,14 @@ function drawStyledKnot(
       if (op.pass === "centerline") return paths.strands[op.index]?.path;
       if (op.pass === "rail") return interlaced?.rails[op.index]?.path;
       return bridges[op.index]?.path;
+    },
+    (op) => {
+      if (!hasOutlines || op.pass === "centerline" || op.pass === "bridgeCenterline") {
+        return null;
+      }
+      const pass = op.pass === "halo" ? "bridge" : op.pass;
+      const role = op.pass === "halo" ? "halo" : op.role!;
+      return pathCache.getTaperedFill(drawn, interlaced, stroke, { pass, index: op.index, role });
     },
     stroke.cornerJoin,
   );
@@ -274,8 +296,9 @@ function drawKnotRibbons(
     pathCache.getPaths(derived),
     outlinedFillPaths,
     interlaced,
-    derived.geometry.params,
     derived,
+    pathCache,
+    derived.project,
     colors,
     highlightedStrandId,
   );
@@ -420,6 +443,31 @@ function drawVertexCornerHover(
   ctx2d.stroke();
 }
 
+/** Trace the stretch of strand that a click of the Width brush would change. */
+function drawPassHover(
+  ctx2d: CanvasRenderingContext2D,
+  derived: DerivedKnotState,
+  zoom: number,
+  ui: UiStoreState,
+  { hoveredPassId }: TransientStoreState,
+  palette: MeshOverlayPalette,
+): void {
+  if (ui.activeTool !== "breakline" || ui.breaklineMode !== "width" || hoveredPassId === null) {
+    return;
+  }
+  const spot = getPassSpots(derived).find(({ id }) => id === hoveredPassId);
+  if (spot === undefined) {
+    return;
+  }
+  ctx2d.setLineDash([]);
+  ctx2d.globalAlpha = 1;
+  ctx2d.lineCap = "round";
+  ctx2d.lineJoin = "round";
+  ctx2d.lineWidth = 3 / zoom;
+  ctx2d.strokeStyle = palette.cornerOverride;
+  drawPolyline(ctx2d, spot.centerline);
+}
+
 function drawSymmetryAxes(
   ctx2d: CanvasRenderingContext2D,
   config: SymmetryConfig,
@@ -482,6 +530,7 @@ function drawCoonsStaging(
     paths: Omit<CachedKnotPaths, "geometryVersion">;
     interlaced: InterlacedKnotPaths | null;
     geometry: KnotGeometry;
+    pathCache: Canvas2DPathCache;
   } | null,
   derived: DerivedKnotState,
   bounds: BoundingBox,
@@ -500,8 +549,9 @@ function drawCoonsStaging(
       preview.paths,
       null,
       preview.interlaced,
-      preview.geometry.params,
-      derived,
+      { geometry: preview.geometry, geometryVersion: 0 },
+      preview.pathCache,
+      derived.project,
       colors,
       null,
     );
@@ -1208,6 +1258,7 @@ export class Canvas2DRenderer {
       paths: Omit<CachedKnotPaths, "geometryVersion">;
       interlaced: InterlacedKnotPaths | null;
       geometry: KnotGeometry;
+      pathCache: Canvas2DPathCache;
     } | null;
   } | null = null;
 
@@ -1354,6 +1405,7 @@ export class Canvas2DRenderer {
       drawVertexCornerIndicators(ctx2d, derived.mesh, camera.zoom, overlayPalette, colors.backgroundColor);
     }
     drawVertexCornerHover(ctx2d, derived.mesh, camera.zoom, ui, transient, overlayPalette);
+    drawPassHover(ctx2d, derived, camera.zoom, ui, transient, overlayPalette);
 
     if (ui.showTaitGraph && coonsDraft === null) {
       drawTaitGraphOverlay(ctx2d, derived.invariants, camera.zoom, overlayPalette);
@@ -1429,6 +1481,7 @@ export class Canvas2DRenderer {
                 ? buildInterlacedKnotPaths(geometry, stroke.doubleGapRatio, stroke.cornerJoin)
                 : null,
             geometry,
+            pathCache: new Canvas2DPathCache(),
           };
     this.coonsPreview = { draft, ribbon, interlacedKey, value };
     return value;

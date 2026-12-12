@@ -59,6 +59,43 @@ export interface Edge {
   cut?: true;
   /** Id of the cut edge whose free ends this cut edge's are joined to; set on both. */
   link?: string;
+  /** Ribbon width scales around the edge, whatever its `state`; omitted when all are 1. */
+  widthScales?: EdgeWidthScales;
+}
+
+/**
+ * Width scales of the four quarters of an edge `[a, b]`: left of `a -> b` near `a` and near `b`, then right of it near
+ * `a` and near `b`. Every strand passing the edge covers two quarters, whichever state pairs them up.
+ */
+export type EdgeWidthScales = readonly [number, number, number, number];
+
+export type EdgeQuarter = 0 | 1 | 2 | 3;
+
+export const MIN_WIDTH_SCALE = 0.25;
+export const MAX_WIDTH_SCALE = 3;
+
+export function isWidthScale(value: unknown): value is number {
+  return typeof value === "number" && value >= MIN_WIDTH_SCALE && value <= MAX_WIDTH_SCALE;
+}
+
+export function isEdgeWidthScales(value: unknown): value is EdgeWidthScales {
+  return Array.isArray(value) && value.length === 4 && value.every(isWidthScale);
+}
+
+/** The scales of `[a, b]` listed for the same edge as `[b, a]`. */
+export function reverseEdgeWidthScales([leftA, leftB, rightA, rightB]: EdgeWidthScales): EdgeWidthScales {
+  return [rightB, rightA, leftB, leftA];
+}
+
+/** `first` with the scales of `second` on the quarters it leaves at 1. */
+export function mergeEdgeWidthScales(first: EdgeWidthScales, second: EdgeWidthScales): EdgeWidthScales {
+  const merged = (quarter: EdgeQuarter): number => (first[quarter] === 1 ? second[quarter] : first[quarter]);
+  return [merged(0), merged(1), merged(2), merged(3)];
+}
+
+/** The scales of an edge whose left and right sides have traded places. */
+export function mirrorEdgeWidthScales([leftA, leftB, rightA, rightB]: EdgeWidthScales): EdgeWidthScales {
+  return [rightA, rightB, leftA, leftB];
 }
 
 export interface Face {

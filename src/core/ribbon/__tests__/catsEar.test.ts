@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { dist, evalCubicBezier, pointToSegmentDistance, sub } from "../../math/index.ts";
-import type { Vec2 } from "../../math/index.ts";
+import type { BezierOrdinates, Vec2 } from "../../math/index.ts";
 import { buildEarLine, sampleEar } from "../index.ts";
 import type { EarSegment } from "../index.ts";
 
@@ -9,13 +9,13 @@ const VERTEX = { x: 0, y: 0 };
 const ROUND = { p0: { x: 30, y: 7 }, p1: { x: 17, y: 7 }, p2: { x: 7, y: 17 }, p3: { x: 7, y: 30 } };
 
 /** A corner between walls along the positive axes, 2 units clear of either, as in K&C Fig. 4c. */
-function corner(reach: number): EarSegment {
-  return { ...ROUND, ear: { vertex: VERTEX, side: 1, reach } };
+function corner(reach: number, taper?: BezierOrdinates): EarSegment {
+  return { ...ROUND, ...(taper && { taper }), ear: { vertex: VERTEX, side: 1, reach } };
 }
 
-function earLine(reach: number, inset = 0, halfWidthAt = (_: number): number => HALF_WIDTH): { points: readonly Vec2[]; tip: Vec2 } {
-  const segment = corner(reach);
-  const { points, indexOf, tipSample } = buildEarLine(segment, sampleEar(segment, HALF_WIDTH, 0.01), halfWidthAt, () => inset);
+function earLine(reach: number, inset = 0, halfWidth = HALF_WIDTH, taper?: BezierOrdinates): { points: readonly Vec2[]; tip: Vec2 } {
+  const segment = corner(reach, taper);
+  const { points, indexOf, tipSample } = buildEarLine(segment, sampleEar(segment, halfWidth, 0.01), halfWidth, () => inset);
   return { points, tip: points[indexOf[tipSample]!]! };
 }
 
@@ -69,13 +69,13 @@ describe("buildEarLine", () => {
   });
 
   test("starts from the outline at the local width", () => {
-    const { points, tip } = earLine(0.5, 0, (t) => 5 - 2 * t);
+    const { points, tip } = earLine(0.5, 0, 5, [1, 13 / 15, 11 / 15, 3 / 5]);
     expect(tip.x).toBeCloseTo((13.625 - 4 * Math.SQRT1_2) / 2, 9);
     expect(dist(points.at(-1)!, { x: 4, y: 30 })).toBeLessThan(1e-9);
   });
 
   test("stays round where the outline already reaches past the vertex", () => {
-    const { points } = earLine(0.8, 0, () => 25);
+    const { points } = earLine(0.8, 0, 25);
     const middle = evalCubicBezier(ROUND, 0.5);
     expect(points.some((p) => Math.abs(dist(p, middle) - 25) < 1e-9)).toBe(true);
   });

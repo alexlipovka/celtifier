@@ -2,7 +2,10 @@ import type { Crossing, KnotTopology, Strand } from "../knot/index.ts";
 import type { Vertex } from "../mesh/index.ts";
 import type { ReachedVertices } from "./flattenCenterlines.ts";
 
-/** A step's curve depends on no step of its strand, or of one it crosses, further away than this. */
+/**
+ * A step's curve depends on no step of its strand, or of one it crosses, further away than this, except that the width
+ * of its ribbon can depend on the next crossing either way.
+ */
 const CURVE_DEPENDENCY_STEPS = 4;
 
 /** Indices into `KnotTopology.strands` and that strand's `steps`. */
@@ -32,12 +35,17 @@ export function cropTopology(
   const keepAround = (strand: number, step: number): void => {
     const { steps: all, closed } = strands[strand]!;
     const count = all.length;
-    for (let k = -CURVE_DEPENDENCY_STEPS; k <= CURVE_DEPENDENCY_STEPS; k++) {
-      const idx = step + k;
-      if (closed) {
-        kept[strand]!.add(((idx % count) + count) % count);
-      } else if (idx >= 0 && idx < count) {
-        kept[strand]!.add(idx);
+    const isOnStrand = (idx: number): boolean => closed || (idx >= 0 && idx < count);
+    const wrap = (idx: number): number => ((idx % count) + count) % count;
+    const isCrossing = (idx: number): boolean => isOnStrand(idx) && all[wrap(idx)]!.transition === "cross";
+    let first = step - CURVE_DEPENDENCY_STEPS;
+    let last = step + CURVE_DEPENDENCY_STEPS;
+    while (isOnStrand(first) && !isCrossing(first) && last - first < count) first--;
+    while (isOnStrand(last) && !isCrossing(last) && last - first < count) last++;
+    // The crossing is where step `last` ends, and the last step of a piece is cut short.
+    for (let idx = first; idx <= last + 1; idx++) {
+      if (isOnStrand(idx)) {
+        kept[strand]!.add(wrap(idx));
       }
     }
   };

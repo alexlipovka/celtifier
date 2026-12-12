@@ -6,9 +6,12 @@ export {
   cubicBezierTangent,
   evalCubicBezier,
   evalCubicBezierDerivative,
+  isFlatCubicBezier,
+  reverseCubicBezier,
   splitCubicBezier,
+  widthScaleAt,
 } from "./bezier.ts";
-export type { BoundingBox, CatsEar, CubicBezier } from "./bezier.ts";
+export type { BezierOrdinates, BoundingBox, CatsEar, CubicBezier } from "./bezier.ts";
 export {
   convexPolygonsOverlap,
   isConvexPolygon,

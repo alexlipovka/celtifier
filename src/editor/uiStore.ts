@@ -2,6 +2,9 @@ import { create } from "zustand";
 import {
   DEFAULT_EXTRUSION_3D_OPTIONS,
   DEFAULT_STL_TARGET_WIDTH_MM,
+  MAX_WIDTH_SCALE,
+  MIN_WIDTH_SCALE,
+  clamp,
   resolveExtrusion3dOptions,
   sanitizeExtrusion3dOptions,
 } from "../core/index.ts";
@@ -22,8 +25,11 @@ export type ExportTabId = "visual" | "fabrication" | "mesh3d";
 export type EditorTool = "select" | "draw" | "sketch" | "breakline" | "deleteFace" | "extrude" | "vertexCorner" | "pan";
 export type DrawMode = "quad" | "polygon";
 export type SketchMode = "freehand" | "line" | "erase";
-/** Edge-state modes, plus `"corner"` (wall corner overrides), `"flip"` (crossing chirality), `"cut"` (boundary cuts), and `"link"` (joining two cuts). */
-export type BreaklineMode = "toggle" | "wall" | "cross" | "straight" | "corner" | "flip" | "cut" | "link";
+/**
+ * Edge-state modes, plus `"corner"` (wall corner overrides), `"width"` (strand widths), `"flip"` (crossing chirality),
+ * `"cut"` (boundary cuts), and `"link"` (joining two cuts).
+ */
+export type BreaklineMode = "toggle" | "wall" | "cross" | "straight" | "corner" | "width" | "flip" | "cut" | "link";
 /** Corner brush style; `"default"` clears the override so the edge follows the global corner style. */
 export type CornerBrushStyle = "default" | CornerStyle;
 /** Vertex Corner brush style; `"default"` clears the override so the vertex follows the global style. */
@@ -96,6 +102,8 @@ export interface UiStoreState extends UiPreferences {
   readonly breaklineMode: BreaklineMode;
   readonly cornerBrushStyle: CornerBrushStyle;
   readonly vertexCornerBrushStyle: VertexCornerBrushStyle;
+  /** Width the Width brush gives a strand, as a multiple of the global one; 1 clears the override. */
+  readonly widthBrushScale: number;
   /** Symmetry-gizmo angle drags snap to 15 degrees; Shift inverts while held. */
   readonly snapAngle: boolean;
   /** Extrude drags lock to the edge's outward normal; Shift inverts while held. */
@@ -111,6 +119,7 @@ export interface UiStoreState extends UiPreferences {
   setBreaklineMode: (mode: BreaklineMode) => void;
   setCornerBrushStyle: (style: CornerBrushStyle) => void;
   setVertexCornerBrushStyle: (style: VertexCornerBrushStyle) => void;
+  setWidthBrushScale: (scale: number) => void;
   setSnapAngle: (snapAngle: boolean) => void;
   setLockToNormal: (lockToNormal: boolean) => void;
   setPinnedStrandId: (strandId: string | null) => void;
@@ -223,6 +232,7 @@ export function createUiStore() {
     breaklineMode: "toggle",
     cornerBrushStyle: "default",
     vertexCornerBrushStyle: "default",
+    widthBrushScale: 1.5,
     snapAngle: false,
     lockToNormal: false,
     pinnedStrandId: null,
@@ -253,6 +263,7 @@ export function createUiStore() {
     setBreaklineMode: (breaklineMode) => set({ breaklineMode }),
     setCornerBrushStyle: (cornerBrushStyle) => set({ cornerBrushStyle }),
     setVertexCornerBrushStyle: (vertexCornerBrushStyle) => set({ vertexCornerBrushStyle }),
+    setWidthBrushScale: (scale) => set({ widthBrushScale: clamp(scale, MIN_WIDTH_SCALE, MAX_WIDTH_SCALE) }),
     setSnapAngle: (snapAngle) => set({ snapAngle }),
     setLockToNormal: (lockToNormal) => set({ lockToNormal }),
     setPinnedStrandId: (pinnedStrandId) => set({ pinnedStrandId }),

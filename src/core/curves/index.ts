@@ -15,6 +15,8 @@ export {
   isVertexCornerStyle,
   resolveRibbonParams,
 } from "./params.ts";
+export { getPassWidthScale, getStrandPasses, setPassWidthScale } from "./strandWidths.ts";
+export type { PassQuarter, StrandPass } from "./strandWidths.ts";
 export type {
   CornerStyle,
   CrossingAngleMode,
