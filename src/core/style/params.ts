@@ -8,7 +8,7 @@ import type {
   RibbonStyle,
 } from "./types.ts";
 
-export const RIBBON_STYLES: readonly RibbonStyle[] = ["solid", "outlined", "double"];
+export const RIBBON_STYLES: readonly RibbonStyle[] = ["solid", "outlined", "double", "interlaced"];
 export const CORNER_JOINS: readonly CornerJoin[] = ["round", "miter"];
 export const DEFAULT_MITER_LIMIT = 2.5;
 const VALID_CORNER_JOINS: ReadonlySet<CornerJoin> = new Set(CORNER_JOINS);
@@ -59,7 +59,7 @@ export function resolveRibbonStrokeStyle(style?: Partial<RibbonStrokeStyle>): Ri
 
   if (!RIBBON_STYLES.includes(resolved.ribbonStyle)) {
     throw new Error(
-      `ribbonStyle must be "solid", "outlined", or "double", received ${String(resolved.ribbonStyle)}`,
+      `ribbonStyle must be "solid", "outlined", "double", or "interlaced", received ${String(resolved.ribbonStyle)}`,
     );
   }
   if (!isCornerJoin(resolved.cornerJoin)) {

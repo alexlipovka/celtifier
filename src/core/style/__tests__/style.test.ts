@@ -4,6 +4,7 @@ import {
   DEFAULT_MITER_LIMIT,
   DEFAULT_PROJECT_STYLE,
   DEFAULT_RIBBON_STROKE_STYLE,
+  RIBBON_STYLES,
   STRAND_PALETTE_IDS,
   computeRibbonStrokeLayers,
   getPaletteColors,
@@ -29,6 +30,7 @@ describe("ribbon stroke style", () => {
       cornerJoin: "round",
     });
     expect(resolveRibbonStrokeStyle()).toEqual(DEFAULT_RIBBON_STROKE_STYLE);
+    expect(RIBBON_STYLES).toEqual(["solid", "outlined", "double", "interlaced"]);
     expect(
       resolveRibbonStrokeStyle({ ribbonStyle: "double", doubleGapRatio: 0.25, cornerJoin: "miter" }),
     ).toEqual({
@@ -37,10 +39,20 @@ describe("ribbon stroke style", () => {
       doubleGapRatio: 0.25,
       cornerJoin: "miter",
     });
+    expect(
+      resolveRibbonStrokeStyle({ ribbonStyle: "interlaced", doubleGapRatio: 0.3, cornerJoin: "miter" }),
+    ).toEqual({
+      ...DEFAULT_RIBBON_STROKE_STYLE,
+      ribbonStyle: "interlaced",
+      doubleGapRatio: 0.3,
+      cornerJoin: "miter",
+    });
   });
 
   test("rejects unknown styles and out-of-range options", () => {
-    expect(() => resolveRibbonStrokeStyle({ ribbonStyle: "dashed" as "solid" })).toThrow(/ribbonStyle/);
+    expect(() => resolveRibbonStrokeStyle({ ribbonStyle: "dashed" as "solid" })).toThrow(
+      /ribbonStyle must be "solid", "outlined", "double", or "interlaced"/,
+    );
     expect(() => resolveRibbonStrokeStyle({ cornerJoin: "bevel" as "round" })).toThrow(/cornerJoin/);
     expect(() => resolveRibbonStrokeStyle({ cornerJoin: null as unknown as "round" })).toThrow(/cornerJoin/);
     expect(() => resolveRibbonStrokeStyle({ outlineWidth: 0 })).toThrow(/outlineWidth/);
@@ -132,6 +144,16 @@ describe("ribbon stroke layers", () => {
       { role: "rails", color: "#aa0000", width: 8 },
       { role: "slit", color: "#ffffff", width: 2 },
     ]);
+  });
+
+  test("interlaced is a single rails layer of width ribbonWidth * (1 - doubleGapRatio) * 0.5", () => {
+    expect(
+      computeRibbonStrokeLayers(stroke({ ribbonStyle: "interlaced", doubleGapRatio: 0.4 }), 10, {
+        strand: "#aa0000",
+        ink: "#111111",
+        halo: "#ffffff",
+      }),
+    ).toEqual([{ role: "rails", color: "#aa0000", width: 3 }]);
   });
 });
 
