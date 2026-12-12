@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import * as coreExports from "../../index.ts";
 import { CORNER_STYLES, MAX_RIBBON_WIDTH, STRAND_STYLES } from "../../curves/index.ts";
+import type { RibbonParams } from "../../curves/index.ts";
 import {
   createCoonsPatchPreset,
   generateCoonsPatchMesh,
@@ -699,6 +700,45 @@ describe("mesh3d — ribbonStyle mapping (solid, outlined, double, interlaced)",
     shells.forEach((shell, i) => {
       const straightVolume = rails[i]!.loopLen * metrics.railWidth * thickness;
       expect(Math.abs(computeTriangleMeshSignedVolume(shell) / straightVolume - 1)).toBeLessThan(0.1);
+    });
+  });
+
+  describe("interlaced rails that bend beside their crossings", () => {
+    const flatMatrix = (): HalfEdgeMesh => generateMatrixMesh({ rows: 3, cols: 4, width: 400, height: 120 });
+    const polar = (): HalfEdgeMesh => generatePolarRingMesh({ rings: 2, sectors: 8, innerRadius: 40, outerRadius: 160 });
+
+    function countSharedPoints(mesh: HalfEdgeMesh, style: Partial<RibbonParams>): number {
+      const topology = solveKnot(mesh);
+      const { strands } = buildKnotMesh3d(buildKnotGeometry(mesh, topology, style), {
+        profile: "flat",
+        ribbonStroke: { ribbonStyle: "interlaced", doubleGapRatio: 0.4, cornerJoin: "miter" },
+        topology,
+      });
+      return findOverlaps(strands.flatMap((s) => s.shells), 0.4).length;
+    }
+
+    test.each<[string, () => HalfEdgeMesh, string | null, Partial<RibbonParams>]>([
+      ["hairpin beside a cut", flatMatrix, "e10", { cornerStyle: "sharp", ribbonWidth: 23.2 }],
+      [
+        "crossing beside a cut",
+        polar,
+        "e39",
+        { strandStyle: "straight", crossingAngleMode: "manual", smoothing: 0.5, cornerStyle: "round", ribbonWidth: 23.9 },
+      ],
+      ["curved pike", flatMatrix, null, { cornerStyle: "pike", ribbonWidth: 20.4 }],
+      ["straight pike", flatMatrix, null, { strandStyle: "straight", cornerStyle: "pike", ribbonWidth: 23.8 }],
+      ["straight pinched", flatMatrix, null, { strandStyle: "straight", cornerStyle: "pinched", ribbonWidth: 19.9 }],
+    ])("never share space where there is room: %s", (_, build, cutEdgeId, style) => {
+      const mesh = build();
+      if (cutEdgeId) mesh.setEdgeCut(cutEdgeId, true);
+      expect(countSharedPoints(mesh, style)).toBe(0);
+    });
+
+    test.each<[string, () => HalfEdgeMesh, Partial<RibbonParams>, number]>([
+      ["polar, pinched", polar, { cornerStyle: "pinched", ribbonWidth: 29.7 }, 1500],
+      ["flat matrix, straight arc", flatMatrix, { strandStyle: "straight", cornerStyle: "arc", ribbonWidth: 36 }, 1000],
+    ])("share little space where there is no room to pass: %s", (_, build, style, limit) => {
+      expect(countSharedPoints(build(), style)).toBeLessThan(limit);
     });
   });
 

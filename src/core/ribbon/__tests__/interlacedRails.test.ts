@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { buildInterlacedRailGeometry as buildFromCore } from "../../index.ts";
 import { CORNER_STYLES, STRAND_STYLES } from "../../curves/index.ts";
-import type { CornerStyle, StrandStyle } from "../../curves/index.ts";
+import type { CornerStyle, RibbonParams, StrandStyle } from "../../curves/index.ts";
 import {
   generateBraidFriezeMesh,
   generateHexagonalMesh,
@@ -483,6 +483,46 @@ describe("buildInterlacedRailGeometry — tight corners", () => {
       expect(findStraySegments(geometry, interlaced)).toEqual([]);
     });
   }
+
+  /** Both rails of the strand cut open at `edgeId` of a flat matrix, the inner one first, from the cut towards the corner. */
+  function railsFromCutCorner(edgeId: string, atEnd: boolean, style: Partial<RibbonParams>) {
+    const mesh = generateMatrixMesh({ rows: 3, cols: 4, width: 400, height: 120 });
+    mesh.setEdgeCut(edgeId, true);
+    const topology = solveKnot(mesh);
+    const geometry = buildKnotGeometry(mesh, topology, style);
+    const interlaced = buildInterlacedRailGeometry(geometry, { cornerJoin: "round", topology });
+    const [inner, outer] = interlaced.rails
+      .filter((rail) => !rail.closed)
+      .map(({ points }) => (atEnd ? [...points].reverse() : points));
+    return { geometry, interlaced, inner: inner!, outer: outer! };
+  }
+
+  // The strand ends 0.4 from its corner, and its inner rail runs 6.72 inside it: at x = 18.32, then at y = 14.72.
+  test.each([
+    ["e3", false, { x: 18.32, y: 14.72 }],
+    ["e11", true, { x: 381.68, y: 14.72 }],
+    ["e24", true, { x: 18.32, y: 105.28 }],
+    ["e29", false, { x: 381.68, y: 105.28 }],
+  ] as const)("an inner rail with no room before the corner starts at the corner: %s", (edgeId, atEnd, corner) => {
+    const style = { strandStyle: "straight", cornerStyle: "round", ribbonWidth: 19.2 } as const;
+    const { geometry, interlaced, inner, outer } = railsFromCutCorner(edgeId, atEnd, style);
+    expect(findStraySegments(geometry, interlaced)).toEqual([]);
+    expect(dist(inner[0]!, corner)).toBeLessThan(0.01);
+    expect(outer[0]!.y).toBeCloseTo(corner.y < 60 ? 8.4 : 111.6, 6);
+  });
+
+  test("an inner rail that turns back over itself before the corner starts at the corner", () => {
+    const { inner, outer } = railsFromCutCorner("e10", false, { cornerStyle: "sharp", ribbonWidth: 23.2 });
+    expect(dist(inner[0]!, { x: 370.65, y: 19.21 })).toBeLessThan(0.05);
+    expect(dist(outer[0]!, { x: 364.94, y: 1.34 })).toBeLessThan(0.05);
+  });
+
+  test("an inner rail with room before the corner keeps its leg from the free end", () => {
+    const style = { strandStyle: "straight", cornerStyle: "round", ribbonWidth: 8 } as const;
+    const { inner } = railsFromCutCorner("e3", false, style);
+    expect(dist(inner[0]!, { x: 8.8, y: 14 })).toBeLessThan(0.01);
+    expect(dist(inner[1]!, { x: 8.8, y: 8.8 })).toBeLessThan(0.01);
+  });
 
   test("a rail cut right after a corner does not double back to its end", () => {
     const mesh = generatePerspectiveMesh({ rows: 2, cols: 3, width: 200, height: 150 });

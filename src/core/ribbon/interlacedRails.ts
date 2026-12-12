@@ -33,6 +33,8 @@ import { buildArcLengthLoop, sampleArcRange, wrapArcLen } from "./railSampling.t
 import type { ArcLengthLoop, ArcSample } from "./railSampling.ts";
 import { ribbonPoint } from "./ribbonPoint.ts";
 import type { RibbonPoint } from "./ribbonPoint.ts";
+import { trimInnerLegs } from "./trimInnerLegs.ts";
+import type { InnerEnd } from "./trimInnerLegs.ts";
 import type { KnotGeometry } from "./types.ts";
 
 export type RailSide = 1 | -1;
@@ -276,14 +278,27 @@ function buildRailForStrandSide(
   }
 
   const widest = points.reduce((max, { widthScale = 1 }) => Math.max(max, widthScale), 1);
-  const cut = cutFolds({ points, folds, closed: strand.closed }, MAX_FOLD_REACH * railOffset * widest);
+  const maxReach = MAX_FOLD_REACH * railOffset * widest;
+
+  const innerEnd = (j: number, sample: CenterSample): InnerEnd | null => {
+    const fold = (junctionPoints[j] ?? 0) - 1;
+    if (strand.closed || !corners[j]?.isInner || !folds[fold]) return null;
+    return { fold, toInnerEdge: scale(sample.norm, side * railHalfWidth * (sample.widthScale ?? 1)) };
+  };
+  const trimmed = trimInnerLegs(
+    { points, folds, closed: strand.closed },
+    innerEnd(1, spans[0]![0]!),
+    innerEnd(spans.length - 1, spans[spans.length - 1]!.at(-1)!),
+    maxReach,
+  );
+  const cut = cutFolds(trimmed, maxReach);
   const loop = buildArcLengthLoop(cut.points, strand.closed);
   return {
     strandId: strand.strandId,
     strandIndex,
     side,
     ...loop,
-    junctionRailArcLens: junctionPoints.map((i) => loop.arcLengths[cut.indexOf[i % points.length]!]!),
+    junctionRailArcLens: junctionPoints.map((i) => loop.arcLengths[cut.indexOf[trimmed.indexOf[i % points.length]!]!]!),
     subCrossings: [],
   };
 }
