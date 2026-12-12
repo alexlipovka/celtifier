@@ -91,7 +91,10 @@ export function generateBraidFriezeMesh(opts: BraidFriezeMeshOptions): HalfEdgeM
   );
   for (const rung of rungEdges) {
     const band = Math.round((rung.midY - minMidY) / bandStep);
-    bands[band]?.push({ edgeId: rung.edgeId, midX: rung.midX });
+    if (band < 0 || band >= bands.length) {
+      throw new Error(`Computed braid rung band ${band} out of range [0, ${bands.length - 1}]`);
+    }
+    bands[band]!.push({ edgeId: rung.edgeId, midX: rung.midX });
   }
 
   const modulus = preset === "mercat1of3" ? 3 : preset === "alternatingWave" ? 2 : period;

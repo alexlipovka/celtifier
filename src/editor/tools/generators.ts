@@ -138,13 +138,8 @@ function buildMeshForGenerator<K extends GeneratorKind>(
       return buildOriginCenteredMesh(options as HexagonalMeshOptions, generateHexagonalMesh);
     case "triangular":
       return buildOriginCenteredMesh(options as TriangularMeshOptions, generateTriangularMesh);
-    case "primeKnot": {
-      const opts = options as PrimeKnotMeshOptions;
-      return generatePrimeKnotMesh({
-        ...opts,
-        origin: opts.origin ?? { x: 0, y: 0 },
-      });
-    }
+    case "primeKnot":
+      return buildOriginCenteredMesh(options as PrimeKnotMeshOptions, generatePrimeKnotMesh);
     case "braidFrieze":
       return buildOriginCenteredMesh(options as BraidFriezeMeshOptions, generateBraidFriezeMesh);
   }

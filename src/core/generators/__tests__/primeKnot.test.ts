@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_RIBBON_PARAMS } from "../../curves/index.ts";
 import { buildKnotFabricationOutlines } from "../../fabrication/index.ts";
-import { analyzeKnotInvariants, solveKnot } from "../../knot/index.ts";
+import { analyzeKnotInvariants, solveKnot, type LaurentPoly } from "../../knot/index.ts";
 import { dist, isConvexPolygon, isSelfIntersectingPolygon } from "../../math/index.ts";
 import { subdivideCatmullClark } from "../../mesh/index.ts";
 import { buildKnotMesh3d } from "../../mesh3d/index.ts";
@@ -43,6 +43,136 @@ describe("primeKnot presets & guard", () => {
     expect(isPrimeKnotId(3)).toBe(false);
   });
 });
+
+const EXPECTED_JONES_POLYNOMIALS: Record<PrimeKnotId, LaurentPoly> = {
+  "2^2_1": new Map([
+    [1, -1],
+    [5, -1],
+  ]),
+  "3_1": new Map([
+    [-8, -1],
+    [-6, 1],
+    [-2, 1],
+  ]),
+  "4_1": new Map([
+    [-4, 1],
+    [-2, -1],
+    [0, 1],
+    [2, -1],
+    [4, 1],
+  ]),
+  "5_1": new Map([
+    [-14, -1],
+    [-12, 1],
+    [-10, -1],
+    [-8, 1],
+    [-4, 1],
+  ]),
+  "5_2": new Map([
+    [-12, -1],
+    [-10, 1],
+    [-8, -1],
+    [-6, 2],
+    [-4, -1],
+    [-2, 1],
+  ]),
+  "6_1": new Map([
+    [-8, 1],
+    [-6, -1],
+    [-4, 1],
+    [-2, -2],
+    [0, 2],
+    [2, -1],
+    [4, 1],
+  ]),
+  "6_2": new Map([
+    [-2, 1],
+    [0, -1],
+    [2, 2],
+    [4, -2],
+    [6, 2],
+    [8, -2],
+    [10, 1],
+  ]),
+  "6_3": new Map([
+    [-6, -1],
+    [-4, 2],
+    [-2, -2],
+    [0, 3],
+    [2, -2],
+    [4, 2],
+    [6, -1],
+  ]),
+  "7_1": new Map([
+    [-20, -1],
+    [-18, 1],
+    [-16, -1],
+    [-14, 1],
+    [-12, -1],
+    [-10, 1],
+    [-6, 1],
+  ]),
+  "7_2": new Map([
+    [-16, -1],
+    [-14, 1],
+    [-12, -1],
+    [-10, 2],
+    [-8, -2],
+    [-6, 2],
+    [-4, -1],
+    [-2, 1],
+  ]),
+  "7_3": new Map([
+    [-18, -1],
+    [-16, 1],
+    [-14, -2],
+    [-12, 3],
+    [-10, -2],
+    [-8, 2],
+    [-6, -1],
+    [-4, 1],
+  ]),
+  "7_4": new Map([
+    [-16, -1],
+    [-14, 1],
+    [-12, -2],
+    [-10, 3],
+    [-8, -2],
+    [-6, 3],
+    [-4, -2],
+    [-2, 1],
+  ]),
+  "7_5": new Map([
+    [-18, -1],
+    [-16, 2],
+    [-14, -3],
+    [-12, 3],
+    [-10, -3],
+    [-8, 3],
+    [-6, -1],
+    [-4, 1],
+  ]),
+  "7_6": new Map([
+    [-12, -1],
+    [-10, 2],
+    [-8, -3],
+    [-6, 4],
+    [-4, -3],
+    [-2, 3],
+    [0, -2],
+    [2, 1],
+  ]),
+  "7_7": new Map([
+    [-6, -1],
+    [-4, 3],
+    [-2, -3],
+    [0, 4],
+    [2, -4],
+    [4, 3],
+    [6, -2],
+    [8, 1],
+  ]),
+};
 
 describe("generatePrimeKnotMesh", () => {
   test("validates knot, size, and origin", () => {
@@ -149,6 +279,9 @@ describe("generatePrimeKnotMesh", () => {
       expect(inv.reducedCrossingCount).toBe(preset.crossings);
       expect(inv.redundantCrossings).toHaveLength(0);
       expect(inv.isAlternating).toBe(true);
+      expect(inv.jonesPolynomial).not.toBeNull();
+      expect(inv.jonesPolynomial!.size).toBeGreaterThan(0);
+      expect(inv.jonesPolynomial).toEqual(EXPECTED_JONES_POLYNOMIALS[preset.id]);
       expect(inv.classification?.rolfsen).toBe(preset.id);
       expect(inv.classification?.name).toBe(preset.name);
     }
@@ -165,11 +298,11 @@ describe("generatePrimeKnotMesh", () => {
     expect(Math.max(...ys)).toBeCloseTo(100, 6);
   });
 
-  test("downstream subdivideCatmullClark, buildKnotFabricationOutlines, and buildKnotMesh3d succeed on representative presets", () => {
-    const representatives: PrimeKnotId[] = ["2^2_1", "3_1", "4_1", "7_1", "7_7"];
+  test("downstream subdivideCatmullClark, buildKnotGeometry, buildKnotFabricationOutlines (outlined), and buildKnotMesh3d succeed across all 15 presets", () => {
+    const outlinedStroke = { ribbonStyle: "outlined" as const, outlineWidth: 1.5 };
 
-    for (const knot of representatives) {
-      const mesh = generatePrimeKnotMesh({ knot });
+    for (const preset of PRIME_KNOT_PRESETS) {
+      const mesh = generatePrimeKnotMesh({ knot: preset.id });
       const subdivided = subdivideCatmullClark(mesh);
       expect(subdivided.getFaces().length).toBeGreaterThan(mesh.getFaces().length);
 
@@ -178,15 +311,24 @@ describe("generatePrimeKnotMesh", () => {
         ...DEFAULT_RIBBON_PARAMS,
         ribbonWidth: 10,
       });
+      expect(geometry.strands).toHaveLength(preset.strands);
+      expect(geometry.bridges).toHaveLength(preset.crossings);
 
-      const fab = buildKnotFabricationOutlines(geometry, { topology });
+      const fab = buildKnotFabricationOutlines(geometry, {
+        topology,
+        ribbonStroke: outlinedStroke,
+      });
       expect(fab.strands).toHaveLength(geometry.strands.length);
       expect(fab.bounds).not.toBeNull();
       for (const strandFab of fab.strands) {
+        expect(strandFab.layers.map((l) => l.role)).toEqual(["outline", "fill"]);
         expect(strandFab.hairlineLoops.length).toBeGreaterThan(0);
       }
 
-      const mesh3d = buildKnotMesh3d(geometry, { topology });
+      const mesh3d = buildKnotMesh3d(geometry, {
+        topology,
+        ribbonStroke: outlinedStroke,
+      });
       expect(mesh3d.strands).toHaveLength(geometry.strands.length);
       expect(mesh3d.bounds).not.toBeNull();
       for (const strandMesh of mesh3d.strands) {
