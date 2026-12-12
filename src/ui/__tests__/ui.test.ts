@@ -749,6 +749,15 @@ describe("ToolRail", () => {
     expect(html).toContain('title="Vertex Corner [C]"');
   });
 
+  test("offers Finger drawing only after a pen has been used", () => {
+    const ctx = createEditorContext(createInitialProject());
+    expect(renderToolRail(ctx)).not.toContain("Finger drawing");
+    ctx.transient.getState().notePenPress();
+    expect(renderToolRail(ctx)).toMatch(/aria-pressed="false"[^>]*>Finger drawing</);
+    ctx.transient.getState().setFingerDrawing(true);
+    expect(renderToolRail(ctx)).toMatch(/aria-pressed="true"[^>]*>Finger drawing</);
+  });
+
   test("the Vertex Corner tool shows its own style pill including Bevel but not Arc", () => {
     const ctx = createEditorContext(createInitialProject());
     expect(renderToolRail(ctx)).not.toContain("Vertex corner brush style");

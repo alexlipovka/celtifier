@@ -1587,8 +1587,10 @@ describe("ViewportController", () => {
       } as unknown as EditorToolController;
       const { canvas } = createMockCanvasWithRect(0, 0, 800, 600);
       const controller = new ViewportController(canvas, ctx, stubTools);
-      const send = (type: string, pointerId: number, x: number, y: number, pointerType = "touch") =>
-        canvas.dispatchEvent({ type, pointerId, pointerType, button: 0, clientX: x, clientY: y });
+      const send = (type: string, pointerId: number, x: number, y: number, pointerType = "touch", button = 0) =>
+        canvas.dispatchEvent({
+          type, pointerId, pointerType, button, clientX: x, clientY: y, timeStamp: Date.now(),
+        });
       return { ctx, forwarded, controller, send };
     }
 
@@ -1681,18 +1683,183 @@ describe("ViewportController", () => {
       controller.dispose();
     });
 
-    test("pen presses reach the tool at once and a finger modifies a pen or mouse drag", () => {
-      for (const pointerType of ["pen", "mouse"]) {
+    test("a finger modifies a mouse drag", () => {
+      const { forwarded, controller, send } = setup();
+      send("pointerdown", 1, 100, 100, "mouse");
+      expect(forwarded).toEqual(["down:100,100"]);
+      send("pointerdown", 2, 300, 300);
+      send("pointermove", 1, 120, 100, "mouse");
+      send("pointerup", 2, 300, 300);
+      send("pointerup", 1, 120, 100, "mouse");
+      expect(forwarded).toEqual(["down:100,100", "move:120,100:shift", "up:120,100"]);
+      controller.dispose();
+    });
+
+    test("a palm landing during a pen stroke changes nothing", () => {
+      const { ctx, forwarded, controller, send } = setup();
+      const camBefore = ctx.transient.getState().camera;
+      send("pointerdown", 1, 100, 100, "pen");
+      expect(forwarded).toEqual(["down:100,100"]);
+      jest.advanceTimersByTime(1000);
+      send("pointerdown", 2, 300, 300);
+      send("pointerdown", 3, 340, 300);
+      send("pointermove", 2, 350, 340);
+      send("pointermove", 1, 120, 100, "pen");
+      send("pointerup", 3, 340, 300);
+      send("pointerup", 1, 120, 100, "pen");
+      send("pointermove", 2, 200, 200);
+      jest.advanceTimersByTime(1000);
+      send("pointermove", 2, 100, 200);
+      send("pointerup", 2, 100, 200);
+      expect(forwarded).toEqual(["down:100,100", "move:120,100", "up:120,100"]);
+      expect(ctx.transient.getState().camera).toEqual(camBefore);
+      controller.dispose();
+    });
+
+    test("a pen press takes over from a palm that landed first", () => {
+      const { ctx, forwarded, controller, send } = setup();
+      send("pointerdown", 1, 300, 300);
+      send("pointerdown", 2, 100, 100, "pen");
+      send("pointermove", 1, 350, 300);
+      send("pointermove", 2, 120, 100, "pen");
+      send("pointerup", 2, 120, 100, "pen");
+      send("pointerup", 1, 350, 300);
+      jest.advanceTimersByTime(200);
+      expect(forwarded).toEqual(["down:100,100", "move:120,100", "up:120,100"]);
+      expect(ctx.transient.getState().camera).toEqual({ x: 0, y: 0, zoom: 1 });
+      controller.dispose();
+    });
+
+    test("a pen press cancels the tool a palm had already started", () => {
+      const { ctx, forwarded, controller, send } = setup();
+      send("pointerdown", 1, 300, 300);
+      jest.advanceTimersByTime(150);
+      send("pointerdown", 2, 100, 100, "pen");
+      expect(ctx.transient.getState().toolDrag).toEqual({ pointerType: "pen" });
+      send("pointerup", 1, 300, 300);
+      send("pointerup", 2, 100, 100, "pen");
+      expect(forwarded).toEqual(["down:300,300", "cancel:touch", "down:100,100", "up:100,100"]);
+      controller.dispose();
+    });
+
+    test("a pen press ends a pinch and starts its stroke", () => {
+      const { ctx, forwarded, controller, send } = setup();
+      send("pointerdown", 1, 300, 300);
+      send("pointerdown", 2, 400, 300);
+      send("pointermove", 2, 500, 300);
+      const camera = ctx.transient.getState().camera;
+      send("pointerdown", 3, 100, 100, "pen");
+      send("pointermove", 2, 600, 300);
+      send("pointerup", 3, 100, 100, "pen");
+      send("pointerup", 1, 300, 300);
+      send("pointerup", 2, 600, 300);
+      expect(forwarded).toEqual(["down:100,100", "up:100,100"]);
+      expect(ctx.transient.getState().camera).toEqual(camera);
+      controller.dispose();
+    });
+
+    test("touches landing just after a pen lifts or hovers are ignored until they lift", () => {
+      for (const lastPenEvent of ["pointerup", "pointermove"]) {
         const { forwarded, controller, send } = setup();
-        send("pointerdown", 1, 100, 100, pointerType);
-        expect(forwarded).toEqual(["down:100,100"]);
+        send("pointerdown", 1, 100, 100, "pen");
+        send("pointerup", 1, 100, 100, "pen");
+        if (lastPenEvent === "pointermove") {
+          jest.advanceTimersByTime(1000);
+          send("pointermove", 1, 100, 100, "pen");
+        }
+        const before = forwarded.length;
+        jest.advanceTimersByTime(250);
         send("pointerdown", 2, 300, 300);
-        send("pointermove", 1, 120, 100, pointerType);
+        send("pointerdown", 3, 400, 300);
         send("pointerup", 2, 300, 300);
-        send("pointerup", 1, 120, 100, pointerType);
-        expect(forwarded).toEqual(["down:100,100", "move:120,100:shift", "up:120,100"]);
+        send("pointerup", 3, 400, 300);
+        expect(forwarded.slice(before)).toEqual([]);
+
+        jest.advanceTimersByTime(60);
+        send("pointerdown", 2, 300, 300);
+        send("pointerdown", 3, 400, 300);
+        send("pointerup", 2, 300, 300);
+        send("pointerup", 3, 400, 300);
+        expect(forwarded.slice(before)).toEqual(["undo"]);
         controller.dispose();
       }
+    });
+
+    test("fingers pinch and tap while an ignored palm still rests", () => {
+      const { ctx, forwarded, controller, send } = setup();
+      send("pointerdown", 1, 100, 100, "pen");
+      send("pointerdown", 2, 600, 500);
+      send("pointerup", 1, 100, 100, "pen");
+      jest.advanceTimersByTime(400);
+      send("pointerdown", 3, 100, 100);
+      send("pointerdown", 4, 200, 100);
+      send("pointerup", 3, 100, 100);
+      send("pointerup", 4, 200, 100);
+      expect(forwarded).toEqual(["down:100,100", "up:100,100", "undo"]);
+      send("pointerdown", 3, 100, 100);
+      send("pointerdown", 4, 200, 100);
+      send("pointermove", 4, 300, 100);
+      expect(ctx.transient.getState().camera.zoom).toBeCloseTo(2, 6);
+      controller.dispose();
+    });
+
+    test("once a pen has pressed, one finger pans and never reaches the tool", () => {
+      const { ctx, forwarded, controller, send } = setup();
+      const camera = () => ctx.transient.getState().camera;
+      send("pointerdown", 1, 100, 100, "pen");
+      send("pointerup", 1, 100, 100, "pen");
+      forwarded.length = 0;
+      jest.advanceTimersByTime(400);
+
+      send("pointerdown", 2, 300, 300);
+      send("pointerup", 2, 300, 300);
+      send("pointerdown", 2, 300, 300);
+      jest.advanceTimersByTime(500);
+      send("pointermove", 2, 303, 300);
+      expect(camera()).toEqual({ x: 0, y: 0, zoom: 1 });
+      send("pointermove", 2, 320, 310);
+      send("pointermove", 2, 321, 310);
+      expect(camera()).toEqual({ x: 21, y: 10, zoom: 1 });
+      send("pointerup", 2, 321, 310);
+
+      send("pointerdown", 3, 100, 100);
+      send("pointerdown", 4, 200, 100);
+      send("pointermove", 4, 300, 100);
+      expect(camera().zoom).toBeCloseTo(2, 6);
+      expect(forwarded).toEqual([]);
+      controller.dispose();
+    });
+
+    test("finger drawing gives the tool back to fingers but still rejects palms", () => {
+      const { ctx, forwarded, controller, send } = setup();
+      send("pointerdown", 1, 100, 100, "pen");
+      send("pointerup", 1, 100, 100, "pen");
+      ctx.transient.getState().setFingerDrawing(true);
+      forwarded.length = 0;
+      jest.advanceTimersByTime(400);
+      send("pointerdown", 2, 300, 300);
+      send("pointermove", 2, 320, 300);
+      send("pointerup", 2, 320, 300);
+      expect(forwarded).toEqual(["down:300,300", "move:320,300", "up:320,300"]);
+
+      send("pointerdown", 1, 100, 100, "pen");
+      send("pointerdown", 2, 300, 300);
+      send("pointermove", 1, 120, 100, "pen");
+      expect(forwarded.slice(3)).toEqual(["down:100,100", "move:120,100"]);
+      controller.dispose();
+    });
+
+    test("a finger still modifies a mouse drag once a pen has pressed", () => {
+      const { forwarded, controller, send } = setup();
+      send("pointerdown", 1, 100, 100, "pen");
+      send("pointerup", 1, 100, 100, "pen");
+      forwarded.length = 0;
+      jest.advanceTimersByTime(400);
+      send("pointerdown", 2, 100, 100, "mouse");
+      send("pointerdown", 3, 300, 300);
+      send("pointermove", 2, 120, 100, "mouse");
+      expect(forwarded).toEqual(["down:100,100", "move:120,100:shift"]);
+      controller.dispose();
     });
 
     test("mouse hover does not reach the tool during a finger drag", () => {
