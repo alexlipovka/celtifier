@@ -19,6 +19,7 @@ import {
   validateCandidateFace,
   worldToScreen,
 } from "../index.ts";
+import type { PrimeKnotId } from "../../../core/index.ts";
 import type { GeneratorKind } from "../index.ts";
 import type { ReferenceImage } from "../../index.ts";
 
@@ -709,6 +710,55 @@ describe("generators", () => {
     expect(ctx.doc.getState().project.generator?.kind).toBe("perspective");
   });
 
+  test("applyGenerator commits triangular, primeKnot, and braidFrieze centered at origin, preserves ribbon, round-trips JSON v2, and records 1 undo step", () => {
+    const ctx = createEditorContext();
+    ctx.doc.getState().setRibbonParams({ ribbonWidth: 16, cornerStyle: "sharp" });
+
+    const newKinds = ["triangular", "primeKnot", "braidFrieze"] as const;
+    for (const kind of newKinds) {
+      ctx.ui.getState().setPinnedStrandId("strand-0");
+      ctx.ui.getState().setWarningMessage("stale warning");
+      ctx.transient.getState().setHover({ hoveredStrandId: "strand-0" });
+
+      const result = applyGenerator(ctx, kind, DEFAULT_GENERATOR_OPTIONS[kind]);
+      expect(result).toEqual({ ok: true });
+
+      const state = ctx.doc.getState();
+      expect(state.project.ribbon.ribbonWidth).toBe(16);
+      expect(state.project.ribbon.cornerStyle).toBe("sharp");
+      expect(state.project.generator).toEqual({
+        kind,
+        options: { ...DEFAULT_GENERATOR_OPTIONS[kind] },
+      });
+      expect(deserializeProject(serializeProject(state.project))).toEqual(state.project);
+
+      const verts = state.project.vertices;
+      expect(verts.length).toBeGreaterThan(0);
+      if (kind === "primeKnot") {
+        // Default 3_1 star torus knot has rotational symmetry center (vertex centroid) at (0, 0).
+        const avgX = verts.reduce((sum, v) => sum + v.x, 0) / verts.length;
+        const avgY = verts.reduce((sum, v) => sum + v.y, 0) / verts.length;
+        expect(avgX).toBeCloseTo(0, 6);
+        expect(avgY).toBeCloseTo(0, 6);
+      } else {
+        const minX = Math.min(...verts.map((v) => v.x));
+        const maxX = Math.max(...verts.map((v) => v.x));
+        const minY = Math.min(...verts.map((v) => v.y));
+        const maxY = Math.max(...verts.map((v) => v.y));
+        expect((minX + maxX) / 2).toBeCloseTo(0, 6);
+        expect((minY + maxY) / 2).toBeCloseTo(0, 6);
+      }
+
+      expect(ctx.ui.getState().pinnedStrandId).toBeNull();
+      expect(ctx.ui.getState().warningMessage).toBeNull();
+      expect(ctx.transient.getState().hoveredStrandId).toBeNull();
+    }
+
+    expect(ctx.doc.getState().project.generator?.kind).toBe("braidFrieze");
+    ctx.doc.getState().undo();
+    expect(ctx.doc.getState().project.generator?.kind).toBe("primeKnot");
+  });
+
   test("applyGenerator catches invalid dimensions, sets inline warning, and leaves project untouched", () => {
     const ctx = createEditorContext();
     const initialProject = ctx.doc.getState().project;
@@ -727,6 +777,42 @@ describe("generators", () => {
     }
     expect(ctx.doc.getState().project).toBe(initialProject);
     expect(ctx.doc.getState().canUndo()).toBe(false);
+  });
+
+  test("applyGenerator surfaces validation warnings on invalid triangular, primeKnot, and braidFrieze options", () => {
+    const cases: readonly [GeneratorKind, Record<string, unknown>][] = [
+      ["triangular", { rows: 0, cols: 4, sideLength: 56 }],
+      ["primeKnot", { knot: "bogus" as PrimeKnotId, size: 300 }],
+      ["braidFrieze", { rows: 1, bays: 8, preset: "mercat1of3", period: 3, offset: 0, cellRadius: 36 }],
+    ];
+
+    for (const [kind, invalidOptions] of cases) {
+      const ctx = createEditorContext();
+      const initialProject = ctx.doc.getState().project;
+      const result = applyGenerator(ctx, kind, invalidOptions as never);
+
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.error.length).toBeGreaterThan(0);
+        expect(ctx.ui.getState().warningMessage).toBe(result.error);
+      }
+      expect(ctx.doc.getState().project).toBe(initialProject);
+      expect(ctx.doc.getState().canUndo()).toBe(false);
+    }
+  });
+
+  test("applyGenerator primeKnot 4_1 solves to Figure-eight 4_1 in derived invariants", () => {
+    const ctx = createEditorContext();
+    const result = applyGenerator(ctx, "primeKnot", { knot: "4_1", size: 300 });
+    expect(result).toEqual({ ok: true });
+
+    const { invariants } = ctx.doc.getState().getDerived();
+    expect(invariants.strandCount).toBe(1);
+    expect(invariants.crossingCount).toBe(4);
+    expect(invariants.reducedCrossingCount).toBe(4);
+    expect(invariants.isAlternating).toBe(true);
+    expect(invariants.classification?.rolfsen).toBe("4_1");
+    expect(invariants.classification?.name).toBe("Figure-eight");
   });
 
   test("applyImageGenerator scales cells to the ribbon, centers the mesh, and round-trips through project JSON", () => {
