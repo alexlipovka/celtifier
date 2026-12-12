@@ -7,7 +7,7 @@ import {
   meshToProjectData,
   serializeProject,
 } from "../../../core/index.ts";
-import { createEditorContext, getAppliedImageOptions, keepImageInPlace } from "../../index.ts";
+import { createEditorContext, getAppliedImageOptions, getImagePlacement } from "../../index.ts";
 import {
   DEFAULT_GENERATOR_OPTIONS,
   EditorToolController,
@@ -19,6 +19,7 @@ import {
   validateCandidateFace,
   worldToScreen,
 } from "../index.ts";
+import type { PrimeKnotId } from "../../../core/index.ts";
 import type { GeneratorKind } from "../index.ts";
 import type { ReferenceImage } from "../../index.ts";
 
@@ -660,6 +661,8 @@ function flatImage(darkness: number): ReferenceImage {
   return {
     id: "image-1",
     name: "flat.png",
+    width: 10,
+    height: 10,
     raster: {
       width: 10,
       height: 10,
@@ -709,6 +712,60 @@ describe("generators", () => {
     expect(ctx.doc.getState().project.generator?.kind).toBe("perspective");
   });
 
+  test("applyGenerator commits triangular, primeKnot, and braidFrieze centered at origin, preserves ribbon, round-trips JSON v2, and records 1 undo step", () => {
+    const ctx = createEditorContext();
+    ctx.doc.getState().setRibbonParams({ ribbonWidth: 16, cornerStyle: "sharp" });
+
+    const newKinds = ["triangular", "primeKnot", "braidFrieze"] as const;
+    for (const kind of newKinds) {
+      ctx.ui.getState().setPinnedStrandId("strand-0");
+      ctx.ui.getState().setWarningMessage("stale warning");
+      ctx.transient.getState().setHover({ hoveredStrandId: "strand-0" });
+
+      const result = applyGenerator(ctx, kind, DEFAULT_GENERATOR_OPTIONS[kind]);
+      expect(result).toEqual({ ok: true });
+
+      const state = ctx.doc.getState();
+      expect(state.project.ribbon.ribbonWidth).toBe(16);
+      expect(state.project.ribbon.cornerStyle).toBe("sharp");
+      expect(state.project.generator).toEqual({
+        kind,
+        options: { ...DEFAULT_GENERATOR_OPTIONS[kind] },
+      });
+      expect(deserializeProject(serializeProject(state.project))).toEqual(state.project);
+
+      const verts = state.project.vertices;
+      expect(verts.length).toBeGreaterThan(0);
+      const minX = Math.min(...verts.map((v) => v.x));
+      const maxX = Math.max(...verts.map((v) => v.x));
+      const minY = Math.min(...verts.map((v) => v.y));
+      const maxY = Math.max(...verts.map((v) => v.y));
+      expect((minX + maxX) / 2).toBeCloseTo(0, 6);
+      expect((minY + maxY) / 2).toBeCloseTo(0, 6);
+
+      expect(ctx.ui.getState().pinnedStrandId).toBeNull();
+      expect(ctx.ui.getState().warningMessage).toBeNull();
+      expect(ctx.transient.getState().hoveredStrandId).toBeNull();
+    }
+
+    expect(ctx.doc.getState().project.generator?.kind).toBe("braidFrieze");
+    ctx.doc.getState().undo();
+    expect(ctx.doc.getState().project.generator?.kind).toBe("primeKnot");
+
+    // Odd-spoke star torus knots (3_1, 5_1, 7_1) are bbox-centered around (0, 0) when origin is omitted
+    for (const knot of ["3_1", "5_1", "7_1"] as const) {
+      const res = applyGenerator(ctx, "primeKnot", { knot, size: 300 });
+      expect(res).toEqual({ ok: true });
+      const verts = ctx.doc.getState().project.vertices;
+      const minX = Math.min(...verts.map((v) => v.x));
+      const maxX = Math.max(...verts.map((v) => v.x));
+      const minY = Math.min(...verts.map((v) => v.y));
+      const maxY = Math.max(...verts.map((v) => v.y));
+      expect((minX + maxX) / 2).toBeCloseTo(0, 6);
+      expect((minY + maxY) / 2).toBeCloseTo(0, 6);
+    }
+  });
+
   test("applyGenerator catches invalid dimensions, sets inline warning, and leaves project untouched", () => {
     const ctx = createEditorContext();
     const initialProject = ctx.doc.getState().project;
@@ -729,16 +786,52 @@ describe("generators", () => {
     expect(ctx.doc.getState().canUndo()).toBe(false);
   });
 
-  test("applyImageGenerator scales cells to the ribbon, centers the mesh, and round-trips through project JSON", () => {
+  test("applyGenerator surfaces validation warnings on invalid triangular, primeKnot, and braidFrieze options", () => {
+    const cases: readonly [GeneratorKind, Record<string, unknown>][] = [
+      ["triangular", { rows: 0, cols: 4, sideLength: 56 }],
+      ["primeKnot", { knot: "bogus" as PrimeKnotId, size: 300 }],
+      ["braidFrieze", { rows: 1, bays: 8, preset: "mercat1of3", period: 3, offset: 0, cellRadius: 36 }],
+    ];
+
+    for (const [kind, invalidOptions] of cases) {
+      const ctx = createEditorContext();
+      const initialProject = ctx.doc.getState().project;
+      const result = applyGenerator(ctx, kind, invalidOptions as never);
+
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.error.length).toBeGreaterThan(0);
+        expect(ctx.ui.getState().warningMessage).toBe(result.error);
+      }
+      expect(ctx.doc.getState().project).toBe(initialProject);
+      expect(ctx.doc.getState().canUndo()).toBe(false);
+    }
+  });
+
+  test("applyGenerator primeKnot 4_1 solves to Figure-eight 4_1 in derived invariants", () => {
     const ctx = createEditorContext();
-    ctx.doc.getState().setRibbonParams({ ribbonWidth: 12 });
-    const options = { ...DEFAULT_IMAGE_GENERATOR_OPTIONS, style: "rings", detail: 10 } as const;
+    const result = applyGenerator(ctx, "primeKnot", { knot: "4_1", size: 300 });
+    expect(result).toEqual({ ok: true });
+
+    const { invariants } = ctx.doc.getState().getDerived();
+    expect(invariants.strandCount).toBe(1);
+    expect(invariants.crossingCount).toBe(4);
+    expect(invariants.reducedCrossingCount).toBe(4);
+    expect(invariants.isAlternating).toBe(true);
+    expect(invariants.classification?.rolfsen).toBe("4_1");
+    expect(invariants.classification?.name).toBe("Figure-eight");
+  });
+
+  test("applyImageGenerator builds at the requested size, fits the ribbon, and round-trips through project JSON", () => {
+    const ctx = createEditorContext();
+    const options = { ...DEFAULT_IMAGE_GENERATOR_OPTIONS, style: "rings", detail: 10, size: 600 } as const;
     expect(applyImageGenerator(ctx, flatImage(1), options)).toEqual({ ok: true });
 
     const { project } = ctx.doc.getState();
     expect(project.faces).toHaveLength(100);
     expect(Math.min(...project.vertices.map((v) => v.x))).toBeCloseTo(-300, 6);
     expect(Math.max(...project.vertices.map((v) => v.y))).toBeCloseTo(300, 6);
+    expect(project.ribbon.ribbonWidth).toBeCloseTo(12, 6);
     expect(project.generator).toEqual({
       kind: "image",
       options: { ...options, imageId: "image-1", width: 600, height: 600 },
@@ -747,6 +840,36 @@ describe("generators", () => {
 
     ctx.doc.getState().undo();
     expect(ctx.doc.getState().project.generator?.kind).toBe("matrix");
+    expect(ctx.doc.getState().project.ribbon.ribbonWidth).toBe(10);
+  });
+
+  test("the default image options keep the default ribbon", () => {
+    const ctx = createEditorContext();
+    const { ribbon, ribbonStroke } = ctx.doc.getState().project;
+    applyImageGenerator(ctx, flatImage(1), DEFAULT_IMAGE_GENERATOR_OPTIONS);
+    expect(ctx.doc.getState().project).toMatchObject({ ribbon, ribbonStroke });
+  });
+
+  test("more image detail keeps the size and scales the ribbon, including the user's own adjustment", () => {
+    const ctx = createEditorContext();
+    const options = { ...DEFAULT_IMAGE_GENERATOR_OPTIONS, style: "rings", detail: 10, size: 500 } as const;
+    applyImageGenerator(ctx, flatImage(1), options);
+    ctx.doc.getState().setRibbonParams({ ribbonWidth: 16, crossingGap: 6 });
+    ctx.doc.getState().setRibbonStroke({ outlineWidth: 2 });
+
+    applyImageGenerator(ctx, flatImage(1), { ...options, detail: 20 });
+    const { project } = ctx.doc.getState();
+    expect(getImagePlacement(project)).toEqual({ imageId: "image-1", width: 500, height: 500 });
+    expect(project.ribbon.ribbonWidth).toBeCloseTo(8, 6);
+    expect(project.ribbon.crossingGap).toBeCloseTo(3, 6);
+    expect(project.ribbonStroke.outlineWidth).toBeCloseTo(1, 6);
+  });
+
+  test("applyImageGenerator lowers a detail that is too high for the image", () => {
+    const ctx = createEditorContext();
+    const image = flatImage(1);
+    expect(applyImageGenerator(ctx, image, { ...DEFAULT_IMAGE_GENERATOR_OPTIONS, detail: 90 }).ok).toBe(true);
+    expect(getAppliedImageOptions(ctx.doc.getState().project, image)?.detail).toBe(60);
   });
 
   test("applyImageGenerator warns about a blank image and leaves the project untouched", () => {
@@ -757,25 +880,15 @@ describe("generators", () => {
     expect(ctx.doc.getState().project).toBe(project);
   });
 
-  test("an image keeps its place on screen when its mesh changes size, also through undo", () => {
+  test("getAppliedImageOptions follows undo and ignores projects from elsewhere", () => {
     const ctx = createEditorContext();
-    const stop = keepImageInPlace(ctx);
     const options = { ...DEFAULT_IMAGE_GENERATOR_OPTIONS, style: "rings", detail: 10 } as const;
-    ctx.transient.getState().setCamera({ x: 300, y: 200, zoom: 1 });
-
     applyImageGenerator(ctx, flatImage(1), options);
-    expect(ctx.transient.getState().camera.zoom).toBe(1);
-
     applyImageGenerator(ctx, flatImage(1), { ...options, detail: 20 });
-    expect(ctx.transient.getState().camera).toEqual({ x: 300, y: 200, zoom: 0.5 });
-
     ctx.doc.getState().undo();
-    expect(ctx.transient.getState().camera).toEqual({ x: 300, y: 200, zoom: 1 });
     expect(getAppliedImageOptions(ctx.doc.getState().project, flatImage(1))).toEqual(options);
 
     applyGenerator(ctx, "matrix", { rows: 2, cols: 2 });
-    expect(ctx.transient.getState().camera.zoom).toBe(1);
     expect(getAppliedImageOptions(ctx.doc.getState().project, flatImage(1))).toBeNull();
-    stop();
   });
 });

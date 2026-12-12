@@ -1,8 +1,10 @@
-export { ARC_SAGITTA_RATIO, buildStrandCurves } from "./buildStrandCurves.ts";
+export { ARC_SAGITTA_RATIO, buildStrandCurves, getReachedVertices } from "./buildStrandCurves.ts";
 export {
   CORNER_STYLES,
   CROSSING_ANGLE_MODES,
   DEFAULT_RIBBON_PARAMS,
+  MAX_RIBBON_WIDTH,
+  MIN_RIBBON_WIDTH,
   STRAND_STYLES,
   VERTEX_CORNER_STYLES,
   hasAutoCrossingAngles,

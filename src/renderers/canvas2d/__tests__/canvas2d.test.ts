@@ -284,6 +284,8 @@ describe("Canvas2DRenderer", () => {
     const image: ReferenceImage = {
       id: "image-1",
       name: "black.png",
+      width: 2,
+      height: 1,
       raster: { width: 2, height: 1, darkness: new Float32Array(2).fill(1), alpha: new Float32Array(2).fill(1) },
       picture: {} as CanvasImageSource,
     };
@@ -298,7 +300,7 @@ describe("Canvas2DRenderer", () => {
     ctx.transient.getState().setReferenceImage(image);
     expect(imageCalls()).toHaveLength(0);
 
-    applyImageGenerator(ctx, image, { ...DEFAULT_IMAGE_GENERATOR_OPTIONS, style: "rings", detail: 10 });
+    applyImageGenerator(ctx, image, { ...DEFAULT_IMAGE_GENERATOR_OPTIONS, style: "rings", detail: 10, size: 500 });
     const [drawn, ...others] = imageCalls();
     expect(others).toHaveLength(0);
     expect(drawn!.args).toEqual([image.picture, -250, -125, 500, 250]);
@@ -967,6 +969,39 @@ describe("Canvas2DRenderer", () => {
       renderer.renderNow();
       expect(calls.some((c) => c.op === "bezierCurveTo" || c.op === "quadraticCurveTo")).toBe(false);
 
+      renderer.dispose();
+    } finally {
+      globalThis.requestAnimationFrame = origRaf;
+    }
+  });
+
+  test("rings the Fit Width pinch until the knot changes, and not while staging a Coons Patch", () => {
+    const origRaf = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = (() => 1) as unknown as typeof requestAnimationFrame;
+    try {
+      const ctx = createEditorContext(createInitialProject());
+      const { canvas, calls } = createMockCanvas(800, 600);
+      const renderer = new Canvas2DRenderer(canvas, ctx);
+      const point = { x: 12.5, y: -7.25 };
+      const ringDrawn = (): boolean => {
+        calls.length = 0;
+        renderer.renderNow();
+        return calls.some((c) => c.op === "arc" && c.args[0] === point.x && c.args[1] === point.y);
+      };
+      expect(ringDrawn()).toBe(false);
+
+      ctx.transient.getState().setWidthPinch({
+        pinch: { kind: "strands", point, between: [{ x: 5, y: -7.25 }, { x: 20, y: -7.25 }] },
+        geometryVersion: ctx.doc.getState().getDerived().geometryVersion,
+      });
+      expect(ringDrawn()).toBe(true);
+
+      ctx.transient.getState().setCoonsDraft(createCoonsDraft("rectangle", 2, 2));
+      expect(ringDrawn()).toBe(false);
+      ctx.transient.getState().setCoonsDraft(null);
+
+      ctx.doc.getState().setRibbonParams({ ribbonWidth: 12 });
+      expect(ringDrawn()).toBe(false);
       renderer.dispose();
     } finally {
       globalThis.requestAnimationFrame = origRaf;

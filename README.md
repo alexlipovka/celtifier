@@ -16,7 +16,7 @@ bun start    # serve in production mode
 
 ## Features
 
-**Mesh generators**: Matrix, Polar Ring, Perspective, Hexagonal, and Coons Patch (Rectangle, Arch, Wave, Lens and Banner presets). *Image* turns a picture into a mesh that is denser where the picture is darker, as Rings (Floyd-Steinberg dots as cells), Dots (dots joined as vertices) or Stipple (evenly spaced points joined as vertices). It updates live as you change its controls, with the picture shown faintly behind the mesh. Any mesh can be Catmull-Clark subdivided, with the boundary pinned at its corners or smoothed.
+**Mesh generators**: Matrix, Polar Ring, Perspective, Hexagonal, and Coons Patch (Rectangle, Arch, Wave, Lens and Banner presets). *Image* turns a picture into a mesh that is denser where the picture is darker, as Rings (Floyd-Steinberg dots as cells), Dots (dots joined as vertices) or Stipple (evenly spaced points joined as vertices). Width and Height set its size in the image's proportions, and Detail sets how many grid cells cover the image (up to 3600), with the ribbon scaled to match. It updates live as you change its controls, with the picture shown faintly behind the mesh. Any mesh can be Catmull-Clark subdivided, with the boundary pinned at its corners or smoothed.
 
 **Tools**
 
@@ -39,6 +39,7 @@ Other shortcuts: `F` fit to view, `M` toggle mesh overlay, `G` toggle grid, `Ctr
 - Corner styles (Round, Sharp, Pike, Pinched, Arc, Bevel), set project-wide, per edge or per vertex, plus a stroke corner join.
 - Strand palettes, per-strand colors, ink and background colors, and light/dark/system theme.
 - **Make Single Strand** button: flips edges until the knot is one continuous strand.
+- **Fit Width** button: sets the widest ribbon that clears mesh vertices and neighbouring strands, and rings the spot that limits it.
 
 **3D view**: Extrudes the knot with Flat, Bevel, Dome or Tube profiles, a raised weave at crossings, and an optional baseplate (silhouette, rectangle or circle).
 

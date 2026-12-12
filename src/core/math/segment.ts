@@ -1,4 +1,4 @@
-import { add, cross, dist, dot, len, lenSq, scale, sub } from "./vec2.ts";
+import { add, cross, dist, len, lerp, scale, sub } from "./vec2.ts";
 import type { Vec2 } from "./vec2.ts";
 
 const DEFAULT_EPS = 1e-9;
@@ -17,27 +17,43 @@ function solveIntersectionParams(
   if (lenA <= eps || lenB <= eps) {
     return null;
   }
-  const denom = cross(da, db);
-  if (Math.abs(denom) <= eps * lenA * lenB) {
+  if (Math.abs(cross(da, db)) <= eps * lenA * lenB) {
     return null;
   }
-  const diff = sub(b1, a1);
   return {
     da,
-    t: cross(diff, db) / denom,
-    u: cross(diff, da) / denom,
+    t: intersectionFraction(a1.x, a1.y, a2.x, a2.y, b1.x, b1.y, b2.x, b2.y),
+    u: intersectionFraction(b1.x, b1.y, b2.x, b2.y, a1.x, a1.y, a2.x, a2.y),
   };
+}
+
+/** How far along a -> b its closest point to p lies, from 0 to 1. */
+export function nearestFraction(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lengthSq = dx * dx + dy * dy;
+  return lengthSq <= 1e-24 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lengthSq));
+}
+
+/** How far along a -> b it meets the infinite line through c and d; not finite when they are parallel. */
+export function intersectionFraction(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  cx: number,
+  cy: number,
+  dx: number,
+  dy: number,
+): number {
+  const otherX = dx - cx;
+  const otherY = dy - cy;
+  return ((cx - ax) * otherY - (cy - ay) * otherX) / ((bx - ax) * otherY - (by - ay) * otherX);
 }
 
 /** Closest point on closed segment [a, b] to point p. */
 export function closestPointOnSegment(p: Vec2, a: Vec2, b: Vec2): Vec2 {
-  const ab = sub(b, a);
-  const abLenSq = lenSq(ab);
-  if (abLenSq <= 1e-24) {
-    return { x: a.x, y: a.y };
-  }
-  const t = Math.max(0, Math.min(1, dot(sub(p, a), ab) / abLenSq));
-  return add(a, scale(ab, t));
+  return lerp(a, b, nearestFraction(p.x, p.y, a.x, a.y, b.x, b.y));
 }
 
 /** Euclidean distance from point p to closed segment [a, b]. */

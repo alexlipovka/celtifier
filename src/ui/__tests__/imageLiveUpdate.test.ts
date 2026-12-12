@@ -12,7 +12,7 @@ function flatImage(darkness: number, id = "image-1"): ReferenceImage {
     darkness: new Float32Array(100).fill(darkness),
     alpha: new Float32Array(100).fill(1),
   };
-  return { id, name: "flat.png", raster, picture: {} as CanvasImageSource };
+  return { id, name: "flat.png", width: 10, height: 10, raster, picture: {} as CanvasImageSource };
 }
 
 function setup() {

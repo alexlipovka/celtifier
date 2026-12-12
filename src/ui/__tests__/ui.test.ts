@@ -2,19 +2,27 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
+  BRAID_FRIEZE_PRESETS,
   DEFAULT_RIBBON_PARAMS,
   HalfEdgeMesh,
+  MAX_BRAID_ROWS,
+  MIN_BRAID_BAYS,
+  MIN_BRAID_PERIOD,
+  MIN_BRAID_ROWS,
+  PRIME_KNOT_PRESETS,
   analyzeKnotInvariants,
   generateMatrixMesh,
   meshToProjectData,
 } from "../../core/index.ts";
 import {
+  DEFAULT_GENERATOR_OPTIONS,
   EditorToolController,
   createEditorContext,
   startCoonsStaging,
   withProjectCornerOverride,
   withProjectVertexCornerOverride,
 } from "../../editor/index.ts";
+import type { EditorContext } from "../../editor/index.ts";
 import { createInitialProject } from "../../editor/pipeline.ts";
 import {
   EXPORT_TABS,
@@ -24,6 +32,7 @@ import {
   resolveTargetWidthOnUnitChange,
 } from "../ExportPopover.tsx";
 import { resolveCanvasCursor } from "../CanvasViewport.tsx";
+import { GeneratorControls, PATTERN_KINDS } from "../Inspector.tsx";
 import { RibbonSection, TopologySection } from "../InspectorSections.tsx";
 import {
   JonesPolynomial,
@@ -794,6 +803,18 @@ describe("Inspector RibbonSection", () => {
     expect(group).toContain('aria-pressed="true">Bevel</button>');
   });
 
+  test("offers Fit Width, disabled while there is no knot to fit", () => {
+    const fitButton = (ctx: EditorContext): string => {
+      const html = renderWithLiveState(ctx, createElement(RibbonSection, { ctx }));
+      const end = html.indexOf(">Fit Width</button>");
+      expect(end).toBeGreaterThanOrEqual(0);
+      return html.slice(html.lastIndexOf("<button", end), end);
+    };
+    const project = createInitialProject();
+    expect(fitButton(createEditorContext(project))).not.toContain("disabled");
+    expect(fitButton(createEditorContext(meshToProjectData(new HalfEdgeMesh(), project.ribbon)))).toContain("disabled");
+  });
+
   test("offers a Smoothing slider bound to the ribbon, off by default", () => {
     const ctx = createEditorContext(createInitialProject());
     const smoothingRow = (): string => {
@@ -956,5 +977,101 @@ describe("Inspector TopologySection", () => {
     const emptyCtx = createEditorContext(meshToProjectData(new HalfEdgeMesh(), DEFAULT_RIBBON_PARAMS));
     const emptyHtml = renderWithLiveState(emptyCtx, createElement(TopologySection, { ctx: emptyCtx }));
     expect(emptyHtml).toContain("Empty");
+  });
+});
+
+describe("Inspector GeneratorControls", () => {
+  test("exposes Prime Knot, Braid Frieze, and Triangular pattern options", () => {
+    expect(PATTERN_KINDS.map((k) => [k.id, k.label])).toContainEqual(["primeKnot", "Prime Knot"]);
+    expect(PATTERN_KINDS.map((k) => [k.id, k.label])).toContainEqual(["braidFrieze", "Braid Frieze"]);
+    expect(PATTERN_KINDS.map((k) => [k.id, k.label])).toContainEqual(["triangular", "Triangular"]);
+
+    const ctx = createEditorContext(createInitialProject());
+    const html = renderWithLiveState(ctx, createElement(GeneratorControls, { ctx, initialOpen: true }));
+    expect(html).toContain('<option value="primeKnot">Prime Knot</option>');
+    expect(html).toContain('<option value="braidFrieze">Braid Frieze</option>');
+    expect(html).toContain('<option value="triangular">Triangular</option>');
+  });
+
+  test("renders all 15 Rolfsen-formatted prime knot presets and Size control when primeKnot is selected", () => {
+    const ctx = createEditorContext(createInitialProject());
+    const html = renderWithLiveState(
+      ctx,
+      createElement(GeneratorControls, { ctx, initialOpen: true, initialKind: "primeKnot" }),
+    );
+    expect(html).toContain('<span class="studio-field-label">Knot</span>');
+    expect(html).toContain("Hopf link (2²₁)");
+    expect(html).toContain("Trefoil (3₁)");
+    expect(html).toContain("Figure-eight (4₁)");
+    expect(html).toContain(">6₂</option>");
+    expect(html).toContain(">7₇</option>");
+    for (const p of PRIME_KNOT_PRESETS) {
+      expect(html).toContain(`value="${p.id}"`);
+      expect(html).toContain(formatRolfsenUnicode(p.id));
+    }
+    expect(html).toContain("Size");
+    expect(html).toContain('min="80" max="800" step="20"');
+  });
+
+  test("renders braidFrieze presets and conditional Period/Offset controls", () => {
+    const ctx = createEditorContext(createInitialProject());
+
+    const mercatHtml = renderWithLiveState(
+      ctx,
+      createElement(GeneratorControls, { ctx, initialOpen: true, initialKind: "braidFrieze" }),
+    );
+    expect(mercatHtml).toContain('<span class="studio-field-label">Preset</span>');
+    for (const p of BRAID_FRIEZE_PRESETS) {
+      expect(mercatHtml).toContain(`<option value="${p.id}"`);
+      expect(mercatHtml).toContain(p.label);
+    }
+    expect(mercatHtml).toContain(`min="${MIN_BRAID_ROWS}" max="${MAX_BRAID_ROWS}"`);
+    expect(mercatHtml).toContain(`min="${MIN_BRAID_BAYS}" max="32"`);
+    expect(mercatHtml).toContain("Cell R");
+    expect(mercatHtml).toContain('min="12" step="4"');
+    expect(mercatHtml).toContain(">Offset<");
+    expect(mercatHtml).not.toContain(">Period<");
+
+    const periodicHtml = renderWithLiveState(
+      ctx,
+      createElement(GeneratorControls, {
+        ctx,
+        initialOpen: true,
+        initialKind: "braidFrieze",
+        initialGenOptions: {
+          braidFrieze: { ...DEFAULT_GENERATOR_OPTIONS.braidFrieze, preset: "periodic" },
+        },
+      }),
+    );
+    expect(periodicHtml).toContain(">Period<");
+    expect(periodicHtml).toContain(`min="${MIN_BRAID_PERIOD}" max="12"`);
+    expect(periodicHtml).toContain(">Offset<");
+
+    const fullHtml = renderWithLiveState(
+      ctx,
+      createElement(GeneratorControls, {
+        ctx,
+        initialOpen: true,
+        initialKind: "braidFrieze",
+        initialGenOptions: {
+          braidFrieze: { ...DEFAULT_GENERATOR_OPTIONS.braidFrieze, preset: "full" },
+        },
+      }),
+    );
+    expect(fullHtml).not.toContain(">Period<");
+    expect(fullHtml).not.toContain(">Offset<");
+  });
+
+  test("renders triangular Rows, Cols, and Side controls", () => {
+    const ctx = createEditorContext(createInitialProject());
+    const html = renderWithLiveState(
+      ctx,
+      createElement(GeneratorControls, { ctx, initialOpen: true, initialKind: "triangular" }),
+    );
+    expect(html).toContain("Rows");
+    expect(html).toContain("Cols");
+    expect(html).toContain('min="1" max="16"');
+    expect(html).toContain("Side");
+    expect(html).toContain('min="12" step="4"');
   });
 });

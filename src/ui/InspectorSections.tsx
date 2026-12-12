@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useStore } from "zustand";
 import {
   MAX_JONES_REDUCED_CROSSINGS,
+  MAX_RIBBON_WIDTH,
+  MIN_RIBBON_WIDTH,
   STRAND_PALETTES,
   STRAND_PALETTE_IDS,
   hasAutoCrossingAngles,
@@ -25,6 +27,7 @@ import {
   MIN_SYMMETRY_ORDER,
   applyCoonsStaging,
   cancelCoonsStaging,
+  getVisibleWidthPinch,
   resolveStrandColors,
   resolveUiCanvasColors,
   setCoonsGrid,
@@ -32,7 +35,7 @@ import {
 } from "../editor/index.ts";
 import type { EditorContext, SymmetryMode } from "../editor/index.ts";
 import { CORNER_JOIN_OPTIONS, CORNER_STYLE_OPTIONS, VERTEX_CORNER_STYLE_OPTIONS } from "./cornerStyleOptions.ts";
-import { centerSymmetryOnMesh, countCornerOverrides, findStrandIndex, subdivideMesh } from "./inspectorActions.ts";
+import { centerSymmetryOnMesh, countCornerOverrides, findStrandIndex, fitRibbonWidthToMesh, subdivideMesh } from "./inspectorActions.ts";
 import {
   ColorField,
   NumberField,
@@ -56,7 +59,7 @@ const RIBBON_SLIDERS: readonly {
   readonly unit?: string;
   readonly decimals: number;
 }[] = [
-  { key: "ribbonWidth", label: "Width", min: 2, max: 36, step: 0.5, unit: "px", decimals: 1 },
+  { key: "ribbonWidth", label: "Width", min: MIN_RIBBON_WIDTH, max: MAX_RIBBON_WIDTH, step: 0.5, unit: "px", decimals: 1 },
   { key: "crossingGap", label: "Gap", min: 0, max: 20, step: 0.5, unit: "px", decimals: 1 },
   { key: "weaveAngleDeg", label: "Weave Angle", min: 15, max: 75, step: 1, unit: "°", decimals: 0 },
   { key: "tension", label: "Tension", min: 0.1, max: 1.2, step: 0.05, decimals: 2 },
@@ -78,6 +81,30 @@ const RIBBON_STYLE_OPTIONS: readonly { readonly id: RibbonStyle; readonly label:
   { id: "outlined", label: "Outlined" },
   { id: "double", label: "Double" },
 ];
+
+function FitWidthControl({ ctx }: SectionProps) {
+  const hasStrands = useStore(ctx.doc, (s) => s.getDerived().geometry.strands.length > 0);
+  const geometryVersion = useStore(ctx.doc, (s) => s.getDerived().geometryVersion);
+  const pinch = useStore(ctx.transient, (s) => getVisibleWidthPinch(s, { geometryVersion }));
+  return (
+    <>
+      <button
+        type="button"
+        className="studio-btn studio-btn-block"
+        title="Set the widest ribbon that keeps clear of mesh vertices and neighbouring strands"
+        disabled={!hasStrands}
+        onClick={() => fitRibbonWidthToMesh(ctx)}
+      >
+        Fit Width
+      </button>
+      {pinch !== null && (
+        <span className="studio-field-label">
+          Limited by a {pinch.kind === "vertex" ? "mesh vertex" : "neighbouring strand"}, ringed on the 2D canvas
+        </span>
+      )}
+    </>
+  );
+}
 
 export function RibbonSection({ ctx }: SectionProps) {
   const ribbon = useStore(ctx.doc, (s) => s.project.ribbon);
@@ -104,13 +131,10 @@ export function RibbonSection({ ctx }: SectionProps) {
       <div className="studio-section-heading">Ribbon &amp; Corners</div>
       <div className="studio-section-content">
         {ribbonSliders.map(({ key, ...spec }) => (
-          <SliderRow
-            key={key}
-            {...spec}
-            value={ribbon[key]}
-            tx={tx}
-            onChange={(value) => setRibbonValue(key, value)}
-          />
+          <Fragment key={key}>
+            <SliderRow {...spec} value={ribbon[key]} tx={tx} onChange={(value) => setRibbonValue(key, value)} />
+            {key === "ribbonWidth" && <FitWidthControl ctx={ctx} />}
+          </Fragment>
         ))}
 
         <Segmented

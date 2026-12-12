@@ -22,7 +22,29 @@ export type {
   CoonsPatchPresetOptions,
   CoonsPatchValidation,
 } from "./coonsPatch.ts";
-export { IMAGE_MESH_STYLES, MAX_IMAGE_DETAIL, generateImageMesh } from "./image.ts";
+export { IMAGE_MESH_STYLES, MAX_IMAGE_CELLS, generateImageMesh, maxImageDetail } from "./image.ts";
 export type { ImageMeshOptions, ImageMeshStyle } from "./image.ts";
-export { DEFAULT_IMAGE_TONE, imageGridSize, rgbaToImageRaster } from "./imageField.ts";
+export { DEFAULT_IMAGE_TONE, imageGridSize, imageWorldSize, rgbaToImageRaster } from "./imageField.ts";
 export type { ImageRaster, ImageToneOptions } from "./imageField.ts";
+export { generateTriangularMesh } from "./triangular.ts";
+export type { TriangularMeshOptions } from "./triangular.ts";
+export {
+  PRIME_KNOT_PRESETS,
+  generatePrimeKnotMesh,
+  isPrimeKnotId,
+} from "./primeKnot.ts";
+export type {
+  PrimeKnotId,
+  PrimeKnotMeshOptions,
+  PrimeKnotPresetInfo,
+} from "./primeKnot.ts";
+export {
+  BRAID_FRIEZE_PRESETS,
+  MAX_BRAID_ROWS,
+  MIN_BRAID_BAYS,
+  MIN_BRAID_PERIOD,
+  MIN_BRAID_ROWS,
+  generateBraidFriezeMesh,
+  isBraidFriezePreset,
+} from "./braidFrieze.ts";
+export type { BraidFriezeMeshOptions, BraidFriezePreset } from "./braidFrieze.ts";

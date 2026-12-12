@@ -1,6 +1,6 @@
 import { createStore } from "zustand/vanilla";
 import { createCoonsPatchPreset } from "../core/index.ts";
-import type { CoonsPatchControls, CoonsPatchPreset, CrossingChirality, EdgeState, Vec2 } from "../core/index.ts";
+import type { CoonsPatchControls, CoonsPatchPreset, CrossingChirality, EdgeState, RibbonPinch, Vec2 } from "../core/index.ts";
 import type { ReferenceImage } from "./referenceImage.ts";
 
 export interface CameraState {
@@ -103,6 +103,20 @@ export interface ToolDragState {
   readonly pointerType: PointerKind;
 }
 
+/** What limited the last Fit Width, tied to the geometry it was measured on. */
+export interface WidthPinchState {
+  readonly pinch: RibbonPinch;
+  readonly geometryVersion: number;
+}
+
+/** The last Fit Width pinch, or null once the knot has changed since. */
+export function getVisibleWidthPinch(
+  { widthPinch }: Pick<TransientStoreState, "widthPinch">,
+  { geometryVersion }: { readonly geometryVersion: number },
+): RibbonPinch | null {
+  return widthPinch !== null && widthPinch.geometryVersion === geometryVersion ? widthPinch.pinch : null;
+}
+
 export interface TransientStoreState extends HoverState {
   readonly camera: CameraState;
   /** `pointerType` of the latest pointerdown anywhere on the page; drives input-aware hints. */
@@ -117,6 +131,7 @@ export interface TransientStoreState extends HoverState {
   readonly extrudeDraft: ExtrudeDraftState | null;
   readonly symmetryGizmoDrag: SymmetryGizmoDragState | null;
   readonly toolDrag: ToolDragState | null;
+  readonly widthPinch: WidthPinchState | null;
   /** The image last chosen in the Image generator; gone after a page reload. */
   readonly referenceImage: ReferenceImage | null;
   setCamera: (camera: CameraState) => void;
@@ -133,6 +148,7 @@ export interface TransientStoreState extends HoverState {
   setExtrudeDraft: (extrudeDraft: ExtrudeDraftState | null) => void;
   setSymmetryGizmoDrag: (symmetryGizmoDrag: SymmetryGizmoDragState | null) => void;
   setToolDrag: (toolDrag: ToolDragState | null) => void;
+  setWidthPinch: (widthPinch: WidthPinchState | null) => void;
   setReferenceImage: (referenceImage: ReferenceImage | null) => void;
   resetTransientInteractions: () => void;
 }
@@ -210,6 +226,7 @@ export function createTransientStore() {
     extrudeDraft: null,
     symmetryGizmoDrag: null,
     toolDrag: null,
+    widthPinch: null,
     referenceImage: null,
 
     setCamera: (camera) => set({ camera: assertValidCamera(camera) }),
@@ -232,6 +249,7 @@ export function createTransientStore() {
     setExtrudeDraft: (extrudeDraft) => set({ extrudeDraft }),
     setSymmetryGizmoDrag: (symmetryGizmoDrag) => set({ symmetryGizmoDrag }),
     setToolDrag: (toolDrag) => set({ toolDrag }),
+    setWidthPinch: (widthPinch) => set({ widthPinch }),
     setReferenceImage: (referenceImage) => set({ referenceImage }),
     resetTransientInteractions: () =>
       set({
@@ -246,6 +264,7 @@ export function createTransientStore() {
         coonsDraft: null,
         extrudeDraft: null,
         symmetryGizmoDrag: null,
+        widthPinch: null,
       }),
   }));
 }
