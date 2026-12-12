@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { serializeProject } from "../../core/index.ts";
 import type { ProjectData } from "../../core/index.ts";
-import { startStampStaging } from "../../editor/index.ts";
+import { cancelStampStaging, startCoonsStaging, startStampStaging } from "../../editor/index.ts";
 import type { EditorContext } from "../../editor/index.ts";
 import { makeGridContext } from "../../editor/tools/__tests__/toolTestFixtures.ts";
 import { ActionBar } from "../ActionBar.tsx";
@@ -90,6 +90,64 @@ describe("keyboard while a stamp is staged", () => {
     expect(ctx.transient.getState().spacePanning).toBe(true);
     expect(key("r", { ctrlKey: true })).toBe(false);
     expect(placementOf(ctx).rotationDeg).toBe(0);
+  });
+});
+
+describe("toolbar undo and redo while staging", () => {
+  /** A context with one step to undo and one to redo. */
+  function withHistory() {
+    const made = makeGridContext();
+    const doc = made.ctx.doc.getState();
+    doc.setRibbonParams({ ribbonWidth: 7 });
+    doc.setRibbonParams({ ribbonWidth: 8 });
+    doc.undo();
+    return made;
+  }
+
+  function disabledButtons(ctx: EditorContext): string[] {
+    // Static rendering reads each store's initial state.
+    const { temporal } = ctx.doc;
+    const live = {
+      ...ctx,
+      doc: Object.assign(() => {}, ctx.doc, { temporal: { ...temporal, getInitialState: temporal.getState } }),
+      transient: { ...ctx.transient, getInitialState: ctx.transient.getState },
+    } as unknown as EditorContext;
+    const html = renderToStaticMarkup(createElement(ActionBar, { ctx: live, fitToView: () => {} }));
+    const buttons = html.match(/<button[^>]*>/g) ?? [];
+    return ["Undo", "Redo"].filter((label) =>
+      buttons.some((b) => b.includes(`aria-label="${label}"`) && b.includes("disabled")),
+    );
+  }
+
+  const ribbonWidth = (ctx: EditorContext) => ctx.doc.getState().project.ribbon.ribbonWidth;
+
+  function pressHistoryKey({ ctx, controller }: ReturnType<typeof makeGridContext>, key: string): void {
+    handleEditorKeyDown(keyEvent(key, { ctrlKey: true }), ctx, { fitToView: () => {}, toolController: controller });
+  }
+
+  test("a staged stamp disables both buttons and both keys until it is cancelled", () => {
+    const made = withHistory();
+    expect(disabledButtons(made.ctx)).toEqual([]);
+
+    startStampStaging(made.ctx, stampProject());
+    expect(disabledButtons(made.ctx)).toEqual(["Undo", "Redo"]);
+    pressHistoryKey(made, "z");
+    expect(ribbonWidth(made.ctx)).toBe(7);
+    pressHistoryKey(made, "y");
+    expect(ribbonWidth(made.ctx)).toBe(7);
+
+    cancelStampStaging(made.ctx);
+    expect(disabledButtons(made.ctx)).toEqual([]);
+  });
+
+  test("a staged Coons Patch leaves buttons and keys working", () => {
+    const made = withHistory();
+    startCoonsStaging(made.ctx);
+    expect(disabledButtons(made.ctx)).toEqual([]);
+    pressHistoryKey(made, "y");
+    expect(ribbonWidth(made.ctx)).toBe(8);
+    pressHistoryKey(made, "z");
+    expect(ribbonWidth(made.ctx)).toBe(7);
   });
 });
 

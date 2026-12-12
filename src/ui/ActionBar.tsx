@@ -5,6 +5,7 @@ import {
   exportProjectJson,
   getBrowserStorage,
   importProjectJson,
+  isHistoryLocked,
   resetWorkspace,
 } from "../editor/index.ts";
 import type { EditorContext, ViewMode } from "../editor/index.ts";
@@ -32,6 +33,7 @@ export interface ActionBarProps {
 export function ActionBar({ ctx, fitToView }: ActionBarProps) {
   const canUndo = useStore(ctx.doc.temporal, (s) => s.pastStates.length > 0);
   const canRedo = useStore(ctx.doc.temporal, (s) => s.futureStates.length > 0);
+  const historyLocked = useStore(ctx.transient, isHistoryLocked);
   const themePreference = useStore(ctx.ui, (s) => s.themePreference);
   const viewMode = useStore(ctx.ui, (s) => s.viewMode);
   const open = useStore(ctx.ui, (s) => s.actionBarOpen);
@@ -171,7 +173,7 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
         <button
           type="button"
           className="studio-btn studio-icon-btn"
-          disabled={!canUndo}
+          disabled={!canUndo || historyLocked}
           title="Undo (Ctrl/Cmd+Z)"
           aria-label="Undo"
           onClick={() => ctx.doc.getState().undo()}
@@ -181,7 +183,7 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
         <button
           type="button"
           className="studio-btn studio-icon-btn"
-          disabled={!canRedo}
+          disabled={!canRedo || historyLocked}
           title="Redo (Ctrl/Cmd+Shift+Z)"
           aria-label="Redo"
           onClick={() => ctx.doc.getState().redo()}
