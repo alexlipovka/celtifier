@@ -10,6 +10,7 @@ import {
   panByScreenDelta,
   zoomAtScreenPoint,
 } from "./camera.ts";
+import { TapGestureRecognizer } from "./tapGesture.ts";
 
 const WHEEL_ZOOM_SENSITIVITY = 0.0015;
 const LINE_SCROLL_PX = 16;
@@ -55,6 +56,7 @@ export class ViewportController {
   private pinching = false;
   /** Pointers pressed after the tool started; they hold Shift and pinch stays off until all lift. */
   private readonly modifierPointerIds = new Set<number>();
+  private readonly tap = new TapGestureRecognizer();
   private disposed = false;
 
   constructor(canvas: HTMLCanvasElement, ctx: EditorContext, tools: EditorToolController) {
@@ -97,6 +99,7 @@ export class ViewportController {
     this.lastPanPt = null;
     this.activeToolPointerId = null;
     this.dropPendingTouch();
+    this.tap.dispose();
     this.pinching = false;
     this.modifierPointerIds.clear();
     this.publishToolDrag();
@@ -154,6 +157,7 @@ export class ViewportController {
     }
     const pt = this.clientToCanvas(e.clientX, e.clientY);
     this.activePointers.set(e.pointerId, pt);
+    this.tap.pointerDown(e.pointerId, toPointerKind(e.pointerType), pt);
 
     if (this.pinching) {
       this.capturePointer(e.pointerId);
@@ -261,9 +265,13 @@ export class ViewportController {
     }
     const pt = this.clientToCanvas(e.clientX, e.clientY);
     const tracked = this.activePointers.has(e.pointerId);
+    this.tap.pointerMove(e.pointerId, pt);
 
     if (this.pinching) {
-      if (tracked) {
+      if (tracked && this.tap.pending) {
+        // The fingers may still be tapping: follow them without moving the camera.
+        this.activePointers.set(e.pointerId, pt);
+      } else if (tracked) {
         this.pinchMove(e.pointerId, pt);
       }
       return;
@@ -309,14 +317,24 @@ export class ViewportController {
     if (this.pendingTouch?.pointerId === e.pointerId) {
       this.dropPendingTouch();
     }
+    this.tap.pointerCancel(e.pointerId);
     this.endPointer(e, "cancel");
   };
 
   private readonly handlePointerUp = (e: PointerEvent): void => {
-    this.endPointer(e, "up");
+    if (this.disposed) {
+      return;
+    }
+    // While a tap is possible, the press that started the tool is its first finger, not an edit.
+    const how = this.tap.pending ? "cancel" : "up";
+    const tapFingers = this.tap.pointerUp(e.pointerId);
+    this.endPointer(e, how);
+    if (tapFingers !== null) {
+      this.tools.onHistoryTap(tapFingers === 2 ? "undo" : "redo");
+    }
   };
 
-  /** A system cancel ends the pointer like a lift but abandons the tool action instead of committing it. */
+  /** A cancel ends the pointer like a lift but abandons the tool action instead of committing it. */
   private endPointer(e: PointerEvent, how: "up" | "cancel"): void {
     if (this.disposed) {
       return;

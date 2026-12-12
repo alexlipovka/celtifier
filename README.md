@@ -54,7 +54,7 @@ Other shortcuts: `F` fit to view, `M` toggle mesh overlay, `G` toggle grid, `Ctr
 - *3D Mesh*: STL or GLB.
 - *Project JSON*: save and load the whole project. The current project and UI preferences also autosave to `localStorage`.
 
-Works with touch: toolbars collapse and stack on narrow screens.
+Works with touch: toolbars collapse and stack on narrow screens. On the 2D canvas, two fingers pan and zoom, a two-finger tap undoes and a three-finger tap redoes; while you draw a face, a two-finger tap takes back the last corner.
 
 ## Layout
 

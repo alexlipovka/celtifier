@@ -10,7 +10,7 @@ import {
   withProjectEdgeState,
   withProjectVertexCornerOverride,
 } from "../projectEdits.ts";
-import { isDirectInput, isStaging, normalizeZero } from "../transientStore.ts";
+import { isDirectInput, isHistoryLocked, isStaging, normalizeZero } from "../transientStore.ts";
 import type { BrushKind, BrushStrokeState, CameraState, DrawDraftPoint, HoverState, PointerKind } from "../transientStore.ts";
 import type { BreaklineMode, UiStoreState } from "../uiStore.ts";
 import { screenToWorld, worldToScreen } from "./coords.ts";
@@ -447,6 +447,21 @@ export class EditorToolController {
     });
   }
 
+  /** Step the document history; while a face is being drawn, undo takes back its last corner and redo does nothing. */
+  onHistoryTap(direction: "undo" | "redo"): void {
+    const transient = this.ctx.transient.getState();
+    if (isHistoryLocked(transient)) {
+      return;
+    }
+    const drawing =
+      !isStaging(transient) && this.ctx.ui.getState().activeTool === "draw" && transient.drawDraft.points.length > 0;
+    if (!drawing) {
+      this.ctx.doc.getState()[direction]();
+    } else if (direction === "undo") {
+      this.removeLastDrawPoint();
+    }
+  }
+
   onKeyDown(key: string): void {
     const ui = this.ctx.ui.getState();
     const transient = this.ctx.transient.getState();
@@ -504,29 +519,34 @@ export class EditorToolController {
 
     if (ui.activeTool === "draw") {
       if (key === "Backspace") {
-        const points = transient.drawDraft.points;
-        if (points.length === 0) {
-          return;
-        }
-        const nextPoints = points.slice(0, -1);
-        ui.clearWarning();
-        const previewShown = transient.drawDraft.cursorPos !== null;
-        if (previewShown && transient.pointerScreen !== null && transient.pointerWorld !== null) {
-          this.updateDrawPreview(transient.pointerScreen, transient.pointerWorld, nextPoints);
-        } else {
-          transient.setDrawDraft({
-            ...transient.drawDraft,
-            points: nextPoints,
-            previewValid: false,
-            previewError: null,
-          });
-        }
+        this.removeLastDrawPoint();
         return;
       }
 
       if (key === "Enter" && ui.drawMode === "polygon") {
         commitDrawFace(this.ctx, transient.drawDraft.points);
       }
+    }
+  }
+
+  private removeLastDrawPoint(): void {
+    const transient = this.ctx.transient.getState();
+    const points = transient.drawDraft.points;
+    if (points.length === 0) {
+      return;
+    }
+    const nextPoints = points.slice(0, -1);
+    this.ctx.ui.getState().clearWarning();
+    const previewShown = transient.drawDraft.cursorPos !== null;
+    if (previewShown && transient.pointerScreen !== null && transient.pointerWorld !== null) {
+      this.updateDrawPreview(transient.pointerScreen, transient.pointerWorld, nextPoints);
+    } else {
+      transient.setDrawDraft({
+        ...transient.drawDraft,
+        points: nextPoints,
+        previewValid: false,
+        previewError: null,
+      });
     }
   }
 
