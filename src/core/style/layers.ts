@@ -1,6 +1,7 @@
+import { computeRailMetrics } from "./railMetrics.ts";
 import type { RibbonStrokeStyle } from "./types.ts";
 
-export type RibbonLayerRole = "stroke" | "outline" | "fill" | "rails" | "slit";
+export type RibbonLayerRole = "stroke" | "outline" | "fill" | "rails" | "slit" | "rail";
 
 export interface RibbonStrokeLayer {
   readonly role: RibbonLayerRole;
@@ -15,12 +16,16 @@ export interface RibbonLayerColors {
   readonly halo: string;
 }
 
-/** Concentric stroke layers, outermost first; the outermost always spans exactly `ribbonWidth`. */
+/** Concentric stroke layers, outermost first; the outermost spans `ribbonWidth`, or one rail when interlaced. */
 export function computeRibbonStrokeLayers(
   stroke: RibbonStrokeStyle,
   ribbonWidth: number,
   colors: RibbonLayerColors,
 ): RibbonStrokeLayer[] {
+  if (stroke.ribbonStyle === "interlaced") {
+    const { railWidth } = computeRailMetrics(ribbonWidth, stroke.doubleGapRatio, 0);
+    return [{ role: "rail", color: colors.strand, width: railWidth }];
+  }
   if (stroke.ribbonStyle === "double") {
     return [
       { role: "rails", color: colors.strand, width: ribbonWidth },
@@ -62,6 +67,14 @@ export interface KnotPaintPlan {
   readonly bridges: RibbonStrokeLayer[][];
 }
 
+function haloWidth(stroke: RibbonStrokeStyle, ribbonWidth: number, crossingGap: number): number {
+  if (stroke.ribbonStyle !== "interlaced") {
+    return ribbonWidth + 2 * crossingGap;
+  }
+  const { railWidth, effectiveGap } = computeRailMetrics(ribbonWidth, stroke.doubleGapRatio, crossingGap);
+  return railWidth + 2 * effectiveGap;
+}
+
 export function planKnotPaint(input: KnotPaintInput): KnotPaintPlan {
   const { stroke, ribbonWidth, inkColor, haloColor } = input;
   const colorById = new Map<string, string>();
@@ -70,7 +83,7 @@ export function planKnotPaint(input: KnotPaintInput): KnotPaintPlan {
     computeRibbonStrokeLayers(stroke, ribbonWidth, { strand: color, ink: inkColor, halo: haloColor });
   return {
     strands: input.strandIds.map((id) => layersFor(colorById.get(id)!)),
-    halo: { color: haloColor, width: ribbonWidth + 2 * input.crossingGap },
+    halo: { color: haloColor, width: haloWidth(stroke, ribbonWidth, input.crossingGap) },
     bridges: input.bridgeOverStrandIds.map((id) => layersFor(colorById.get(id) ?? inkColor)),
   };
 }

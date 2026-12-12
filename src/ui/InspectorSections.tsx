@@ -80,6 +80,7 @@ const RIBBON_STYLE_OPTIONS: readonly { readonly id: RibbonStyle; readonly label:
   { id: "solid", label: "Solid" },
   { id: "outlined", label: "Outlined" },
   { id: "double", label: "Double" },
+  { id: "interlaced", label: "Interlaced" },
 ];
 
 function FitWidthControl({ ctx }: SectionProps) {
@@ -189,6 +190,7 @@ export function RibbonSection({ ctx }: SectionProps) {
         <Segmented
           label="Ribbon Style"
           options={RIBBON_STYLE_OPTIONS}
+          columns={2}
           value={stroke.ribbonStyle}
           onChange={(ribbonStyle) => ctx.doc.getState().setRibbonStroke({ ribbonStyle })}
         />
@@ -230,7 +232,7 @@ export function RibbonSection({ ctx }: SectionProps) {
           </>
         )}
 
-        {stroke.ribbonStyle === "double" && (
+        {(stroke.ribbonStyle === "double" || stroke.ribbonStyle === "interlaced") && (
           <SliderRow
             label="Inner Gap Ratio"
             min={0.05}

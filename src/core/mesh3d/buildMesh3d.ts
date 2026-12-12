@@ -1,6 +1,8 @@
 import { resolveRibbonParams } from "../curves/index.ts";
+import { buildInterlacedRailGeometry } from "../ribbon/index.ts";
 import type { KnotGeometry } from "../ribbon/index.ts";
 import { buildBaseplateMesh } from "./baseplate.ts";
+import { sweepInterlacedRailMeshes } from "./interlacedSweep.ts";
 import { getMeshQualityConfig, resolveExtrusion3dOptions } from "./params.ts";
 import { mergeBounds3d, resolveStrandZTargets, sweepStrandMeshes } from "./sweep.ts";
 import type { BoundingBox3d, Extrusion3dOptions, KnotMesh3d, StrandMesh3d } from "./types.ts";
@@ -25,12 +27,6 @@ export function buildKnotMesh3d(
   const qualityCfg = getMeshQualityConfig(resolved.quality);
   const radialSegments =
     resolved.profile === "dome" ? qualityCfg.domeSegments : qualityCfg.tubeSegments;
-  const zTargetsByStrand = resolveStrandZTargets(
-    geometry,
-    options?.topology,
-    resolved.weaveHeight,
-  );
-
   const railConfigs =
     resolved.ribbonStroke.ribbonStyle === "double"
       ? (() => {
@@ -44,6 +40,26 @@ export function buildKnotMesh3d(
         })()
       : [{ halfWidth: params.ribbonWidth * 0.5, uOffset: 0 }];
 
+  const interlacedShells =
+    resolved.ribbonStroke.ribbonStyle === "interlaced"
+      ? sweepInterlacedRailMeshes(
+          buildInterlacedRailGeometry(geometry, {
+            doubleGapRatio: resolved.ribbonStroke.doubleGapRatio,
+            cornerJoin: resolved.ribbonStroke.cornerJoin,
+            topology: options?.topology,
+          }),
+          resolved.thickness,
+          resolved.weaveHeight,
+          resolved.profile,
+          radialSegments,
+          qualityCfg,
+        )
+      : null;
+  const zTargetsByStrand =
+    interlacedShells === null
+      ? resolveStrandZTargets(geometry, options?.topology, resolved.weaveHeight)
+      : null;
+
   const strands: StrandMesh3d[] = [];
   let knotBounds: BoundingBox3d | null = null;
 
@@ -52,18 +68,19 @@ export function buildKnotMesh3d(
     if (strand.segments.length === 0) {
       continue;
     }
-    const zTargets = zTargetsByStrand.get(strand.strandId)!;
-    const shells = sweepStrandMeshes(
-      strand,
-      zTargets,
-      params.ribbonWidth,
-      resolved.thickness,
-      resolved.profile,
-      radialSegments,
-      qualityCfg,
-      railConfigs,
-      params.strandStyle === "straight",
-    );
+    const shells =
+      interlacedShells?.get(strand.strandId) ??
+      sweepStrandMeshes(
+        strand,
+        zTargetsByStrand!.get(strand.strandId)!,
+        params.ribbonWidth,
+        resolved.thickness,
+        resolved.profile,
+        radialSegments,
+        qualityCfg,
+        railConfigs,
+        params.strandStyle === "straight",
+      );
     for (const shell of shells) {
       knotBounds = mergeBounds3d(knotBounds, shell.bounds);
     }

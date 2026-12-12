@@ -2,7 +2,8 @@ import type { StrandCurve } from "../curves/index.ts";
 import type { KnotTopology } from "../knot/index.ts";
 import {
   approxCubicBezierLength,
-  cubicBezierMaxDeviationSq,
+  clamp,
+  collectFlatParams,
   cubicBezierTangent,
   evalCubicBezier,
   evalCubicBezierDerivative,
@@ -23,16 +24,18 @@ interface Vec3 {
   readonly z: number;
 }
 
-interface SpanSample {
+export interface SpanSample {
   readonly x: number;
   readonly y: number;
   readonly z: number;
   readonly tx: number;
   readonly ty: number;
   readonly tz: number;
+  /** Forward shift of the cross-section per unit of lateral offset; 0 when omitted. */
+  readonly skew?: number;
 }
 
-interface SweepRing {
+export interface SweepRing {
   readonly cx: number;
   readonly cy: number;
   readonly cz: number;
@@ -53,10 +56,6 @@ const MAX_ADAPTIVE_DEPTH = 8;
 const CORNER_COS_THRESHOLD = 1 - 1e-4;
 const MITER_MAX_ANGLE_RAD = (115 * Math.PI) / 180;
 const MIN_WIDTH_SCALE = 0.04;
-
-function clamp(v: number, min: number, max: number): number {
-  return v < min ? min : v > max ? max : v;
-}
 
 export function computeBounds3d(positions: Float32Array): BoundingBox3d {
   let minX = Infinity;
@@ -160,24 +159,6 @@ export function resolveStrandZTargets(
   return result;
 }
 
-function collectAdaptiveT(
-  sub: CubicBezier,
-  t0: number,
-  t1: number,
-  tolSq: number,
-  depth: number,
-  outT: number[],
-): void {
-  if (depth >= MAX_ADAPTIVE_DEPTH || cubicBezierMaxDeviationSq(sub) <= tolSq) {
-    outT.push(t1);
-    return;
-  }
-  const { left, right } = splitCubicBezier(sub, 0.5);
-  const tMid = 0.5 * (t0 + t1);
-  collectAdaptiveT(left, t0, tMid, tolSq, depth + 1, outT);
-  collectAdaptiveT(right, tMid, t1, tolSq, depth + 1, outT);
-}
-
 /** The part `u0`..`u1` of one step's eased climb from `z0` to `z1` that a span covers. */
 interface SpanRamp {
   readonly z0: number;
@@ -231,7 +212,7 @@ function sampleSpan3d(
       piece = split.left;
       rem = split.right;
     }
-    collectAdaptiveT(piece, tStart, tEnd, tolSq, 0, tValues);
+    collectFlatParams(piece, tStart, tEnd, tolSq, MAX_ADAPTIVE_DEPTH, tValues);
   }
 
   const samples: SpanSample[] = new Array<SpanSample>(tValues.length);
@@ -281,13 +262,14 @@ function makeFrameFromTangent(sample: SpanSample, isMiter = false): SweepRing {
   const by = sample.tz * nx;
   const bz = sample.tx * ny - sample.ty * nx;
   const bLen = Math.hypot(bx, by, bz);
+  const skew = sample.skew ?? 0;
 
   return {
     cx: sample.x,
     cy: sample.y,
     cz: sample.z,
-    nx,
-    ny,
+    nx: nx + skew * ny,
+    ny: ny - skew * nx,
     bx: bLen > 1e-12 ? bx / bLen : 0,
     by: bLen > 1e-12 ? by / bLen : 0,
     bz: bLen > 1e-12 ? bz / bLen : 1,
@@ -477,7 +459,28 @@ function buildSweepRingsForStrand(
       quality.minSamplesPerSpan,
     );
   }
+  return buildSweepRingsForSpans(rawSpans, ribbonWidth, quality, {
+    planBends,
+    // Only a bend inside a step can sit on a slope, where rings lean toward the miter plane.
+    leanReaches: ramps.map((ramp) => (ramp.u0 > 0 ? halfThickness : 0)),
+  });
+}
 
+interface SweepBendOptions {
+  /** Plan all bends together, so that runs shorter than the ribbon is wide stay clean. */
+  readonly planBends?: boolean;
+  /** How far rings lean toward the miter plane at the bend starting each span. */
+  readonly leanReaches?: readonly number[];
+}
+
+/** Join consecutive spans of a closed sweep path, mitering or filleting the corners between them. */
+export function buildSweepRingsForSpans(
+  rawSpans: readonly (readonly SpanSample[])[],
+  ribbonWidth: number,
+  quality: MeshQualityConfig,
+  { planBends = false, leanReaches = [] }: SweepBendOptions = {},
+): SweepRing[] {
+  const n = rawSpans.length;
   const maxLateralReach = ribbonWidth * 0.5;
   const spanLengths = rawSpans.map(spanArcLength);
   const bends = rawSpans.map((_, j) => bendAt(rawSpans, j));
@@ -524,8 +527,7 @@ function buildSweepRingsForStrand(
       const planeX = ring.ny / lateralLen;
       const planeY = -ring.nx / lateralLen;
       const planeEps = 1e-4 * ribbonWidth;
-      // Only a bend inside a step can sit on a slope, where rings lean toward the miter plane.
-      const leanReach = ramps[j]!.u0 > 0 ? halfThickness : 0;
+      const leanReach = leanReaches[j] ?? 0;
       const isClear = (pt: SpanSample, travel: 1 | -1): boolean => {
         const frame = makeFrameFromTangent(pt);
         const ahead = travel * ((pt.x - ring.cx) * planeX + (pt.y - ring.cy) * planeY);
@@ -643,7 +645,7 @@ function buildSweepRingsForStrand(
   return rings;
 }
 
-function sweepRingsWithProfile(
+export function sweepRingsWithProfile(
   rings: readonly SweepRing[],
   profile: readonly ProfileVertex2d[],
   uOffset: number,

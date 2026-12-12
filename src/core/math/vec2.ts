@@ -45,7 +45,7 @@ export function lenSq(v: Vec2): number {
 
 /** Euclidean length of a vector. */
 export function len(v: Vec2): number {
-  return Math.hypot(v.x, v.y);
+  return Math.sqrt(lenSq(v));
 }
 
 /** Unit vector in the direction of v, or { x: 0, y: 0 } for zero/sub-epsilon vectors. */
@@ -94,5 +94,5 @@ export function distSq(a: Vec2, b: Vec2): number {
 
 /** Euclidean distance between two points. */
 export function dist(a: Vec2, b: Vec2): number {
-  return Math.hypot(b.x - a.x, b.y - a.y);
+  return Math.sqrt(distSq(a, b));
 }

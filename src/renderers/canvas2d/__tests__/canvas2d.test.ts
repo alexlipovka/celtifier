@@ -5,11 +5,14 @@ import {
   STRAND_PALETTES,
   bridgeSegments,
   buildKnotGeometry,
+  computeRailMetrics,
   generateMatrixMesh,
   generatePerspectiveMesh,
+  generatePrimeKnotMesh,
   meshToProjectData,
   solveKnot,
 } from "../../../core/index.ts";
+import { exportProjectSvg } from "../../../editor/exportController.ts";
 import { createInitialProject } from "../../../editor/pipeline.ts";
 import { withProjectEdgeChirality } from "../../../editor/projectEdits.ts";
 import { screenToWorld } from "../../../editor/tools/coords.ts";
@@ -17,12 +20,12 @@ import { EditorToolController } from "../../../editor/tools/toolController.ts";
 import { DEFAULT_IMAGE_GENERATOR_OPTIONS, applyImageGenerator, createEditorContext } from "../../../editor/index.ts";
 import type { ReferenceImage } from "../../../editor/index.ts";
 import { createCoonsDraft } from "../../../editor/transientStore.ts";
-import { Canvas2DPathCache, buildKnotPaths } from "../pathCache.ts";
+import { Canvas2DPathCache, buildInterlacedKnotPaths, buildKnotPaths } from "../pathCache.ts";
 import { Canvas2DRenderer } from "../renderer.ts";
 import { ViewportController } from "../viewportController.ts";
 
 interface PathCommand {
-  readonly op: "moveTo" | "bezierCurveTo" | "closePath";
+  readonly op: "moveTo" | "lineTo" | "bezierCurveTo" | "closePath";
   readonly args: readonly number[];
 }
 
@@ -31,6 +34,10 @@ class FakePath2D {
 
   moveTo(x: number, y: number): void {
     this.commands.push({ op: "moveTo", args: [x, y] });
+  }
+
+  lineTo(x: number, y: number): void {
+    this.commands.push({ op: "lineTo", args: [x, y] });
   }
 
   bezierCurveTo(
@@ -123,6 +130,47 @@ describe("Canvas2DPathCache", () => {
     const cached2 = cache.getPaths(derived2);
     expect(cached2).not.toBe(cached1);
     expect(cached2.geometryVersion).toBe(derived2.geometryVersion);
+  });
+
+  test("builds interlaced rail and bridge Path2Ds and caches by (geometryVersion, doubleGapRatio, cornerJoin)", () => {
+    const ctx = createEditorContext(createInitialProject());
+    const cache = new Canvas2DPathCache();
+    const derived1 = ctx.doc.getState().getDerived();
+
+    const pure = buildInterlacedKnotPaths(derived1.geometry, 0.4, "round");
+    expect(pure.rails).toHaveLength(2 * derived1.geometry.strands.length);
+    expect(pure.bridges).toHaveLength(4 * derived1.geometry.bridges.length);
+    const railCmds = (pure.rails[0]!.path as unknown as FakePath2D).commands;
+    expect(railCmds[0]!.op).toBe("moveTo");
+    expect(railCmds.some((c) => c.op === "lineTo")).toBe(true);
+    expect(railCmds.at(-1)).toEqual({ op: "closePath", args: [] });
+    const bridgeCmds = (pure.bridges[0]!.path as unknown as FakePath2D).commands;
+    expect(bridgeCmds[0]!.op).toBe("moveTo");
+    expect(bridgeCmds.some((c) => c.op === "lineTo")).toBe(true);
+    expect(bridgeCmds.at(-1)!.op).not.toBe("closePath");
+
+    const cached1 = cache.getInterlacedPaths(derived1, 0.4, "round");
+    expect(cached1.geometryVersion).toBe(derived1.geometryVersion);
+    expect(cached1.doubleGapRatio).toBe(0.4);
+    expect(cached1.cornerJoin).toBe("round");
+    expect(cache.getInterlacedPaths({ ...derived1 }, 0.4, "round")).toBe(cached1);
+
+    const diffGap = cache.getInterlacedPaths(derived1, 0.5, "round");
+    expect(diffGap).not.toBe(cached1);
+    expect(diffGap.doubleGapRatio).toBe(0.5);
+
+    const diffJoin = cache.getInterlacedPaths(derived1, 0.5, "miter");
+    expect(diffJoin).not.toBe(diffGap);
+    expect(diffJoin.cornerJoin).toBe("miter");
+
+    ctx.doc.getState().setRibbonParams({ ribbonWidth: 20 });
+    const derived2 = ctx.doc.getState().getDerived();
+    const diffGeom = cache.getInterlacedPaths(derived2, 0.5, "miter");
+    expect(diffGeom).not.toBe(diffJoin);
+    expect(diffGeom.geometryVersion).toBe(derived2.geometryVersion);
+
+    cache.clear();
+    expect(cache.getInterlacedPaths(derived2, 0.5, "miter")).not.toBe(diffGeom);
   });
 
   test("draws a bridge round a bend in a straight over-strand", () => {
@@ -1058,6 +1106,140 @@ describe("Canvas2DRenderer", () => {
       expect(
         calls.some((c) => c.op === "stroke" && (c.state.strokeStyle === "#d97706" || c.state.strokeStyle === "#dc2626")),
       ).toBe(false);
+
+      renderer.dispose();
+    } finally {
+      globalThis.requestAnimationFrame = origRaf;
+    }
+  });
+
+  test("canvas strokes the same interlaced paths, colors and widths as the visual SVG export", () => {
+    const mesh = generatePrimeKnotMesh({ knot: "5_2", size: 300 });
+    const ctx = createEditorContext(meshToProjectData(mesh, { ...DEFAULT_RIBBON_PARAMS, ribbonWidth: 12 }));
+    ctx.ui.getState().setShowGrid(false);
+    ctx.ui.getState().setShowMeshOverlay(false);
+    ctx.doc.getState().setProjectStyle({ colorMode: "palette" });
+    ctx.doc.getState().setRibbonStroke({ ribbonStyle: "interlaced" });
+
+    const { canvas, calls } = createMockCanvas(800, 600);
+    const renderer = new Canvas2DRenderer(canvas, ctx);
+    const doc = ctx.doc.getState();
+    const crossPair = doc.project.edgeStates.find((e) => e.state === "cross")!.vertices;
+    const edits = [
+      () => {},
+      () => doc.setRibbonStroke({ doubleGapRatio: 0.55 }),
+      () => doc.setRibbonStroke({ cornerJoin: "miter" }),
+      () => doc.setRibbonParams({ crossingGap: 1, cornerStyle: "sharp" }),
+      () => doc.setProject(withProjectEdgeChirality(ctx.doc.getState().project, crossPair, "right")),
+    ];
+    for (const edit of edits) {
+      edit();
+      calls.length = 0;
+      renderer.renderNow();
+      const painted = calls
+        .filter((c) => c.op === "stroke" && c.args[0] instanceof FakePath2D)
+        .map((c) => ({
+          color: c.state.strokeStyle,
+          width: c.state.lineWidth,
+          points: (c.args[0] as unknown as FakePath2D).commands.flatMap((cmd) => cmd.args),
+        }));
+      const exported = [...exportProjectSvg(ctx).matchAll(/ d="([^"]+)".* stroke="([^"]+)" stroke-width="([^"]+)"/g)];
+      expect(painted).toHaveLength(exported.length);
+      painted.forEach((stroke, i) => {
+        const [, d, color, width] = exported[i]!;
+        expect(stroke.color).toBe(color!);
+        expect(stroke.width).toBeCloseTo(Number(width), 3);
+        const points = d!.match(/-?[\d.]+(?:e-?\d+)?/g)!.map(Number);
+        expect(points).toHaveLength(stroke.points.length);
+        expect(Math.max(...points.map((v, k) => Math.abs(v - stroke.points[k]!)))).toBeLessThan(1e-3);
+      });
+    }
+    renderer.dispose();
+  });
+
+  test("renders interlaced ribbons with rail widths, two-pass bridges, highlight dimming, and Coons staging preview", () => {
+    const origRaf = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = (() => 1) as unknown as typeof requestAnimationFrame;
+    try {
+      const mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 120, height: 120, margin: 0 });
+      const ctx = createEditorContext(meshToProjectData(mesh, { ...DEFAULT_RIBBON_PARAMS, ribbonWidth: 10, crossingGap: 3 }));
+      ctx.ui.getState().setShowGrid(false);
+      ctx.ui.getState().setShowMeshOverlay(false);
+      ctx.doc.getState().setProjectStyle({ colorMode: "palette" });
+      ctx.doc.getState().setRibbonStroke({ ribbonStyle: "interlaced", doubleGapRatio: 0.4, cornerJoin: "miter" });
+
+      const derived = ctx.doc.getState().getDerived();
+      const metrics = computeRailMetrics(10, 0.4, 3);
+      const expectedHaloWidth = metrics.railWidth + 2 * metrics.effectiveGap;
+      expect(derived.geometry.strands).toHaveLength(2);
+      expect(derived.geometry.bridges).toHaveLength(4);
+
+      const { canvas, calls } = createMockCanvas(800, 600);
+      const renderer = new Canvas2DRenderer(canvas, ctx);
+      const pathStrokes = () => calls.filter((c) => c.op === "stroke" && c.args[0] instanceof FakePath2D);
+
+      calls.length = 0;
+      renderer.renderNow();
+      const baseStrokes = pathStrokes();
+      // 2 rails/strand (4) + 4 halos/bridge (16) + 4 bridge rails/bridge (16) = 36
+      expect(baseStrokes).toHaveLength(4 + 16 + 16);
+      const railStrokes = baseStrokes.slice(0, 4);
+      const haloStrokes = baseStrokes.slice(4, 20);
+      const bridgeStrokes = baseStrokes.slice(20);
+      for (const s of railStrokes) {
+        expect(s.state.lineCap).toBe("round");
+        expect(s.state.lineJoin).toBe("miter");
+        expect(s.state.miterLimit).toBe(2.5);
+        expect(s.state.lineWidth).toBeCloseTo(metrics.railWidth, 8);
+      }
+      for (const s of haloStrokes) {
+        expect(s.state.lineCap).toBe("butt");
+        expect(s.state.lineWidth).toBeCloseTo(expectedHaloWidth, 8);
+        expect(s.state.strokeStyle).toBe("#f8fafc");
+      }
+      for (const s of bridgeStrokes) {
+        expect(s.state.lineCap).toBe("butt");
+        expect(s.state.lineWidth).toBeCloseTo(metrics.railWidth, 8);
+      }
+
+      ctx.ui.getState().setActiveTool("select");
+      ctx.ui.getState().setPinnedStrandId(derived.geometry.strands[0]!.strandId);
+      calls.length = 0;
+      renderer.renderNow();
+      const hlStrokes = pathStrokes();
+      expect(hlStrokes).toHaveLength(4 + 1 + 16 + 16);
+      expect(hlStrokes[0]!.state.globalAlpha).toBe(1);
+      expect(hlStrokes[1]!.state.globalAlpha).toBe(1);
+      expect(hlStrokes[2]!.state.globalAlpha).toBe(0.22);
+      expect(hlStrokes[3]!.state.globalAlpha).toBe(0.22);
+      const centerlineStroke = hlStrokes[4]!;
+      expect(centerlineStroke.state.lineWidth).toBe(2.2);
+      expect(centerlineStroke.state.globalAlpha).toBe(1);
+      expect((centerlineStroke.args[0] as unknown as FakePath2D).commands.some((c) => c.op === "bezierCurveTo")).toBe(true);
+      const hlBridgeStrokes = hlStrokes.slice(21);
+      expect(hlBridgeStrokes.some((s) => s.state.globalAlpha === 0.22)).toBe(true);
+      expect(hlBridgeStrokes.some((s) => s.state.globalAlpha === 1)).toBe(true);
+
+      ctx.transient.getState().setCoonsDraft(createCoonsDraft("rectangle", 2, 2));
+      calls.length = 0;
+      renderer.renderNow();
+      const dim = calls.find((c) => c.op === "fillRect" && c.state.globalAlpha < 1)!;
+      const previewStrokes = calls
+        .slice(calls.indexOf(dim))
+        .filter((c) => c.op === "stroke" && c.args[0] instanceof FakePath2D);
+      // 2x2 Coons rectangle has 2 strands and 4 crossings -> 4 rails + 16 halos + 16 bridge rails = 36
+      expect(previewStrokes).toHaveLength(36);
+      expect(previewStrokes[0]!.state.lineWidth).toBeCloseTo(metrics.railWidth, 8);
+
+      ctx.doc.getState().setRibbonStroke({ doubleGapRatio: 0.6 });
+      const newMetrics = computeRailMetrics(10, 0.6, 3);
+      calls.length = 0;
+      renderer.renderNow();
+      const dim2 = calls.find((c) => c.op === "fillRect" && c.state.globalAlpha < 1)!;
+      const updatedPreviewStrokes = calls
+        .slice(calls.indexOf(dim2))
+        .filter((c) => c.op === "stroke" && c.args[0] instanceof FakePath2D);
+      expect(updatedPreviewStrokes[0]!.state.lineWidth).toBeCloseTo(newMetrics.railWidth, 8);
 
       renderer.dispose();
     } finally {

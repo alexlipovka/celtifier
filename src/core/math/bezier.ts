@@ -150,6 +150,25 @@ export function cubicBezierMaxDeviationSq(b: CubicBezier): number {
   return 0.5625 * Math.max(d1x * d1x + d1y * d1y, d2x * d2x + d2y * d2y);
 }
 
+/** Append the parameters that split `b`, the part of a curve over [t0, t1], into pieces within the squared tolerance. */
+export function collectFlatParams(
+  b: CubicBezier,
+  t0: number,
+  t1: number,
+  tolSq: number,
+  maxDepth: number,
+  out: number[],
+): void {
+  if (maxDepth <= 0 || cubicBezierMaxDeviationSq(b) <= tolSq) {
+    out.push(t1);
+    return;
+  }
+  const { left, right } = splitCubicBezier(b, 0.5);
+  const tMid = 0.5 * (t0 + t1);
+  collectFlatParams(left, t0, tMid, tolSq, maxDepth - 1, out);
+  collectFlatParams(right, tMid, t1, tolSq, maxDepth - 1, out);
+}
+
 /** Approximate the arc length of a cubic Bezier curve by uniform polyline subdivision. */
 export function approxCubicBezierLength(b: CubicBezier, steps: number = 32): number {
   const n = Math.max(1, Math.floor(steps));

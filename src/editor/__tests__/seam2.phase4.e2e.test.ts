@@ -175,6 +175,61 @@ describe("Seam 2 Phase 4 E2E — lazy fabrication cache & Fabrication SVG export
       filledSvg,
     );
   });
+
+  test("interlaced ribbonStyle, doubleGapRatio, and cornerJoin invalidate fabrication cache and restore on undo/redo", () => {
+    const ctx = createEditorContext(createInitialProject());
+    applyGenerator(ctx, "matrix", { rows: 2, cols: 2, width: 160, height: 160 });
+    let spyBuilds = 0;
+    const spyCache = new FabricationOutlineCache((geometry, options) => {
+      spyBuilds += 1;
+      return buildKnotFabricationOutlines(geometry, options);
+    });
+
+    const solidOutlines = spyCache.getOutlines(ctx.doc.getState().getDerived());
+    expect(spyBuilds).toBe(1);
+    expect(solidOutlines.options.ribbonStroke.ribbonStyle).toBe("solid");
+
+    ctx.doc.getState().setRibbonStroke({ ribbonStyle: "interlaced", doubleGapRatio: 0.35 });
+    const interlacedOutlines = spyCache.getOutlines(ctx.doc.getState().getDerived());
+    expect(spyBuilds).toBe(2);
+    expect(interlacedOutlines).not.toBe(solidOutlines);
+    expect(interlacedOutlines.options.ribbonStroke.ribbonStyle).toBe("interlaced");
+    expect(interlacedOutlines.options.ribbonStroke.doubleGapRatio).toBe(0.35);
+
+    // Style-only change reuses cache
+    ctx.doc.getState().setProjectStyle({ inkColor: "#112233" });
+    expect(spyCache.getOutlines(ctx.doc.getState().getDerived())).toBe(interlacedOutlines);
+    expect(spyBuilds).toBe(2);
+
+    // Updating doubleGapRatio or cornerJoin invalidates cache
+    ctx.doc.getState().setRibbonStroke({ doubleGapRatio: 0.5 });
+    const widerGapOutlines = spyCache.getOutlines(ctx.doc.getState().getDerived());
+    expect(spyBuilds).toBe(3);
+    expect(widerGapOutlines).not.toBe(interlacedOutlines);
+    expect(widerGapOutlines.options.ribbonStroke.doubleGapRatio).toBe(0.5);
+
+    const miterOutlines = spyCache.getOutlines(ctx.doc.getState().getDerived(), { cornerJoin: "miter" });
+    expect(spyBuilds).toBe(4);
+    expect(miterOutlines.options.cornerJoin).toBe("miter");
+
+    // DocumentStore.getFabricationOutlines reflects undo/redo across interlaced edits
+    const docBeforeUndo = ctx.doc.getState().getFabricationOutlines();
+    expect(docBeforeUndo.options.ribbonStroke.ribbonStyle).toBe("interlaced");
+    expect(docBeforeUndo.options.ribbonStroke.doubleGapRatio).toBe(0.5);
+
+    ctx.doc.getState().undo();
+    const docAfterGapUndo = ctx.doc.getState().getFabricationOutlines();
+    expect(docAfterGapUndo.options.ribbonStroke.ribbonStyle).toBe("interlaced");
+    expect(docAfterGapUndo.options.ribbonStroke.doubleGapRatio).toBe(0.35);
+
+    // The ink colour change sits between the two ribbon stroke edits on the undo stack.
+    ctx.doc.getState().undo();
+    ctx.doc.getState().undo();
+    expect(ctx.doc.getState().getFabricationOutlines().options.ribbonStroke.ribbonStyle).toBe("solid");
+
+    ctx.doc.getState().redo();
+    expect(ctx.doc.getState().getFabricationOutlines().options.ribbonStroke.ribbonStyle).toBe("interlaced");
+  });
 });
 
 describe("Seam 2 Phase 4 E2E — showFabricationOutlines, extrusion3d & viewMode persistence", () => {

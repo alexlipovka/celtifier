@@ -24,6 +24,8 @@ export {
   resolveRibbonStrokeStyle,
   resolveStrandColor,
 } from "./params.ts";
+export { computeRailMetrics } from "./railMetrics.ts";
+export type { RailMetrics } from "./railMetrics.ts";
 export type {
   ColorMode,
   CornerJoin,

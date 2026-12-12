@@ -1,4 +1,4 @@
-export type RibbonStyle = "solid" | "outlined" | "double";
+export type RibbonStyle = "solid" | "outlined" | "double" | "interlaced";
 export type CornerJoin = "round" | "miter";
 
 export interface RibbonStrokeStyle {

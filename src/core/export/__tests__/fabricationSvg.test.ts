@@ -3,7 +3,9 @@ import { buildKnotFabricationOutlines } from "../../fabrication/index.ts";
 import { generateMatrixMesh } from "../../generators/index.ts";
 import { exportToFabricationSvg as exportFromCoreIndex } from "../../index.ts";
 import { solveKnot } from "../../knot/index.ts";
-import { buildKnotGeometry } from "../../ribbon/index.ts";
+import { add, normalize, pointInPolygon, scale, sub } from "../../math/index.ts";
+import type { Vec2 } from "../../math/index.ts";
+import { buildInterlacedRailGeometry, buildKnotGeometry } from "../../ribbon/index.ts";
 import { getPaletteColors, resolveProjectStyle } from "../../style/index.ts";
 import { exportToFabricationSvg } from "../index.ts";
 
@@ -35,6 +37,10 @@ function attr(tag: string, name: string): string {
   const m = tag.match(new RegExp(`\\s${name}="([^"]*)"`));
   expect(m).not.toBeNull();
   return m![1]!;
+}
+
+function parseLoop(d: string): Vec2[] {
+  return [...d.matchAll(/[ML] (\S+) (\S+)/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) }));
 }
 
 function loopSegmentSignatureCount(d: string): Map<string, number> {
@@ -247,6 +253,40 @@ describe("exportToFabricationSvg — ribbon styles, appearance, joins & silhouet
     expect(s0Paths.length).toBeGreaterThan(0);
     for (const p of s0Paths) {
       expect(attr(p, "class")).toBe("contour-rails");
+    }
+  });
+
+  test("interlaced rail cuts reach both hairline and filled SVG paths", () => {
+    const { topology, geometry } = buildGridGeometry();
+    const ribbonStroke = { ribbonStyle: "interlaced", doubleGapRatio: 0.4 } as const;
+    const { metrics, rails } = buildInterlacedRailGeometry(geometry, { ...ribbonStroke, topology });
+
+    for (const [appearance, className] of [
+      ["hairline", "hairline-cut"],
+      ["filled", "contour-rails"],
+    ] as const) {
+      const svg = exportToFabricationSvg(geometry, { appearance, ribbonStroke, topology });
+      const loops = geometry.strands.flatMap((strand) =>
+        strandGroupPaths(svg, strand.strandId).map((tag) => {
+          expect(attr(tag, "class")).toBe(className);
+          return parseLoop(attr(tag, "d"));
+        }),
+      );
+      // Four base crossings, each a 2x2 weave with one cut per sub-crossing.
+      expect(loops.length).toBe(16);
+
+      const beside = metrics.railHalfWidth + 0.5 * metrics.effectiveGap;
+      for (const rail of rails) {
+        for (const crossing of rail.subCrossings) {
+          const i = rail.arcLengths.findLastIndex((s) => s <= crossing.arcLen);
+          const a = rail.points[i]!;
+          const b = rail.points[(i + 1) % rail.points.length]!;
+          const step = scale(normalize(sub(b, a)), beside / crossing.sinCross);
+          for (const pt of [add(crossing.point, step), sub(crossing.point, step)]) {
+            expect(loops.some((loop) => pointInPolygon(pt, loop))).toBe(crossing.parity === "over");
+          }
+        }
+      }
     }
   });
 
