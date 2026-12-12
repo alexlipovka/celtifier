@@ -3,6 +3,7 @@ import { useStore } from "zustand";
 import type { CoonsPatchPreset } from "../core/index.ts";
 import {
   DEFAULT_GENERATOR_OPTIONS,
+  DEFAULT_IMAGE_GENERATOR_OPTIONS,
   MAX_VERTEX_SNAP_RADIUS_PX,
   MIN_VERTEX_SNAP_RADIUS_PX,
   applyGenerator,
@@ -18,6 +19,7 @@ import {
   ChevronRightIcon,
   InspectorToggleIcon,
 } from "./Icons.tsx";
+import { ImageGeneratorControls } from "./ImageGeneratorControls.tsx";
 import { canMakeSingleStrand, makeSingleStrand } from "./inspectorActions.ts";
 import { NumberField, Segmented } from "./inspectorControls.tsx";
 import {
@@ -43,7 +45,7 @@ interface GeneratorOptionsState {
   hexagonal: GeneratorOptionsMap["hexagonal"];
 }
 
-type PatternKind = GeneratorKind | "coonsPatch";
+type PatternKind = GeneratorKind | "coonsPatch" | "image";
 
 const PATTERN_KINDS: readonly { readonly id: PatternKind; readonly label: string }[] = [
   { id: "matrix", label: "Matrix" },
@@ -51,6 +53,7 @@ const PATTERN_KINDS: readonly { readonly id: PatternKind; readonly label: string
   { id: "perspective", label: "Perspective" },
   { id: "hexagonal", label: "Hexagonal" },
   { id: "coonsPatch", label: "Coons Patch" },
+  { id: "image", label: "Image" },
 ];
 
 /** Matches the `max-width: 640px` phone layout in studio.css. */
@@ -80,6 +83,7 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
   const [generateOpen, setGenerateOpen] = useState(false);
   const [generatorKind, setGeneratorKind] = useState<PatternKind>("matrix");
   const [coonsSetup, setCoonsSetup] = useState<CoonsSetup>({ rows: 4, cols: 6, preset: "rectangle" });
+  const [imageOptions, setImageOptions] = useState(DEFAULT_IMAGE_GENERATOR_OPTIONS);
   const [genOptions, setGenOptions] = useState<GeneratorOptionsState>(() => ({
     matrix: { ...DEFAULT_GENERATOR_OPTIONS.matrix },
     polarRing: { ...DEFAULT_GENERATOR_OPTIONS.polarRing },
@@ -150,6 +154,9 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
       if (startCoonsStaging(ctx, coonsSetup).ok) {
         fitToView();
       }
+      return;
+    }
+    if (generatorKind === "image") {
       return;
     }
     const res = applyGenerator(ctx, generatorKind, genOptions[generatorKind]);
@@ -381,9 +388,18 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
                 </>
               )}
 
-              {coonsStaging ? (
-                <CoonsStagingControls ctx={ctx} onApplied={fitToView} />
-              ) : (
+              {generatorKind === "image" && (
+                <ImageGeneratorControls
+                  ctx={ctx}
+                  options={imageOptions}
+                  setOptions={setImageOptions}
+                  onApplied={fitToView}
+                />
+              )}
+
+              {coonsStaging && <CoonsStagingControls ctx={ctx} onApplied={fitToView} />}
+
+              {!coonsStaging && generatorKind !== "image" && (
                 <button
                   type="button"
                   className="studio-btn studio-btn-primary studio-btn-block"

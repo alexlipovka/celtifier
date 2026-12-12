@@ -131,7 +131,7 @@ interface SliderRowProps {
   readonly step: number;
   readonly decimals: number;
   readonly unit?: string;
-  readonly tx?: SliderTransaction;
+  readonly tx?: Pick<SliderTransaction, "start" | "finish">;
   readonly onChange: (value: number) => void;
 }
 

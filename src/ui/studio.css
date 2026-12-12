@@ -209,6 +209,11 @@
   width: 100%;
 }
 
+.studio-file-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .studio-pill-btn {
   height: 24px;
   padding: 0 8px;

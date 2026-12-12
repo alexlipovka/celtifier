@@ -1,6 +1,7 @@
 import { createStore } from "zustand/vanilla";
 import { createCoonsPatchPreset } from "../core/index.ts";
 import type { CoonsPatchControls, CoonsPatchPreset, EdgeState, Vec2 } from "../core/index.ts";
+import type { ReferenceImage } from "./referenceImage.ts";
 
 export interface CameraState {
   readonly x: number;
@@ -115,6 +116,8 @@ export interface TransientStoreState extends HoverState {
   readonly extrudeDraft: ExtrudeDraftState | null;
   readonly symmetryGizmoDrag: SymmetryGizmoDragState | null;
   readonly toolDrag: ToolDragState | null;
+  /** The image last chosen in the Image generator; gone after a page reload. */
+  readonly referenceImage: ReferenceImage | null;
   setCamera: (camera: CameraState) => void;
   setPointer: (pointerScreen: Vec2 | null, pointerWorld: Vec2 | null) => void;
   setLastPointerType: (lastPointerType: PointerKind) => void;
@@ -129,6 +132,7 @@ export interface TransientStoreState extends HoverState {
   setExtrudeDraft: (extrudeDraft: ExtrudeDraftState | null) => void;
   setSymmetryGizmoDrag: (symmetryGizmoDrag: SymmetryGizmoDragState | null) => void;
   setToolDrag: (toolDrag: ToolDragState | null) => void;
+  setReferenceImage: (referenceImage: ReferenceImage | null) => void;
   resetTransientInteractions: () => void;
 }
 
@@ -205,6 +209,7 @@ export function createTransientStore() {
     extrudeDraft: null,
     symmetryGizmoDrag: null,
     toolDrag: null,
+    referenceImage: null,
 
     setCamera: (camera) => set({ camera: assertValidCamera(camera) }),
     setPointer: (pointerScreen, pointerWorld) => set({ pointerScreen, pointerWorld }),
@@ -226,6 +231,7 @@ export function createTransientStore() {
     setExtrudeDraft: (extrudeDraft) => set({ extrudeDraft }),
     setSymmetryGizmoDrag: (symmetryGizmoDrag) => set({ symmetryGizmoDrag }),
     setToolDrag: (toolDrag) => set({ toolDrag }),
+    setReferenceImage: (referenceImage) => set({ referenceImage }),
     resetTransientInteractions: () =>
       set({
         hoveredVertexId: null,

@@ -16,7 +16,7 @@ bun start    # serve in production mode
 
 ## Features
 
-**Mesh generators**: Matrix, Polar Ring, Perspective, Hexagonal, and Coons Patch (Rectangle, Arch, Wave, Lens and Banner presets). Any mesh can be Catmull-Clark subdivided, with the boundary pinned at its corners or smoothed.
+**Mesh generators**: Matrix, Polar Ring, Perspective, Hexagonal, and Coons Patch (Rectangle, Arch, Wave, Lens and Banner presets). *Image* turns a picture into a mesh that is denser where the picture is darker, as Rings (Floyd-Steinberg dots as cells), Dots (dots joined as vertices) or Stipple (evenly spaced points joined as vertices). It updates live as you change its controls, with the picture shown faintly behind the mesh. Any mesh can be Catmull-Clark subdivided, with the boundary pinned at its corners or smoothed.
 
 **Tools**
 
@@ -56,7 +56,7 @@ Works with touch: toolbars collapse and stack on narrow screens.
 src/
   core/        pure geometry, with no UI dependencies
     mesh/        half-edge mesh, corner overrides, Catmull-Clark subdivision
-    generators/  matrix, polar ring, perspective, hexagonal, Coons patch
+    generators/  matrix, polar ring, perspective, hexagonal, Coons patch, image dithering
     knot/        knot solving: strands and over/under from edge states
     curves/      strand Bézier curves and corner styles
     ribbon/      ribbon outlines and crossing bridges

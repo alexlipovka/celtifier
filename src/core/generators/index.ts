@@ -22,3 +22,7 @@ export type {
   CoonsPatchPresetOptions,
   CoonsPatchValidation,
 } from "./coonsPatch.ts";
+export { IMAGE_MESH_STYLES, MAX_IMAGE_DETAIL, generateImageMesh } from "./image.ts";
+export type { ImageMeshOptions, ImageMeshStyle } from "./image.ts";
+export { DEFAULT_IMAGE_TONE, imageGridSize, rgbaToImageRaster } from "./imageField.ts";
+export type { ImageRaster, ImageToneOptions } from "./imageField.ts";

@@ -76,6 +76,7 @@ export interface UiPreferences {
   readonly gridSpacing: number;
   readonly showMeshOverlay: boolean;
   readonly showGrid: boolean;
+  readonly showReferenceImage: boolean;
   readonly showFabricationOutlines: boolean;
   readonly inspectorOpen: boolean;
   readonly toolRailOpen: boolean;
@@ -120,6 +121,7 @@ export interface UiStoreState extends UiPreferences {
   setShowMeshOverlay: (show: boolean) => void;
   toggleShowMeshOverlay: () => void;
   setShowGrid: (show: boolean) => void;
+  setShowReferenceImage: (show: boolean) => void;
   toggleShowGrid: () => void;
   setShowFabricationOutlines: (show: boolean) => void;
   toggleShowFabricationOutlines: () => void;
@@ -222,6 +224,7 @@ export function createUiStore() {
     gridSpacing: 25,
     showMeshOverlay: true,
     showGrid: true,
+    showReferenceImage: true,
     showFabricationOutlines: false,
     inspectorOpen: true,
     toolRailOpen: true,
@@ -256,6 +259,7 @@ export function createUiStore() {
     setShowMeshOverlay: (showMeshOverlay) => set({ showMeshOverlay }),
     toggleShowMeshOverlay: () => set((state) => ({ showMeshOverlay: !state.showMeshOverlay })),
     setShowGrid: (showGrid) => set({ showGrid }),
+    setShowReferenceImage: (showReferenceImage) => set({ showReferenceImage }),
     toggleShowGrid: () => set((state) => ({ showGrid: !state.showGrid })),
     setShowFabricationOutlines: (showFabricationOutlines) => set({ showFabricationOutlines }),
     toggleShowFabricationOutlines: () =>
@@ -303,6 +307,7 @@ export function createUiStore() {
         gridSpacing: s.gridSpacing,
         showMeshOverlay: s.showMeshOverlay,
         showGrid: s.showGrid,
+        showReferenceImage: s.showReferenceImage,
         showFabricationOutlines: s.showFabricationOutlines,
         inspectorOpen: s.inspectorOpen,
         toolRailOpen: s.toolRailOpen,
@@ -324,6 +329,7 @@ export function createUiStore() {
       }
       if (prefs.showMeshOverlay !== undefined) next.showMeshOverlay = prefs.showMeshOverlay;
       if (prefs.showGrid !== undefined) next.showGrid = prefs.showGrid;
+      if (prefs.showReferenceImage !== undefined) next.showReferenceImage = prefs.showReferenceImage;
       if (prefs.showFabricationOutlines !== undefined) {
         next.showFabricationOutlines = prefs.showFabricationOutlines;
       }
