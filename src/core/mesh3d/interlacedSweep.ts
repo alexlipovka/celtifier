@@ -6,6 +6,9 @@ import type { ArcLengthLoop, ArcSample, InterlacedKnotGeometry, InterlacedRailCu
 import type { EndCapStyle } from "../style/index.ts";
 import type { MeshQualityConfig } from "./params.ts";
 import { buildCrossSectionProfile } from "./profiles.ts";
+import { evalWave, type Plateau } from "./railWave.ts";
+import { separateRails, type RailWave } from "./separateRails.ts";
+import { countOverlaps } from "./shellOverlaps.ts";
 import { buildSweepRingsForSpans, sweepRingsWithProfile, type SpanSample, type SweepRing } from "./sweep.ts";
 import type { ExtrusionProfile, TriangleMesh } from "./types.ts";
 
@@ -17,20 +20,16 @@ const PLATEAU_MARGIN = 0.1;
 const MIN_RING_SPACING = 0.2;
 /** How far from a fold in a rail's edge its two sides may meet, in rail half-widths. */
 const MAX_FOLD_REACH = 12;
+/** Spacing of the points at which swept rails are checked for overlaps, in rail half-widths. */
+const OVERLAP_SPACING = 1 / 5;
+/** Share of the overlaps that moved heights may leave; a smaller gain could be chance. */
+const MAX_OVERLAP_LEFT = 0.95;
 
 /** One of the two rails that meet at a bridge. */
 interface RailPassage {
   readonly rail: InterlacedRailCurve;
   readonly arcLen: number;
   readonly parity: CrossingParity;
-}
-
-/** A stretch of rail held at one height while it crosses another; `skew` aligns it with that rail. */
-interface Plateau {
-  readonly start: number;
-  readonly end: number;
-  readonly z: number;
-  readonly skew: number;
 }
 
 interface RailVertex extends ArcSample {
@@ -100,13 +99,14 @@ function buildPlateaus(
     const lastEnd = Math.min(loopLen, last.s + last.reach * (1 + PLATEAU_MARGIN));
     const plateaus: Plateau[] = [];
     if (firstStart > 1e-6) {
-      plateaus.push({ start: 0, end: Math.min(firstStart * 0.25, firstStart), z: 0, skew: 0 });
+      plateaus.push({ start: 0, end: Math.min(firstStart * 0.25, firstStart), center: 0, z: 0, skew: 0 });
     }
     for (let i = 0; i < count; i++) {
       const c = crossings[i]!;
       plateaus.push({
         start: i === 0 ? firstStart : transitions[i - 1]!.end,
         end: i === count - 1 ? lastEnd : transitions[i]!.start,
+        center: c.s,
         z: c.z,
         skew: c.skew,
       });
@@ -115,6 +115,7 @@ function buildPlateaus(
       plateaus.push({
         start: Math.max(lastEnd, loopLen - (loopLen - lastEnd) * 0.25),
         end: loopLen,
+        center: loopLen,
         z: 0,
         skew: 0,
       });
@@ -136,33 +137,10 @@ function buildPlateaus(
   return crossings.map((c, i) => ({
     start: i > 0 ? transitions[i - 1]!.end : transitions[count - 1]!.end - loopLen,
     end: transitions[i]!.start,
+    center: c.s,
     z: c.z,
     skew: c.skew,
   }));
-}
-
-function evalWave(
-  plateaus: readonly Plateau[],
-  loopLen: number,
-  arcLen: number,
-  closed: boolean,
-): { z: number; skew: number } {
-  const count = plateaus.length;
-  if (count === 0) return { z: 0, skew: 0 };
-  const s = closed && arcLen < plateaus[0]!.start ? arcLen + loopLen : arcLen;
-  let i = count - 1;
-  while (i > 0 && plateaus[i]!.start > s) i--;
-  const from = plateaus[i]!;
-  if (s <= from.end) return { z: from.z, skew: from.skew };
-  if (!closed && i + 1 >= count) return { z: from.z, skew: from.skew };
-  const to = plateaus[(i + 1) % count]!;
-  const toStart = i + 1 < count ? to.start : to.start + loopLen;
-  if (toStart <= from.end + 1e-12) return { z: to.z, skew: to.skew };
-  const ease = 0.5 * (1 - Math.cos((Math.PI * (s - from.end)) / (toStart - from.end)));
-  return {
-    z: from.z + (to.z - from.z) * ease,
-    skew: from.skew + (to.skew - from.skew) * ease,
-  };
 }
 
 /** Arc lengths where the wave needs its own rings: plateau ends and steps along each transition. */
@@ -244,7 +222,7 @@ function spaceOutPoints({ points, arcLengths, loopLen, closed }: ArcLengthLoop, 
 }
 
 function buildRailVertices(
-  rail: InterlacedRailCurve,
+  rail: ArcLengthLoop,
   knots: readonly { readonly s: number; readonly endsSpan: boolean }[],
   minSpacing: number,
 ): RailVertex[] {
@@ -298,7 +276,7 @@ function buildRailVertices(
 }
 
 function buildRailSpans(
-  rail: InterlacedRailCurve,
+  rail: ArcLengthLoop,
   plateaus: readonly Plateau[],
   waveSteps: number,
   halfWidth: number,
@@ -418,25 +396,34 @@ export function sweepInterlacedRailMeshes(
     }
   }
 
-  const shells = new Map<string, TriangleMesh[]>();
-  for (const rail of interlaced.rails) {
-    const strandShells = shells.get(rail.strandId) ?? [];
-    shells.set(rail.strandId, strandShells);
-    if (rail.points.length < (rail.closed ? 3 : 2)) continue;
-    const plateaus = buildPlateaus(rail, railsByBridge, railHalfWidth, weaveHeight);
+  const sweep = ({ rail, plateaus }: RailWave): TriangleMesh | null => {
+    if (rail.points.length < (rail.closed ? 3 : 2)) return null;
     const spans = buildRailSpans(rail, plateaus, Math.max(6, quality.minSamplesPerSpan), railHalfWidth);
     const sweptRings = buildSweepRingsForSpans(spans, railWidth, quality, { closed: rail.closed });
     const rings = fanOutRings(sweptRings, railHalfWidth, rail.closed);
-    if (rings.length >= (rail.closed ? 3 : 2)) {
-      strandShells.push(
-        sweepRingsWithProfile(rings, section, 0, {
-          closed: rail.closed,
-          endCap,
-          profileKind: profile,
-          capSteps,
-        }),
-      );
-    }
+    if (rings.length < (rail.closed ? 3 : 2)) return null;
+    return sweepRingsWithProfile(rings, section, 0, { closed: rail.closed, endCap, profileKind: profile, capSteps });
+  };
+  const overlapsOf = (meshes: readonly (TriangleMesh | null)[]): number =>
+    countOverlaps(meshes.filter((mesh) => mesh !== null), railHalfWidth * OVERLAP_SPACING);
+
+  const waves = interlaced.rails.map((rail) => ({
+    rail,
+    plateaus: buildPlateaus(rail, railsByBridge, railHalfWidth, weaveHeight),
+  }));
+  let meshes = waves.map(sweep);
+  const separated = separateRails(waves, railHalfWidth, thickness, weaveHeight);
+  if (separated.some((wave, i) => wave !== waves[i])) {
+    // Moves are chosen on rails taken as flat bands, so they count only if the swept rails agree.
+    const moved = separated.map((wave, i) => (wave === waves[i] ? meshes[i]! : sweep(wave)));
+    if (overlapsOf(moved) < MAX_OVERLAP_LEFT * overlapsOf(meshes)) meshes = moved;
   }
+
+  const shells = new Map<string, TriangleMesh[]>();
+  interlaced.rails.forEach(({ strandId }, i) => {
+    const strandShells = shells.get(strandId) ?? [];
+    shells.set(strandId, strandShells);
+    if (meshes[i]) strandShells.push(meshes[i]);
+  });
   return shells;
 }
