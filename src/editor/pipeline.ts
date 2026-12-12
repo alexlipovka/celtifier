@@ -5,6 +5,7 @@ import {
   cubicBezierBounds,
   dist,
   evalCubicBezier,
+  findLinkOverlaps,
   generateMatrixMesh,
   meshToProjectData,
   pointToSegmentDistance,
@@ -22,8 +23,10 @@ import type {
   KnotGeometry,
   KnotInvariants,
   KnotTopology,
+  LinkOverlap,
   ProjectData,
   ProjectEdgeState,
+  ProjectLink,
   ProjectVertex,
   RibbonParams,
   ProjectVertexCornerOverride,
@@ -51,6 +54,8 @@ export interface DerivedKnotState {
   readonly geometry: KnotGeometry;
   readonly strandPolylines: readonly StrandPolyline[];
   readonly bounds: BoundingBox | null;
+  /** Links that run over something without a crossing there, which `invariants` cannot know about. */
+  readonly linkOverlaps: readonly LinkOverlap[];
   readonly meshVersion: number;
   readonly topologyVersion: number;
   readonly geometryVersion: number;
@@ -372,6 +377,33 @@ function applyDesiredVertexCorners(mesh: HalfEdgeMesh, desired: ReadonlyMap<stri
   );
 }
 
+type EdgeLinks = ReadonlyArray<readonly [string, string]>;
+
+function resolveDesiredLinks(mesh: HalfEdgeMesh, links: readonly ProjectLink[]): EdgeLinks {
+  const edgeIdOf = ([vA, vB]: VertexPair): string => {
+    const edge = mesh.findEdgeBetween(vA, vB);
+    if (!edge) {
+      throw new Error(`links entry references non-existent mesh edge [${vA}, ${vB}]`);
+    }
+    return edge.id;
+  };
+  return links.map(({ edges: [a, b] }) => [edgeIdOf(a), edgeIdOf(b)]);
+}
+
+function linksNeedUpdate(mesh: HalfEdgeMesh, desired: EdgeLinks): boolean {
+  return mesh.getLinks().length !== desired.length || desired.some(([a, b]) => mesh.getLinkedEdge(a) !== b);
+}
+
+function writeLinks(mesh: HalfEdgeMesh, links: EdgeLinks): void {
+  mesh.getLinks().forEach(([a]) => mesh.unlinkEdge(a));
+  for (const [a, b] of links) {
+    if (!mesh.isEdgeCut(a) || !mesh.isEdgeCut(b)) {
+      throw new Error(`Linked edges "${a}" and "${b}" must be cut`);
+    }
+    mesh.linkEdges(a, b);
+  }
+}
+
 function collectCoordUpdates(
   mesh: HalfEdgeMesh,
   vertices: readonly ProjectVertex[],
@@ -455,6 +487,7 @@ export class KnotPipeline {
         geometry,
         strandPolylines,
         bounds,
+        linkOverlaps: findLinkOverlaps(mesh, project.ribbon),
         meshVersion: this.meshVersion,
         topologyVersion: this.topologyVersion,
         geometryVersion: this.geometryVersion,
@@ -487,6 +520,14 @@ export class KnotPipeline {
       chiralityChanged = edgeStatesChanged || needsUpdate(prev.mesh, CHIRALITY_ATTRIBUTE, desiredChiralities);
     }
 
+    // Clearing a cut drops its link, so links are written again after any change to the cuts.
+    let desiredLinks: EdgeLinks | null = null;
+    let linksChanged = false;
+    if (project.links !== prev.project.links || cutsChanged) {
+      desiredLinks = resolveDesiredLinks(prev.mesh, project.links ?? []);
+      linksChanged = cutsChanged || linksNeedUpdate(prev.mesh, desiredLinks);
+    }
+
     // setEdgeState / setEdgeCut drops edge overrides off affected edges and vertex overrides left without a wall->wall corner.
     const edgeStatesPruneOverrides = edgeStatesChanged || cutsChanged;
 
@@ -510,6 +551,7 @@ export class KnotPipeline {
       !coordsChanged &&
       !edgeStatesChanged &&
       !cutsChanged &&
+      !linksChanged &&
       !chiralityChanged &&
       !cornersChanged &&
       !vertexCornersChanged &&
@@ -528,6 +570,7 @@ export class KnotPipeline {
 
     const prevEdgeStates = edgeStatesChanged ? snapshot(prev.mesh, EDGE_STATE_ATTRIBUTE) : [];
     const prevCuts = cutsChanged ? snapshot(prev.mesh, CUT_ATTRIBUTE) : [];
+    const prevLinks = linksChanged ? prev.mesh.getLinks() : null;
     const prevChiralities = chiralityChanged ? snapshot(prev.mesh, CHIRALITY_ATTRIBUTE) : [];
     const prevCorners = cornersChanged ? snapshot(prev.mesh, CORNER_ATTRIBUTE) : [];
     const prevVertexCorners = vertexCornersChanged ? snapshotVertexCorners(prev.mesh) : [];
@@ -546,6 +589,10 @@ export class KnotPipeline {
         applyDesired(prev.mesh, CUT_ATTRIBUTE, desiredCuts);
       }
 
+      if (linksChanged && desiredLinks !== null) {
+        writeLinks(prev.mesh, desiredLinks);
+      }
+
       if (chiralityChanged && desiredChiralities !== null) {
         applyDesired(prev.mesh, CHIRALITY_ATTRIBUTE, desiredChiralities);
       }
@@ -561,7 +608,7 @@ export class KnotPipeline {
       let topology = prev.topology;
       let invariants = prev.invariants;
       let nextTopologyVersion = this.topologyVersion;
-      if (edgeStatesChanged || cutsChanged || chiralityChanged) {
+      if (edgeStatesChanged || cutsChanged || linksChanged || chiralityChanged) {
         topology = solveKnot(prev.mesh);
         invariants = analyzeKnotInvariants(prev.mesh, topology);
         nextTopologyVersion += 1;
@@ -575,6 +622,7 @@ export class KnotPipeline {
 
       const geometry = buildKnotGeometry(prev.mesh, topology, project.ribbon);
       const { strandPolylines, bounds } = buildPolylinesAndBounds(geometry);
+      const linkOverlaps = findLinkOverlaps(prev.mesh, project.ribbon);
       // Seams do not affect the solve, so they are written last and need no rollback.
       if (desiredSeams !== null) {
         applyDesired(prev.mesh, SEAM_ATTRIBUTE, desiredSeams);
@@ -590,6 +638,7 @@ export class KnotPipeline {
         geometry,
         strandPolylines,
         bounds,
+        linkOverlaps,
         meshVersion: this.meshVersion,
         topologyVersion: this.topologyVersion,
         geometryVersion: this.geometryVersion,
@@ -604,6 +653,9 @@ export class KnotPipeline {
       }
       restore(prev.mesh, EDGE_STATE_ATTRIBUTE, prevEdgeStates);
       restore(prev.mesh, CUT_ATTRIBUTE, prevCuts);
+      if (prevLinks !== null) {
+        writeLinks(prev.mesh, prevLinks);
+      }
       restore(prev.mesh, CHIRALITY_ATTRIBUTE, prevChiralities);
       restore(prev.mesh, CORNER_ATTRIBUTE, prevCorners);
       writeVertexCorners(

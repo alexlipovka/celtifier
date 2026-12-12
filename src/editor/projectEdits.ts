@@ -49,14 +49,32 @@ export function withProjectEdgeState(project: ProjectData, pair: VertexPair, sta
   return pruneProjectVertexCornerOverrides(next, projectDataToMesh({ ...next, vertexCornerOverrides: [] }));
 }
 
+/** Cut the boundary edges `a` and `b` and join their free strand ends. */
+export function withProjectLink(project: ProjectData, a: VertexPair, b: VertexPair): ProjectData {
+  const cut = withProjectEdgeCut(withProjectEdgeCut(project, a, true), b, true);
+  return { ...cut, links: [...(cut.links ?? []), { edges: [a, b] }] };
+}
+
+/** Remove the link at edge `pair`, if any; both its edges stay cut. */
+export function withoutProjectLink(project: ProjectData, pair: VertexPair): ProjectData {
+  const links = (project.links ?? []).filter(({ edges }) => !edges.some((edge) => sameVertexPair(edge, pair)));
+  if (links.length === (project.links?.length ?? 0)) {
+    return project;
+  }
+  const { links: _removed, ...rest } = project;
+  return links.length > 0 ? { ...rest, links } : rest;
+}
+
 /**
- * Set (or clear with `false`) the `cut` flag on boundary edge `pair`.
+ * Set (or clear with `false`) the `cut` flag on boundary edge `pair`. Clearing it also removes a link there.
  * Cutting drops any wall corner override on `pair` and prunes vertex corner overrides left invalid.
  */
 export function withProjectEdgeCut(project: ProjectData, pair: VertexPair, cut: boolean): ProjectData {
   if (!cut) {
     const edgeStates = project.edgeStates.filter((entry) => !sameVertexPair(entry.vertices, pair));
-    return edgeStates.length === project.edgeStates.length ? project : { ...project, edgeStates };
+    return edgeStates.length === project.edgeStates.length
+      ? project
+      : withoutProjectLink({ ...project, edgeStates }, pair);
   }
   let found = false;
   let changed = false;

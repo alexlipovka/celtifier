@@ -32,6 +32,8 @@ bun start    # serve in production mode
 
 Other shortcuts: `F` fit to view, `M` toggle mesh overlay, `G` toggle grid, `Ctrl/Cmd+Z` undo, `Ctrl/Cmd+Shift+Z` or `Ctrl/Cmd+Y` redo, `Enter` / `Esc` / `Backspace` to finish, cancel or step back while drawing.
 
+**Cuts and links**: Two more Breakline modes work on boundary edges. *Cut* severs the strand that bounces off an edge, leaving two free ends. *Link* joins two edges, on the same piece or on separate ones: click one, then the other, and both cuts are made and their free ends run across as two parallel ribbons. `Esc` drops the first pick, and clicking a linked edge unlinks it. A link that would run over a face or another link is refused; if a later change makes one overlap, the spot is ringed and the knot is not identified until it is clear.
+
 **Stamping**: *Stamp from file* places a saved project on the canvas as a ghost. Drag it to move, or use its handles to rotate (`Shift` for 15° steps) and scale; it snaps to matching boundary edges. `R` rotates by 90°, `F` flips, `Enter` welds it in with walls along the shared edges and `Esc` cancels.
 
 **Capsules**: *Capsules* in the inspector keeps motifs in the browser. Save the current design under a name or add a project file, then stamp, rename or delete it from the list. The library is separate from the project, so undo, loading and reset leave it alone.

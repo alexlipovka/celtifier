@@ -54,6 +54,7 @@ const BREAKLINE_MODES: readonly { readonly id: BreaklineMode; readonly label: st
   { id: "corner", label: "Corner" },
   { id: "flip", label: "Flip" },
   { id: "cut", label: "Cut" },
+  { id: "link", label: "Link" },
 ];
 
 export function ToolRail({ ctx, getToolController }: ToolRailProps) {
@@ -180,7 +181,10 @@ export function ToolRail({ ctx, getToolController }: ToolRailProps) {
                 type="button"
                 className={`studio-pill-btn${active ? " is-active" : ""}`}
                 aria-pressed={active}
-                onClick={() => ctx.ui.getState().setBreaklineMode(mode.id)}
+                onClick={() => {
+                  ctx.transient.getState().setLinkStart(null);
+                  ctx.ui.getState().setBreaklineMode(mode.id);
+                }}
               >
                 {mode.label}
               </button>

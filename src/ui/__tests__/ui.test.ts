@@ -12,6 +12,7 @@ import {
   PRIME_KNOT_PRESETS,
   analyzeKnotInvariants,
   generateMatrixMesh,
+  generatePrimeKnotMesh,
   meshToProjectData,
 } from "../../core/index.ts";
 import {
@@ -530,6 +531,21 @@ describe("studioHelpers", () => {
         amphichiral: false,
       }),
     ).toBe("6\u2082");
+  });
+
+  test("formatKnotBadge does not name a knot whose links overlap", () => {
+    const trefoil = analyzeKnotInvariants(generatePrimeKnotMesh({ knot: "3_1" }));
+    expect(formatKnotBadge(trefoil, true)).toBe("1 strand · links overlap");
+    expect(formatKnotBadge(trefoil, false)).toBe("Trefoil (3\u2081)");
+  });
+
+  test("the Link mode hint asks for a second edge once the first is picked", () => {
+    const link = { activeTool: "breakline", drawMode: "quad", breaklineMode: "link", pinnedStrandId: null } as const;
+    expect(getToolHint(link)).toBe("Click two boundary edges to link them, or a linked one to unlink");
+    expect(getToolHint({ ...link, linkPicked: true })).toBe("Click a second boundary edge to link · Esc cancels");
+    expect(getToolHint({ ...link, linkPicked: true, input: "touch" })).toBe(
+      "Tap a second boundary edge to link · Tap the first again to cancel",
+    );
   });
 
   test("formatKnotBadge formats empty, classified, same-name, and unclassified knot/link badges", () => {

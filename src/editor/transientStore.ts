@@ -9,6 +9,7 @@ import type {
   RibbonPinch,
   StampPlacement,
   Vec2,
+  VertexPair,
 } from "../core/index.ts";
 import type { ReferenceImage } from "./referenceImage.ts";
 
@@ -171,6 +172,8 @@ export interface TransientStoreState extends HoverState {
   readonly coonsDraft: CoonsDraftState | null;
   readonly stampDraft: StampDraftState | null;
   readonly extrudeDraft: ExtrudeDraftState | null;
+  /** The edge picked first in Link mode, waiting for the second. */
+  readonly linkStart: VertexPair | null;
   readonly symmetryGizmoDrag: SymmetryGizmoDragState | null;
   readonly toolDrag: ToolDragState | null;
   readonly widthPinch: WidthPinchState | null;
@@ -190,6 +193,7 @@ export interface TransientStoreState extends HoverState {
   setCoonsDraft: (coonsDraft: CoonsDraftState | null) => void;
   setStampDraft: (stampDraft: StampDraftState | null) => void;
   setExtrudeDraft: (extrudeDraft: ExtrudeDraftState | null) => void;
+  setLinkStart: (linkStart: VertexPair | null) => void;
   setSymmetryGizmoDrag: (symmetryGizmoDrag: SymmetryGizmoDragState | null) => void;
   setToolDrag: (toolDrag: ToolDragState | null) => void;
   setWidthPinch: (widthPinch: WidthPinchState | null) => void;
@@ -270,6 +274,7 @@ export function createTransientStore() {
     coonsDraft: null,
     stampDraft: null,
     extrudeDraft: null,
+    linkStart: null,
     symmetryGizmoDrag: null,
     toolDrag: null,
     widthPinch: null,
@@ -295,6 +300,7 @@ export function createTransientStore() {
     setCoonsDraft: (coonsDraft) => set({ coonsDraft }),
     setStampDraft: (stampDraft) => set({ stampDraft }),
     setExtrudeDraft: (extrudeDraft) => set({ extrudeDraft }),
+    setLinkStart: (linkStart) => set({ linkStart }),
     setSymmetryGizmoDrag: (symmetryGizmoDrag) => set({ symmetryGizmoDrag }),
     setToolDrag: (toolDrag) => set({ toolDrag }),
     setWidthPinch: (widthPinch) => set({ widthPinch }),
@@ -312,6 +318,7 @@ export function createTransientStore() {
         coonsDraft: null,
         stampDraft: null,
         extrudeDraft: null,
+        linkStart: null,
         symmetryGizmoDrag: null,
         widthPinch: null,
       }),
