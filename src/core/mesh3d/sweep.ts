@@ -12,6 +12,7 @@ import {
 import type { CubicBezier, Vec2 } from "../math/index.ts";
 import { resolveBridgeSegmentIndices, stepCount, stepSegmentRange } from "../ribbon/index.ts";
 import type { KnotGeometry } from "../ribbon/index.ts";
+import type { EndCapStyle } from "../style/index.ts";
 import { miterSection, planBendSections } from "./bends.ts";
 import type { Bend, BendRun, BendSection } from "./bends.ts";
 import type { MeshQualityConfig } from "./params.ts";
@@ -133,7 +134,8 @@ export function resolveStrandZTargets(
 ): Map<string, number[]> {
   const result = new Map<string, number[]>();
   for (const strand of geometry.strands) {
-    result.set(strand.strandId, new Array<number>(strand.segments.length).fill(0));
+    const len = strand.closed ? strand.segments.length : strand.segments.length + 1;
+    result.set(strand.strandId, new Array<number>(len).fill(0));
   }
 
   if (weaveHeight === 0 || geometry.bridges.length === 0) {
@@ -148,11 +150,13 @@ export function resolveStrandZTargets(
 
     if (overSegmentIndex >= 0 && overStrand.segments.length > 0) {
       const overTargets = result.get(bridge.overStrandId)!;
-      overTargets[(overSegmentIndex + 1) % overStrand.segments.length] = weaveHeight;
+      const idx = overStrand.closed ? (overSegmentIndex + 1) % overStrand.segments.length : overSegmentIndex + 1;
+      overTargets[idx] = weaveHeight;
     }
     if (underSegmentIndex >= 0 && underStrand.segments.length > 0) {
       const underTargets = result.get(bridge.underStrandId)!;
-      underTargets[(underSegmentIndex + 1) % underStrand.segments.length] = -weaveHeight;
+      const idx = underStrand.closed ? (underSegmentIndex + 1) % underStrand.segments.length : underSegmentIndex + 1;
+      underTargets[idx] = -weaveHeight;
     }
   }
 
@@ -169,13 +173,13 @@ interface SpanRamp {
 
 /** Ramps per segment: each strand step climbs once, so a bent step shares its climb between its runs by length. */
 function buildSpanRamps(strand: StrandCurve, zTargets: readonly number[]): SpanRamp[] {
-  const { segments } = strand;
+  const { segments, closed } = strand;
   const n = segments.length;
   const ramps: SpanRamp[] = [];
   for (let step = 0; step < stepCount(strand); step++) {
     const [first, last] = stepSegmentRange(strand, step);
     const z0 = zTargets[first]!;
-    const z1 = zTargets[(last + 1) % n]!;
+    const z1 = closed ? zTargets[(last + 1) % n]! : zTargets[last + 1]!;
     const lengths = segments.slice(first, last + 1).map((seg) => approxCubicBezierLength(seg));
     const total = lengths.reduce((sum, l) => sum + l, 0);
     let covered = 0;
@@ -383,8 +387,11 @@ function toMiterRing({ center, lateral }: BendSection, z: number): SweepRing {
   return { cx: center.x, cy: center.y, cz: z, nx: lateral.x, ny: lateral.y, bx: 0, by: 0, bz: 1, isMiter: true, widthScale: 1 };
 }
 
-/** The bend at the start of span `j`, or null where the strand runs on smoothly. */
-function bendAt(rawSpans: readonly (readonly SpanSample[])[], j: number): Bend | null {
+/** The bend at the start of span `j`, or null where the strand runs on smoothly (never at open start). */
+function bendAt(rawSpans: readonly (readonly SpanSample[])[], j: number, closed: boolean): Bend | null {
+  if (!closed && j === 0) {
+    return null;
+  }
   const sIn = rawSpans[(j - 1 + rawSpans.length) % rawSpans.length]!;
   const endIn = sIn[sIn.length - 1]!;
   const startOut = rawSpans[j]![0]!;
@@ -412,9 +419,45 @@ function planStrandBends(
   bends: readonly (Bend | null)[],
   spanLengths: readonly number[],
   halfWidth: number,
+  closed: boolean,
 ): (BendSection | null)[] {
   const n = bends.length;
   const corners = bends.flatMap((bend, j) => (bend ? [j] : []));
+  if (corners.length === 0) {
+    return new Array<BendSection | null>(n).fill(null);
+  }
+  const sections = new Array<BendSection | null>(n).fill(null);
+  if (!closed) {
+    const sumRange = (from: number, to: number): number => {
+      let acc = 0;
+      for (let k = from; k < to; k++) acc += spanLengths[k]!;
+      return acc;
+    };
+    const virtualBends: (Bend | null)[] = [
+      ...corners.map((j) => (Math.acos(bendCos(bends[j]!)) <= MITER_MAX_ANGLE_RAD ? bends[j]! : null)),
+      null,
+    ];
+    const runs: BendRun[] = corners.map((j, i) => {
+      const startSpan = i === 0 ? 0 : corners[i - 1]!;
+      return {
+        length: sumRange(startSpan, j),
+        reservedAtStart: i === 0 ? 0 : FILLET_RESERVE_RATIO * spanLengths[startSpan]!,
+        reservedAtEnd: FILLET_RESERVE_RATIO * spanLengths[j - 1]!,
+      };
+    });
+    const lastCorner = corners[corners.length - 1]!;
+    runs.push({
+      length: sumRange(lastCorner, n),
+      reservedAtStart: FILLET_RESERVE_RATIO * spanLengths[lastCorner]!,
+      reservedAtEnd: 0,
+    });
+    const planned = planBendSections(virtualBends, runs, halfWidth);
+    corners.forEach((j, i) => {
+      sections[j] = planned[i]!;
+    });
+    return sections;
+  }
+
   const runs = corners.map((j, i): BendRun => {
     const prev = corners[(i - 1 + corners.length) % corners.length]!;
     let length = 0;
@@ -432,7 +475,6 @@ function planStrandBends(
     runs,
     halfWidth,
   );
-  const sections = new Array<BendSection | null>(n).fill(null);
   corners.forEach((j, i) => {
     sections[j] = planned[i]!;
   });
@@ -463,6 +505,7 @@ function buildSweepRingsForStrand(
     planBends,
     // Only a bend inside a step can sit on a slope, where rings lean toward the miter plane.
     leanReaches: ramps.map((ramp) => (ramp.u0 > 0 ? halfThickness : 0)),
+    closed: strand.closed,
   });
 }
 
@@ -471,20 +514,25 @@ interface SweepBendOptions {
   readonly planBends?: boolean;
   /** How far rings lean toward the miter plane at the bend starting each span. */
   readonly leanReaches?: readonly number[];
+  /** Whether the spans form a closed loop (default `true`). */
+  readonly closed?: boolean;
 }
 
-/** Join consecutive spans of a closed sweep path, mitering or filleting the corners between them. */
+/** Join consecutive spans of a sweep path, mitering or filleting the corners between them. */
 export function buildSweepRingsForSpans(
   rawSpans: readonly (readonly SpanSample[])[],
   ribbonWidth: number,
   quality: MeshQualityConfig,
-  { planBends = false, leanReaches = [] }: SweepBendOptions = {},
+  { planBends = false, leanReaches = [], closed = true }: SweepBendOptions = {},
 ): SweepRing[] {
   const n = rawSpans.length;
+  if (n === 0) {
+    return [];
+  }
   const maxLateralReach = ribbonWidth * 0.5;
   const spanLengths = rawSpans.map(spanArcLength);
-  const bends = rawSpans.map((_, j) => bendAt(rawSpans, j));
-  const planned = planBends ? planStrandBends(bends, spanLengths, maxLateralReach) : [];
+  const bends = rawSpans.map((_, j) => bendAt(rawSpans, j, closed));
+  const planned = planBends ? planStrandBends(bends, spanLengths, maxLateralReach, closed) : [];
 
   // Corner handling at each junction `j` (between end of span `j-1` and start of span `j`).
   const corners = bends.map((bend, j): CornerKind => {
@@ -514,11 +562,14 @@ export function buildSweepRingsForSpans(
   // Trim spans according to junction rules
   const trimmedSpans: SpanSample[][] = rawSpans.map((s) => s.slice());
   planned.forEach((section, j) => {
-    for (let k = j; section?.fansToNext && (k === j || !bends[k]); k = (k + 1) % n) {
+    for (let k = j; section?.fansToNext && (k === j || !bends[k]); ) {
       trimmedSpans[k] = [];
+      if (!closed && k + 1 >= n) break;
+      k = (k + 1) % n;
     }
   });
-  for (let j = 0; j < n; j++) {
+  const cornerStart = closed ? 0 : 1;
+  for (let j = cornerStart; j < n; j++) {
     const corner = corners[j]!;
     const prevIdx = (j - 1 + n) % n;
     if (corner.type === "miter") {
@@ -539,18 +590,21 @@ export function buildSweepRingsForSpans(
 
       /** Remove the samples next to the corner whose lateral envelope crosses the miter plane. */
       const trimRun = (travel: 1 | -1): void => {
-        for (let k = travel === 1 ? j : prevIdx, left = n; left > 0; k = (k + travel + n) % n, left--) {
+        for (let k = travel === 1 ? j : prevIdx, left = n; left > 0; left--) {
           const span = trimmedSpans[k]!;
-          const farCorner = corners[travel === 1 ? (k + 1) % n : k]!;
+          const atOpenEnd = !closed && ((travel === 1 && k === n - 1) || (travel === -1 && k === 0));
+          const farCorner = atOpenEnd ? ({ type: "smooth" } as const) : corners[travel === 1 ? (k + 1) % n : k]!;
           // Sections of a curved span can cross the plane well away from the corner, so it always keeps one.
-          const minKept = planBends && farCorner.type !== "fillet" && isStraight(rawSpans[k]!) ? 0 : 1;
+          const minKept =
+            !atOpenEnd && planBends && farCorner.type !== "fillet" && isStraight(rawSpans[k]!) ? 0 : 1;
           while (span.length > minKept && !isClear(travel === 1 ? span[0]! : span[span.length - 1]!, travel)) {
             if (travel === 1) span.shift();
             else span.pop();
           }
-          if (span.length > 0 || farCorner.type !== "smooth") {
+          if (atOpenEnd || span.length > 0 || farCorner.type !== "smooth") {
             break;
           }
+          k = (k + travel + n) % n;
         }
       };
       trimRun(-1);
@@ -561,7 +615,7 @@ export function buildSweepRingsForSpans(
     }
   }
 
-  // Assemble closed sequence of rings
+  // Assemble sequence of rings
   const rings: SweepRing[] = [];
   const minDistSq = (1e-5 * ribbonWidth) * (1e-5 * ribbonWidth);
 
@@ -584,20 +638,22 @@ export function buildSweepRingsForSpans(
     const prevSpan = trimmedSpans[prevIdx]!;
     const currSpan = trimmedSpans[j]!;
 
-    if (corner.type === "miter") {
-      pushRing(corner.ring);
-    } else if (corner.type === "fillet") {
-      const a = prevSpan[prevSpan.length - 1]!;
-      const b = currSpan[0]!;
-      const filletSamples = buildCornerFilletSamples(
-        a,
-        b,
-        corner.corner,
-        quality.cornerTurnSteps,
-        0.18 * maxLateralReach,
-      );
-      for (const fs of filletSamples) {
-        pushRing(makeFrameFromTangent(fs));
+    if (closed || j > 0) {
+      if (corner.type === "miter") {
+        pushRing(corner.ring);
+      } else if (corner.type === "fillet") {
+        const a = prevSpan[prevSpan.length - 1]!;
+        const b = currSpan[0]!;
+        const filletSamples = buildCornerFilletSamples(
+          a,
+          b,
+          corner.corner,
+          quality.cornerTurnSteps,
+          0.18 * maxLateralReach,
+        );
+        for (const fs of filletSamples) {
+          pushRing(makeFrameFromTangent(fs));
+        }
       }
     }
 
@@ -606,8 +662,8 @@ export function buildSweepRingsForSpans(
     }
   }
 
-  // Deduplicate wrap-around seam if first and last rings coincide
-  while (rings.length > 3) {
+  // Deduplicate wrap-around seam if first and last rings coincide on closed loops
+  while (closed && rings.length > 3) {
     const first = rings[0]!;
     const last = rings[rings.length - 1]!;
     if (first.isMiter || last.isMiter) {
@@ -625,7 +681,8 @@ export function buildSweepRingsForSpans(
 
   // Clamp widthScale on non-miter consecutive ring steps so inner profile edge never folds backward
   const m = rings.length;
-  for (let i = 0; i < m; i++) {
+  const clampLimit = closed ? m : m - 1;
+  for (let i = 0; i < clampLimit; i++) {
     const r0 = rings[i]!;
     const r1 = rings[(i + 1) % m]!;
     if (r0.isMiter || r1.isMiter) {
@@ -645,15 +702,154 @@ export function buildSweepRingsForSpans(
   return rings;
 }
 
+export interface SweepProfileOptions {
+  readonly closed?: boolean;
+  readonly endCap?: EndCapStyle;
+  readonly profileKind?: ExtrusionProfile;
+  readonly capSteps?: number;
+}
+
+function ringTravelUnit(ring: SweepRing): Vec3 {
+  const nLen = Math.hypot(ring.nx, ring.ny) || 1;
+  const nux = ring.nx / nLen;
+  const nuy = ring.ny / nLen;
+  // T = N x B with Nz = 0
+  const tx = nuy * ring.bz;
+  const ty = -nux * ring.bz;
+  const tz = nux * ring.by - nuy * ring.bx;
+  const tLen = Math.hypot(tx, ty, tz) || 1;
+  return { x: tx / tLen, y: ty / tLen, z: tz / tLen };
+}
+
+function appendOpenEndCap(
+  positions: number[],
+  indices: number[],
+  ring: SweepRing,
+  ringBaseIdx: number,
+  profile: readonly ProfileVertex2d[],
+  uOffset: number,
+  isStart: boolean,
+  endCap: EndCapStyle,
+  profileKind: ExtrusionProfile,
+  capSteps: number,
+): void {
+  const profCount = profile.length;
+  if (profCount < 3) {
+    return;
+  }
+
+  const pushTri = (a: number, b: number, c: number): void => {
+    if (isStart) {
+      indices.push(b, a, c);
+    } else {
+      indices.push(a, b, c);
+    }
+  };
+
+  if (endCap === "flat") {
+    for (let j = 1; j < profCount - 1; j++) {
+      pushTri(ringBaseIdx, ringBaseIdx + j, ringBaseIdx + j + 1);
+    }
+    return;
+  }
+
+  const tHat = ringTravelUnit(ring);
+  const dirSign = isStart ? -1 : 1;
+  const ax = dirSign * tHat.x;
+  const ay = dirSign * tHat.y;
+  const az = dirSign * tHat.z;
+
+  let minU = Infinity;
+  let maxU = -Infinity;
+  let minV = Infinity;
+  let maxV = -Infinity;
+  for (const pt of profile) {
+    if (pt.u < minU) minU = pt.u;
+    if (pt.u > maxU) maxU = pt.u;
+    if (pt.v < minV) minV = pt.v;
+    if (pt.v > maxV) maxV = pt.v;
+  }
+  const capRadius = 0.5 * (maxU - minU) * ring.widthScale;
+  const steps = Math.max(3, capSteps);
+  const useSpine = (profileKind === "flat" || profileKind === "beveled") && profCount % 2 === 0;
+  const vAnchor = profileKind === "tube" ? 0.5 * (minV + maxV) : minV;
+
+  const pushCapVertex = (uCoord: number, vCoord: number, tCoord: number): number => {
+    const idx = positions.length / 3;
+    positions.push(
+      ring.cx + uCoord * ring.nx + vCoord * ring.bx + tCoord * ax,
+      ring.cy + uCoord * ring.ny + vCoord * ring.by + tCoord * ay,
+      ring.cz + vCoord * ring.bz + tCoord * az,
+    );
+    return idx;
+  };
+
+  let prevBase = ringBaseIdx;
+  for (let step = 1; step < steps; step++) {
+    const alpha = (Math.PI * 0.5 * step) / steps;
+    const cosA = Math.cos(alpha);
+    const tCoord = capRadius * Math.sin(alpha);
+    const nextBase = positions.length / 3;
+    for (let j = 0; j < profCount; j++) {
+      const pt = profile[j]!;
+      const uCoord = (uOffset + pt.u * cosA) * ring.widthScale;
+      const vCoord = useSpine ? pt.v : vAnchor + (pt.v - vAnchor) * cosA;
+      pushCapVertex(uCoord, vCoord, tCoord);
+    }
+    for (let j = 0; j < profCount; j++) {
+      const nextJ = (j + 1) % profCount;
+      const p00 = prevBase + j;
+      const p01 = prevBase + nextJ;
+      const p10 = nextBase + j;
+      const p11 = nextBase + nextJ;
+      pushTri(p00, p01, p10);
+      pushTri(p01, p11, p10);
+    }
+    prevBase = nextBase;
+  }
+
+  const uCenter = uOffset * ring.widthScale;
+  if (useSpine) {
+    const halfCount = profCount / 2;
+    const spineIndices: number[] = [];
+    for (let j = 0; j < halfCount; j++) {
+      spineIndices.push(pushCapVertex(uCenter, profile[j]!.v, capRadius));
+    }
+    for (let j = 0; j < halfCount - 1; j++) {
+      const s0 = spineIndices[j]!;
+      const s1 = spineIndices[j + 1]!;
+      pushTri(prevBase + j, prevBase + j + 1, s0);
+      pushTri(prevBase + j + 1, s1, s0);
+
+      const rTop = profCount - 2 - j;
+      const rBot = profCount - 1 - j;
+      pushTri(prevBase + rTop, prevBase + rBot, s1);
+      pushTri(prevBase + rBot, s0, s1);
+    }
+    pushTri(prevBase + halfCount - 1, prevBase + halfCount, spineIndices[halfCount - 1]!);
+    pushTri(prevBase + profCount - 1, prevBase, spineIndices[0]!);
+  } else {
+    const poleIdx = pushCapVertex(uCenter, vAnchor, capRadius);
+    for (let j = 0; j < profCount; j++) {
+      const nextJ = (j + 1) % profCount;
+      pushTri(prevBase + j, prevBase + nextJ, poleIdx);
+    }
+  }
+}
+
 export function sweepRingsWithProfile(
   rings: readonly SweepRing[],
   profile: readonly ProfileVertex2d[],
   uOffset: number,
+  options: SweepProfileOptions = {},
 ): TriangleMesh {
+  const closed = options.closed ?? true;
+  const endCap = options.endCap ?? "flat";
+  const profileKind = options.profileKind ?? "dome";
+  const capSteps = options.capSteps ?? 6;
   const ringCount = rings.length;
   const profCount = profile.length;
-  const positions = new Float32Array(ringCount * profCount * 3);
-  const indices = new Uint32Array(ringCount * profCount * 2 * 3);
+  const positionsArr: number[] = new Array<number>(ringCount * profCount * 3);
 
   for (let i = 0; i < ringCount; i++) {
     const ring = rings[i]!;
@@ -663,14 +859,15 @@ export function sweepRingsWithProfile(
       const u = (pt.u + uOffset) * s;
       const v = pt.v;
       const idx = (i * profCount + j) * 3;
-      positions[idx] = ring.cx + u * ring.nx + v * ring.bx;
-      positions[idx + 1] = ring.cy + u * ring.ny + v * ring.by;
-      positions[idx + 2] = ring.cz + v * ring.bz;
+      positionsArr[idx] = ring.cx + u * ring.nx + v * ring.bx;
+      positionsArr[idx + 1] = ring.cy + u * ring.ny + v * ring.by;
+      positionsArr[idx + 2] = ring.cz + v * ring.bz;
     }
   }
 
-  let out = 0;
-  for (let i = 0; i < ringCount; i++) {
+  const indicesArr: number[] = [];
+  const sideSegments = closed ? ringCount : ringCount - 1;
+  for (let i = 0; i < sideSegments; i++) {
     const nextI = (i + 1) % ringCount;
     const base0 = i * profCount;
     const base1 = nextI * profCount;
@@ -681,16 +878,29 @@ export function sweepRingsWithProfile(
       const p10 = base1 + j;
       const p11 = base1 + nextJ;
 
-      indices[out++] = p00;
-      indices[out++] = p01;
-      indices[out++] = p10;
-
-      indices[out++] = p01;
-      indices[out++] = p11;
-      indices[out++] = p10;
+      indicesArr.push(p00, p01, p10);
+      indicesArr.push(p01, p11, p10);
     }
   }
 
+  if (!closed && ringCount >= 2) {
+    appendOpenEndCap(positionsArr, indicesArr, rings[0]!, 0, profile, uOffset, true, endCap, profileKind, capSteps);
+    appendOpenEndCap(
+      positionsArr,
+      indicesArr,
+      rings[ringCount - 1]!,
+      (ringCount - 1) * profCount,
+      profile,
+      uOffset,
+      false,
+      endCap,
+      profileKind,
+      capSteps,
+    );
+  }
+
+  const positions = new Float32Array(positionsArr);
+  const indices = new Uint32Array(indicesArr);
   return {
     positions,
     indices,
@@ -699,7 +909,7 @@ export function sweepRingsWithProfile(
 }
 
 /**
- * Sweep closed 2-manifold triangle shells for a single strand curve.
+ * Sweep watertight 2-manifold triangle shells for a single strand curve.
  * Emits 1 shell for `"solid"` / `"outlined"` or 2 parallel rail shells for `"double"`.
  * `planBends` fits close bends together; without it each corner only looks at the spans beside it.
  */
@@ -713,14 +923,21 @@ export function sweepStrandMeshes(
   quality: MeshQualityConfig,
   railConfigs: readonly { readonly halfWidth: number; readonly uOffset: number }[],
   planBends: boolean,
+  endCap: EndCapStyle = "flat",
 ): TriangleMesh[] {
   const halfThickness = thickness * 0.5;
   const rings = buildSweepRingsForStrand(strand, zTargets, ribbonWidth, halfThickness, quality, planBends);
-  if (rings.length < 3) {
+  if (rings.length < (strand.closed ? 3 : 2)) {
     return [];
   }
+  const capSteps = Math.max(4, Math.ceil(quality.domeSegments * 0.5));
   return railConfigs.map((rail) => {
     const prof = buildCrossSectionProfile(profile, rail.halfWidth, halfThickness, radialSegments);
-    return sweepRingsWithProfile(rings, prof, rail.uOffset);
+    return sweepRingsWithProfile(rings, prof, rail.uOffset, {
+      closed: strand.closed,
+      endCap,
+      profileKind: profile,
+      capSteps,
+    });
   });
 }

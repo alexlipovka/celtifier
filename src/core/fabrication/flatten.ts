@@ -108,10 +108,10 @@ export function flattenBezierSegments(
   return out;
 }
 
-/** Adaptively flatten a closed `StrandCurve` into a closed polyline (without duplicate end point). */
+/** Adaptively flatten a `StrandCurve` into a polyline (without duplicate closing point when `strand.closed`). */
 export function flattenStrandCurve(
   strand: StrandCurve,
   chordTolerance: number = DEFAULT_FABRICATION_CHORD_TOLERANCE,
 ): Vec2[] {
-  return flattenBezierSegments(strand.segments, chordTolerance, true);
+  return flattenBezierSegments(strand.segments, chordTolerance, strand.closed);
 }

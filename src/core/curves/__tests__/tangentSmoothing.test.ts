@@ -200,7 +200,7 @@ function reverseTopology(mesh: HalfEdgeMesh, topology: KnotTopology): KnotTopolo
         parity: before.parity,
       };
     });
-    return { id: strand.id, steps: steps.reverse() };
+    return { id: strand.id, steps: steps.reverse(), closed: strand.closed };
   };
   const reverseIndex = (strandId: string, index: number): number => {
     const n = lengths.get(strandId)!;
@@ -224,7 +224,7 @@ function shiftTopology(topology: KnotTopology): KnotTopology {
     (index - 1 + lengths.get(strandId)!) % lengths.get(strandId)!;
   return {
     ...topology,
-    strands: topology.strands.map((s) => ({ id: s.id, steps: [...s.steps.slice(1), s.steps[0]!] })),
+    strands: topology.strands.map((s) => ({ id: s.id, steps: [...s.steps.slice(1), s.steps[0]!], closed: s.closed })),
     crossings: topology.crossings.map((c) => ({
       ...c,
       overStepIndex: shift(c.overStrandId, c.overStepIndex),

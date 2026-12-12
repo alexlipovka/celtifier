@@ -55,6 +55,8 @@ export interface Edge {
   cornerStyle?: CornerStyle;
   /** Set on an interior edge where two welded pieces meet, whatever its `state`. */
   seam?: true;
+  /** Set on a boundary edge to sever the strand that bounces there into two free ends. */
+  cut?: true;
 }
 
 export interface Face {

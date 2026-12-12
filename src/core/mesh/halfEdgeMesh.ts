@@ -340,6 +340,7 @@ export class HalfEdgeMesh {
         if (edge.state !== "wall" || edge.cornerStyle === "arc") {
           delete edge.cornerStyle;
         }
+        delete edge.cut;
       } else {
         const heId = this.allocateId("he", this.halfEdges, () => this.nextHalfEdgeCounter++);
         const twinId = this.allocateId("he", this.halfEdges, () => this.nextHalfEdgeCounter++);
@@ -722,6 +723,36 @@ export class HalfEdgeMesh {
     return next;
   }
 
+  isEdgeCut(edgeId: string): boolean {
+    return this.requireEdge(edgeId).cut === true && this.isBoundaryEdge(edgeId);
+  }
+
+  /** Mark or unmark a boundary edge as a strand cut; setting `cut` on an interior edge throws. */
+  setEdgeCut(edgeId: string, cut: boolean): void {
+    const edge = this.requireEdge(edgeId);
+    if (!cut) {
+      delete edge.cut;
+      return;
+    }
+    if (!this.isBoundaryEdge(edgeId)) {
+      throw new Error(`A strand cut requires a boundary edge; edge "${edgeId}" is interior`);
+    }
+    edge.cut = true;
+    delete edge.cornerStyle;
+    const [a, b] = this.getEdgeEndpoints(edgeId);
+    this.pruneInvalidVertexCornerStyles([a.id, b.id]);
+  }
+
+  /** Toggle a boundary edge's cut flag and return the new cut state (returns `false` on interior edges). */
+  toggleEdgeCut(edgeId: string): boolean {
+    if (!this.isBoundaryEdge(edgeId)) {
+      return false;
+    }
+    const next = !this.isEdgeCut(edgeId);
+    this.setEdgeCut(edgeId, next);
+    return next;
+  }
+
   /** Mark or unmark an interior edge as a welded seam; marking a boundary edge throws. */
   setEdgeSeam(edgeId: string, seam: boolean): void {
     const edge = this.requireEdge(edgeId);
@@ -748,6 +779,9 @@ export class HalfEdgeMesh {
     if (this.getEffectiveEdgeState(edgeId) !== "wall") {
       throw new Error(`Corner overrides require a wall edge; edge "${edgeId}" is "${edge.state}"`);
     }
+    if (this.isEdgeCut(edgeId)) {
+      throw new Error(`Corner overrides cannot be set on cut boundary edge "${edgeId}"`);
+    }
     if (cornerStyle === "arc" && !this.isBoundaryEdge(edgeId)) {
       throw new Error(`Corner style "arc" is only allowed on boundary edges; edge "${edgeId}" is interior`);
     }
@@ -768,7 +802,9 @@ export class HalfEdgeMesh {
       const prev = this.requireHalfEdge(he.prev);
       if (
         this.getEffectiveEdgeState(he.edge) === "wall" &&
-        this.getEffectiveEdgeState(prev.edge) === "wall"
+        this.getEffectiveEdgeState(prev.edge) === "wall" &&
+        !this.isEdgeCut(he.edge) &&
+        !this.isEdgeCut(prev.edge)
       ) {
         return true;
       }

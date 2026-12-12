@@ -1135,3 +1135,39 @@ describe("mesh3d — vertex corners", () => {
     }
   });
 });
+
+describe("mesh3d — open strands and endCaps", () => {
+  test("open strands sweep to watertight outward-facing 2-manifold shells across all profiles, styles, and endCaps", () => {
+    const mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 200, height: 200 });
+    const cutEdge = mesh.getEdges().find((e) => mesh.isBoundaryEdge(e.id))!;
+    mesh.setEdgeCut(cutEdge.id, true);
+    const topology = solveKnot(mesh);
+    const geometry = buildKnotGeometry(mesh, topology, { ribbonWidth: 10, crossingGap: 4 });
+
+    for (const endCap of ["flat", "round"] as const) {
+      for (const profile of EXTRUSION_PROFILES) {
+        for (const ribbonStyle of ["solid", "double", "interlaced"] as const) {
+          const res = buildKnotMesh3d(geometry, {
+            profile,
+            thickness: 6,
+            weaveHeight: 5,
+            quality: "draft",
+            baseplate: profile === "flat" && ribbonStyle === "solid" ? "silhouette" : "none",
+            ribbonStroke: { ribbonStyle, endCap },
+            topology,
+          });
+          expect(res.strands.length).toBe(topology.strands.length);
+          for (const s of res.strands) {
+            expect(s.shells.length).toBeGreaterThan(0);
+            for (const sh of s.shells) {
+              assertClosedManifold(sh, 1);
+            }
+          }
+          if (res.baseplate) {
+            assertClosedManifold(res.baseplate, 10);
+          }
+        }
+      }
+    }
+  });
+});

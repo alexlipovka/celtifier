@@ -363,4 +363,52 @@ describe("project schema v2", () => {
       expect(() => deserializeProject(withSeam(bad))).toThrow(/edgeStates\[0\]\.seam/);
     }
   });
+
+  test("boundary cuts and endCap round-trip in schema v2 and reject invalid combinations", () => {
+    const mesh = generateMatrixMesh({ rows: 1, cols: 2, width: 200, height: 100, margin: 0 });
+    const plainJson = serializeProject(meshToProjectData(mesh));
+    expect(deserializeProject(plainJson).ribbonStroke.endCap).toBe("flat");
+
+    const boundary = mesh.getEdges().find((e) => mesh.isBoundaryEdge(e.id))!;
+    const interior = mesh.getEdges().find((e) => !mesh.isBoundaryEdge(e.id))!;
+    mesh.setEdgeCut(boundary.id, true);
+    const [b0, b1] = mesh.getEdgeEndpoints(boundary.id);
+    const [i0, i1] = mesh.getEdgeEndpoints(interior.id);
+
+    const project = meshToProjectData(mesh, undefined, undefined, {
+      ribbonStroke: { endCap: "round" },
+    });
+    expect(project.ribbonStroke.endCap).toBe("round");
+    expect(project.edgeStates.filter((e) => e.cut)).toHaveLength(1);
+
+    const restored = deserializeProject(serializeProject(project));
+    expect(restored).toEqual(project);
+    const restoredMesh = projectDataToMesh(restored);
+    expect(restoredMesh.isEdgeCut(restoredMesh.findEdgeBetween(b0.id, b1.id)!.id)).toBe(true);
+
+    expect(() =>
+      deserializeProject({
+        ...project,
+        edgeStates: [{ vertices: [b0.id, b1.id], state: "cross", cut: true }],
+      }),
+    ).toThrow(/cut/);
+    expect(() =>
+      deserializeProject({
+        ...project,
+        edgeStates: [{ vertices: [b0.id, b1.id], state: "wall", seam: true, cut: true }],
+      }),
+    ).toThrow(/cut/);
+    expect(() =>
+      deserializeProject({
+        ...project,
+        edgeStates: [{ vertices: [i0.id, i1.id], state: "wall", cut: true }],
+      }),
+    ).toThrow(/cut=true/);
+    expect(() =>
+      deserializeProject({
+        ...project,
+        cornerOverrides: [{ vertices: [b0.id, b1.id], cornerStyle: "pike" }],
+      }),
+    ).toThrow(/cut/);
+  });
 });

@@ -23,6 +23,7 @@ export interface RibbonParams {
 
 export interface StrandCurve {
   readonly strandId: string;
+  readonly closed: boolean;
   readonly segments: readonly CubicBezier[];
   readonly stepEndSegmentIndices?: readonly number[];
 }

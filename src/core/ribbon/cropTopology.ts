@@ -30,18 +30,28 @@ export function cropTopology(
   const exact = strands.map(() => new Set<number>());
   const kept = strands.map(() => new Set<number>());
   const keepAround = (strand: number, step: number): void => {
-    const count = strands[strand]!.steps.length;
+    const { steps: all, closed } = strands[strand]!;
+    const count = all.length;
     for (let k = -CURVE_DEPENDENCY_STEPS; k <= CURVE_DEPENDENCY_STEPS; k++) {
-      kept[strand]!.add((((step + k) % count) + count) % count);
+      const idx = step + k;
+      if (closed) {
+        kept[strand]!.add(((idx % count) + count) % count);
+      } else if (idx >= 0 && idx < count) {
+        kept[strand]!.add(idx);
+      }
     }
   };
   for (const { strand, step } of steps) {
     exact[strand]!.add(step);
-    const all = strands[strand]!.steps;
+    const { steps: all, closed } = strands[strand]!;
     // These end where `step` and the steps next to it start or end.
     for (let k = step - 2; k <= step + 1; k++) {
+      if (!closed && (k < 0 || k >= all.length)) {
+        continue;
+      }
       keepAround(strand, k);
-      const crossing = crossingByEdge.get(all[((k % all.length) + all.length) % all.length]!.targetEdgeId);
+      const idx = closed ? ((k % all.length) + all.length) % all.length : k;
+      const crossing = crossingByEdge.get(all[idx]!.targetEdgeId);
       if (crossing) {
         keepAround(strandIndexById.get(crossing.overStrandId)!, crossing.overStepIndex);
         keepAround(strandIndexById.get(crossing.underStrandId)!, crossing.underStepIndex);
@@ -53,17 +63,30 @@ export function cropTopology(
   const croppedReached: (Vertex | null)[][] = [];
   const exactSteps: Set<number>[] = [];
   const placeOf = strands.map(() => new Map<number, { readonly strandId: string; readonly stepIndex: number }>());
-  strands.forEach(({ id, steps: all }, s) => {
-    const isKept = (i: number): boolean => kept[s]!.has((i + all.length) % all.length);
-    const starts = kept[s]!.size === all.length ? [0] : [...kept[s]!].filter((i) => !isKept(i - 1));
+  strands.forEach(({ id, steps: all, closed, startCutEdgeId, endCutEdgeId }, s) => {
+    const isKept = (i: number): boolean =>
+      closed ? kept[s]!.has(((i % all.length) + all.length) % all.length) : i >= 0 && i < all.length && kept[s]!.has(i);
+    const starts = closed && kept[s]!.size === all.length
+      ? [0]
+      : [...kept[s]!].sort((a, b) => a - b).filter((i) => !isKept(i - 1));
     for (const start of starts) {
       const run: number[] = [];
       for (let i = start; run.length < all.length && isKept(i); i++) {
-        run.push(i % all.length);
+        run.push(closed ? i % all.length : i);
       }
       const strandId = `${id}/${start}`;
       run.forEach((step, stepIndex) => placeOf[s]!.set(step, { strandId, stepIndex }));
-      croppedStrands.push({ id: strandId, steps: run.map((step) => all[step]!) });
+      croppedStrands.push(
+        closed
+          ? { id: strandId, steps: run.map((step) => all[step]!), closed: true }
+          : {
+              id: strandId,
+              steps: run.map((step) => all[step]!),
+              closed: false,
+              ...(run[0] === 0 && startCutEdgeId !== undefined ? { startCutEdgeId } : {}),
+              ...(run[run.length - 1] === all.length - 1 && endCutEdgeId !== undefined ? { endCutEdgeId } : {}),
+            },
+      );
       croppedReached.push(run.map((step) => reachedVertices[s]![step]!));
       exactSteps.push(new Set([...run.keys()].filter((k) => exact[s]!.has(run[k]!))));
     }
@@ -84,8 +107,14 @@ export function cropTopology(
         ]
       : [];
   });
+  const openStrandCount = croppedStrands.reduce((acc, s) => acc + (s.closed ? 0 : 1), 0);
   return {
-    topology: { strands: croppedStrands, crossings: croppedCrossings, loopCount: croppedStrands.length },
+    topology: {
+      strands: croppedStrands,
+      crossings: croppedCrossings,
+      loopCount: croppedStrands.length - openStrandCount,
+      openStrandCount,
+    },
     reachedVertices: croppedReached,
     exactSteps,
   };

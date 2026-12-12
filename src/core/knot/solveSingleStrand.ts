@@ -242,6 +242,47 @@ export function countFaceComponents(mesh: HalfEdgeMesh): number {
   return count;
 }
 
+/** Topological minimum strand count across all face components (`sum(max(1, cutsInComponent))`). */
+export function countMinimumStrands(mesh: HalfEdgeMesh): number {
+  const faces = mesh.getFaces();
+  if (faces.length === 0) {
+    return 0;
+  }
+  const index = new Map(faces.map((f, i) => [f.id, i]));
+  const uf = new UnionFind(faces.length);
+  for (const edge of mesh.getEdges()) {
+    const he = mesh.requireHalfEdge(edge.halfEdge);
+    const twin = mesh.requireHalfEdge(he.twin);
+    if (he.face !== null && twin.face !== null) {
+      uf.union(index.get(he.face)!, index.get(twin.face)!);
+    }
+  }
+  const cutsByRoot = new Map<number, number>();
+  for (let i = 0; i < faces.length; i++) {
+    const root = uf.find(i);
+    if (!cutsByRoot.has(root)) {
+      cutsByRoot.set(root, 0);
+    }
+  }
+  for (const edge of mesh.getEdges()) {
+    if (!mesh.isEdgeCut(edge.id)) {
+      continue;
+    }
+    const he = mesh.requireHalfEdge(edge.halfEdge);
+    const twin = mesh.requireHalfEdge(he.twin);
+    const faceId = he.face ?? twin.face;
+    if (faceId !== null) {
+      const root = uf.find(index.get(faceId)!);
+      cutsByRoot.set(root, (cutsByRoot.get(root) ?? 0) + 1);
+    }
+  }
+  let minStrands = 0;
+  for (const cuts of cutsByRoot.values()) {
+    minStrands += Math.max(1, cuts);
+  }
+  return minStrands;
+}
+
 /**
  * Flip edges (mutating `mesh`) until each face component is one strand (or until no
  * candidate edges remain when `options.candidateEdgeIds` is provided).
@@ -339,6 +380,7 @@ export function solveSingleStrand(
 
   const tait = new DynamicTaitGraph(mesh);
   const uf = new UnionFind(topo.strands.length);
+  const openRoots = topo.strands.map((s) => !s.closed);
   const flips: EdgeFlip[] = [];
   const pending = new Set(candidates);
   for (;;) {
@@ -346,7 +388,10 @@ export function solveSingleStrand(
     let bestEval: CandidateEval | null = null;
     const cycleCache = new Map<number, boolean>();
     for (const c of pending) {
-      if (uf.find(c.strandA) === uf.find(c.strandB)) {
+      const ra = uf.find(c.strandA);
+      const rb = uf.find(c.strandB);
+      // Merging two open strands only re-pairs their ends without reducing strand count.
+      if (ra === rb || (openRoots[ra] && openRoots[rb])) {
         pending.delete(c);
         continue;
       }
@@ -360,7 +405,9 @@ export function solveSingleStrand(
       break;
     }
     pending.delete(best);
+    const mergedOpen = openRoots[uf.find(best.strandA)]! || openRoots[uf.find(best.strandB)]!;
     uf.union(best.strandA, best.strandB);
+    openRoots[uf.find(best.strandA)] = mergedOpen;
     mesh.setEdgeState(best.edgeId, bestEval.to);
     if (bestEval.to === "straight") {
       tait.contract(best.faceA, best.faceB);
@@ -374,8 +421,8 @@ export function solveSingleStrand(
 
   return {
     flips,
-    beforeLoopCount: topo.loopCount,
-    afterLoopCount: flips.length === 0 ? topo.loopCount : solveKnot(mesh).loopCount,
+    beforeLoopCount: topo.strands.length,
+    afterLoopCount: flips.length === 0 ? topo.strands.length : solveKnot(mesh).strands.length,
     componentCount: countFaceComponents(mesh),
   };
 }

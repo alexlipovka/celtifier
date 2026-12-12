@@ -700,4 +700,26 @@ describe("knot invariants - Slice 6: Budget guard MAX_JONES_REDUCED_CROSSINGS", 
     expect(inv.kauffmanBracket).not.toBeNull();
     expect(inv.jonesPolynomial).not.toBeNull();
   });
+
+  test("open tangle invariants report open/closed counts, non-wrapping alternating check, and null closed-link fields", () => {
+    const mesh = buildGridMesh(2, 2);
+    const boundary = mesh.getEdges().find((e) => mesh.isBoundaryEdge(e.id))!;
+    mesh.setEdgeCut(boundary.id, true);
+
+    const inv = analyzeKnotInvariants(mesh);
+    expect(inv.strandCount).toBe(2);
+    expect(inv.openStrandCount).toBe(1);
+    expect(inv.loopCount).toBe(1);
+    expect(inv.crossingCount).toBe(4);
+    expect(inv.isAlternating).toBe(true);
+    expect(inv.kauffmanBracket).toBeNull();
+    expect(inv.jonesPolynomial).toBeNull();
+    expect(inv.jonesFormatted).toBeNull();
+    expect(inv.classification).toBeNull();
+
+    // Flipping a crossing breaks alternating parity linearly along the open strand too
+    const interior = mesh.getEdges().filter((e) => !mesh.isBoundaryEdge(e.id));
+    mesh.flipEdgeChirality(interior[0]!.id);
+    expect(analyzeKnotInvariants(mesh).isAlternating).toBe(false);
+  });
 });

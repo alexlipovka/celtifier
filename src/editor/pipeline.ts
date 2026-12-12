@@ -208,6 +208,14 @@ const SEAM_ATTRIBUTE: EdgeAttribute<true> = {
   write: (mesh, edgeId, seam) => mesh.setEdgeSeam(edgeId, seam === true),
 };
 
+const CUT_ATTRIBUTE: EdgeAttribute<true> = {
+  collection: "edgeStates",
+  appliesTo: (mesh, edgeId) => mesh.isBoundaryEdge(edgeId),
+  resolve: (desired, edgeId) => desired.get(edgeId),
+  read: (mesh, edgeId) => (mesh.isEdgeCut(edgeId) ? true : undefined),
+  write: (mesh, edgeId, cut) => mesh.setEdgeCut(edgeId, cut === true),
+};
+
 const CORNER_ATTRIBUTE: EdgeAttribute<CornerStyle> = {
   collection: "cornerOverrides",
   appliesTo: () => true,
@@ -258,18 +266,29 @@ function resolveDesiredEdgeStates(
   readonly states: Map<string, EdgeState>;
   readonly chiralities: Map<string, CrossingChirality>;
   readonly seams: Map<string, true>;
+  readonly cuts: Map<string, true>;
 } {
   const chiralities = new Map<string, CrossingChirality>();
   const seams = new Map<string, true>();
+  const cuts = new Map<string, true>();
   const states = resolveDesired(mesh, EDGE_STATE_ATTRIBUTE, edgeStates, (e) => e.state, (entry, i, edgeId) => {
-    if (mesh.isBoundaryEdge(edgeId)) {
-      const [vA, vB] = entry.vertices;
-      throw new Error(`edgeStates entry cannot target boundary edge [${vA}, ${vB}]`);
-    }
     if (!VALID_EDGE_STATES.has(entry.state)) {
       throw new Error(`Invalid edge state "${String(entry.state)}" at edgeStates[${i}]`);
     }
     const chirality = validateEdgeChirality(entry.state, entry.chirality, `edgeStates[${i}]`);
+    const isBoundary = mesh.isBoundaryEdge(edgeId);
+    if (isBoundary) {
+      if (!entry.cut || entry.state !== "wall" || entry.seam || chirality !== undefined) {
+        const [vA, vB] = entry.vertices;
+        throw new Error(`edgeStates entry cannot target boundary edge [${vA}, ${vB}]`);
+      }
+      cuts.set(edgeId, true);
+      return;
+    }
+    if (entry.cut) {
+      const [vA, vB] = entry.vertices;
+      throw new Error(`edgeStates entry [${vA}, ${vB}] has cut=true on an interior edge`);
+    }
     if (entry.state === "cross") {
       chiralities.set(edgeId, chirality ?? "left");
     }
@@ -277,7 +296,7 @@ function resolveDesiredEdgeStates(
       seams.set(edgeId, true);
     }
   });
-  return { states, chiralities, seams };
+  return { states, chiralities, seams, cuts };
 }
 
 function needsUpdate<T>(mesh: HalfEdgeMesh, attribute: EdgeAttribute<T>, desired: ReadonlyMap<string, T>): boolean {
@@ -453,19 +472,23 @@ export class KnotPipeline {
     let desiredEdgeStates: Map<string, EdgeState> | null = null;
     let desiredChiralities: Map<string, CrossingChirality> | null = null;
     let desiredSeams: Map<string, true> | null = null;
+    let desiredCuts: Map<string, true> | null = null;
     let edgeStatesChanged = false;
+    let cutsChanged = false;
     let chiralityChanged = false;
     if (project.edgeStates !== prev.project.edgeStates) {
       const resolved = resolveDesiredEdgeStates(prev.mesh, project.edgeStates);
       desiredEdgeStates = resolved.states;
       desiredChiralities = resolved.chiralities;
       desiredSeams = resolved.seams;
+      desiredCuts = resolved.cuts;
       edgeStatesChanged = needsUpdate(prev.mesh, EDGE_STATE_ATTRIBUTE, desiredEdgeStates);
+      cutsChanged = needsUpdate(prev.mesh, CUT_ATTRIBUTE, desiredCuts);
       chiralityChanged = edgeStatesChanged || needsUpdate(prev.mesh, CHIRALITY_ATTRIBUTE, desiredChiralities);
     }
 
-    // setEdgeState drops edge overrides off `wall` edges and vertex overrides left without a wall->wall corner.
-    const edgeStatesPruneOverrides = edgeStatesChanged;
+    // setEdgeState / setEdgeCut drops edge overrides off affected edges and vertex overrides left without a wall->wall corner.
+    const edgeStatesPruneOverrides = edgeStatesChanged || cutsChanged;
 
     let desiredCorners: Map<string, CornerStyle> | null = null;
     let cornersChanged = false;
@@ -486,6 +509,7 @@ export class KnotPipeline {
     if (
       !coordsChanged &&
       !edgeStatesChanged &&
+      !cutsChanged &&
       !chiralityChanged &&
       !cornersChanged &&
       !vertexCornersChanged &&
@@ -503,6 +527,7 @@ export class KnotPipeline {
     }
 
     const prevEdgeStates = edgeStatesChanged ? snapshot(prev.mesh, EDGE_STATE_ATTRIBUTE) : [];
+    const prevCuts = cutsChanged ? snapshot(prev.mesh, CUT_ATTRIBUTE) : [];
     const prevChiralities = chiralityChanged ? snapshot(prev.mesh, CHIRALITY_ATTRIBUTE) : [];
     const prevCorners = cornersChanged ? snapshot(prev.mesh, CORNER_ATTRIBUTE) : [];
     const prevVertexCorners = vertexCornersChanged ? snapshotVertexCorners(prev.mesh) : [];
@@ -515,6 +540,10 @@ export class KnotPipeline {
 
       if (edgeStatesChanged && desiredEdgeStates !== null) {
         applyDesired(prev.mesh, EDGE_STATE_ATTRIBUTE, desiredEdgeStates);
+      }
+
+      if (cutsChanged && desiredCuts !== null) {
+        applyDesired(prev.mesh, CUT_ATTRIBUTE, desiredCuts);
       }
 
       if (chiralityChanged && desiredChiralities !== null) {
@@ -532,7 +561,7 @@ export class KnotPipeline {
       let topology = prev.topology;
       let invariants = prev.invariants;
       let nextTopologyVersion = this.topologyVersion;
-      if (edgeStatesChanged || chiralityChanged) {
+      if (edgeStatesChanged || cutsChanged || chiralityChanged) {
         topology = solveKnot(prev.mesh);
         invariants = analyzeKnotInvariants(prev.mesh, topology);
         nextTopologyVersion += 1;
@@ -574,6 +603,7 @@ export class KnotPipeline {
         v.y = u.prevY;
       }
       restore(prev.mesh, EDGE_STATE_ATTRIBUTE, prevEdgeStates);
+      restore(prev.mesh, CUT_ATTRIBUTE, prevCuts);
       restore(prev.mesh, CHIRALITY_ATTRIBUTE, prevChiralities);
       restore(prev.mesh, CORNER_ATTRIBUTE, prevCorners);
       writeVertexCorners(

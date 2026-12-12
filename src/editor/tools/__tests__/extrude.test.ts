@@ -134,4 +134,27 @@ describe("Extrude tool", () => {
     expect(ctx.doc.getState().project.faces).toHaveLength(6);
     expect(hasVertex(ctx, { x: 160, y: -100 })).toBe(true);
   });
+
+  test("extruding onto a cut boundary edge prunes the cut flag", () => {
+    const { ctx, controller } = makeExtrude();
+    const mesh0 = ctx.doc.getState().getDerived().mesh;
+    const bottom = mesh0.findNearestEdge({ x: 50, y: 0 })!.edge;
+    const [b0, b1] = mesh0.getEdgeEndpoints(bottom.id);
+
+    ctx.ui.getState().setActiveTool("breakline");
+    ctx.ui.getState().setBreaklineMode("cut");
+    controller.onPointerDown({ x: 50, y: 0 });
+    controller.onPointerUp({ x: 50, y: 0 });
+    expect(ctx.doc.getState().getDerived().mesh.isEdgeCut(bottom.id)).toBe(true);
+
+    ctx.ui.getState().setActiveTool("extrude");
+    controller.onPointerDown({ x: 50, y: 0 });
+    controller.onPointerMove({ x: 50, y: -60 });
+    controller.onPointerUp({ x: 50, y: -60 });
+    const meshAfter = ctx.doc.getState().getDerived().mesh;
+    const shared = meshAfter.findEdgeBetween(b0.id, b1.id)!;
+    expect(meshAfter.isBoundaryEdge(shared.id)).toBe(false);
+    expect(meshAfter.isEdgeCut(shared.id)).toBe(false);
+    expect(ctx.doc.getState().getDerived().topology.openStrandCount).toBe(0);
+  });
 });

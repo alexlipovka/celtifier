@@ -127,4 +127,36 @@ describe("planKnotRibbonStrokes — interlaced rails", () => {
     });
     expect(amberOps.find((op) => op.pass === "centerline")!.color).toBe("#f59e0b");
   });
+
+  test("open strands and open rails honor endCap butt vs round while closed ones stay round", () => {
+    const openInput: KnotRibbonPlanInput = {
+      ...base,
+      strands: [{ strandId: "s0", closed: false }, { strandId: "s1", closed: true }],
+      stroke: resolveRibbonStrokeStyle({ endCap: "flat" }),
+    };
+    expect(summarize(openInput)).toEqual([
+      "strand:0:#aa0000:10:butt:1",
+      "strand:1:#00aa00:10:round:1",
+      "halo:0:#fafafa:14:butt:1",
+      "bridge:0:#00aa00:10:butt:1",
+    ]);
+    const roundOpen = planKnotRibbonStrokes({
+      ...openInput,
+      stroke: resolveRibbonStrokeStyle({ endCap: "round" }),
+    });
+    expect(roundOpen[0]!.cap).toBe("round");
+
+    const openInterlaced = planKnotRibbonStrokes({
+      ...interlacedBase,
+      strands: [{ strandId: "s0", closed: false }, { strandId: "s1", closed: true }],
+      rails: [
+        { strandIndex: 0, closed: false },
+        { strandIndex: 0, closed: false },
+        { strandIndex: 1, closed: true },
+        { strandIndex: 1, closed: true },
+      ],
+      stroke: resolveRibbonStrokeStyle({ ribbonStyle: "interlaced", doubleGapRatio: 0.4, endCap: "flat" }),
+    });
+    expect(openInterlaced.slice(0, 4).map((o) => o.cap)).toEqual(["butt", "butt", "round", "round"]);
+  });
 });

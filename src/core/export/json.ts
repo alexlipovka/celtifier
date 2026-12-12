@@ -37,6 +37,8 @@ export interface ProjectEdgeState {
   readonly chirality?: CrossingChirality;
   /** Present on welded seams; independent of `state`. */
   readonly seam?: true;
+  /** Present on cut boundary edges; only allowed while `state === "wall"`. */
+  readonly cut?: true;
 }
 
 export interface ProjectCornerOverride {
@@ -322,11 +324,26 @@ function validateProjectStructure(raw: unknown): ProjectData {
     if (item.seam !== undefined && typeof item.seam !== "boolean") {
       throw new Error(`edgeStates[${i}].seam must be a boolean`);
     }
+    if (item.cut !== undefined && typeof item.cut !== "boolean") {
+      throw new Error(`edgeStates[${i}].cut must be a boolean`);
+    }
+    if (item.cut === true) {
+      if (state !== "wall") {
+        throw new Error(`edgeStates[${i}].cut is only allowed when state is "wall" (got "${state}")`);
+      }
+      if (chirality !== undefined) {
+        throw new Error(`edgeStates[${i}].cut cannot be combined with chirality`);
+      }
+      if (item.seam === true) {
+        throw new Error(`edgeStates[${i}].cut cannot be combined with seam`);
+      }
+    }
     edgeStates.push({
       vertices: [vA, vB],
       state,
       ...(chirality === "right" ? { chirality: "right" as const } : {}),
       ...(item.seam ? { seam: true as const } : {}),
+      ...(item.cut ? { cut: true as const } : {}),
     });
   }
 
@@ -384,6 +401,13 @@ export function meshToProjectData(
       cornerOverrides.push({ vertices: [v0.id, v1.id], cornerStyle: edge.cornerStyle });
     }
     if (mesh.isBoundaryEdge(edge.id)) {
+      if (edge.cut) {
+        edgeStates.push({
+          vertices: [v0.id, v1.id],
+          state: "wall",
+          cut: true,
+        });
+      }
       continue;
     }
     edgeStates.push({
@@ -436,8 +460,17 @@ function buildMeshFromValidatedProject(validated: ProjectData): HalfEdgeMesh {
       );
     }
     if (mesh.isBoundaryEdge(edge.id)) {
+      if (!entry.cut || entry.state !== "wall" || entry.seam || entry.chirality !== undefined) {
+        throw new Error(
+          `edgeStates entry cannot target boundary edge [${entry.vertices[0]}, ${entry.vertices[1]}]`,
+        );
+      }
+      mesh.setEdgeCut(edge.id, true);
+      continue;
+    }
+    if (entry.cut) {
       throw new Error(
-        `edgeStates entry cannot target boundary edge [${entry.vertices[0]}, ${entry.vertices[1]}]`,
+        `edgeStates entry [${entry.vertices[0]}, ${entry.vertices[1]}] has cut=true on an interior edge`,
       );
     }
     mesh.setEdgeState(edge.id, entry.state);

@@ -28,8 +28,8 @@ function flipDir(dir: DartDir): DartDir {
 }
 
 /**
- * Trace closed Celtic knot strand loops and alternating crossing parity over `mesh`
- * using Mercat's medial-graph dart traversal.
+ * Trace Celtic knot strands (open strands severed at boundary cuts, plus closed loops)
+ * and alternating crossing parity over `mesh` using Mercat's medial-graph dart traversal.
  */
 export function solveKnot(mesh: HalfEdgeMesh): KnotTopology {
   const halfEdges = mesh.getHalfEdges();
@@ -37,6 +37,97 @@ export function solveKnot(mesh: HalfEdgeMesh): KnotTopology {
   const strands: Strand[] = [];
   const crossRecords = new Map<string, CrossRecord>();
 
+  const traceFrom = (startHe: HalfEdge, startDir: DartDir, closed: boolean, startCutEdgeId?: string): Strand => {
+    const strandId = `strand-${strands.length}`;
+    const steps: StrandStep[] = [];
+    let curHe: HalfEdge = startHe;
+    let curDir: DartDir = startDir;
+    let endCutEdgeId: string | undefined;
+
+    while (!visited.has(dartKey(curHe.id, curDir))) {
+      if (curHe.face === null) {
+        throw new Error(`Medial dart entered boundary half-edge "${curHe.id}"`);
+      }
+
+      const targetHe = mesh.requireHalfEdge(curDir === 1 ? curHe.next : curHe.prev);
+      visited.add(dartKey(curHe.id, curDir));
+      visited.add(dartKey(targetHe.id, flipDir(curDir)));
+
+      const transition = mesh.getEffectiveEdgeState(targetHe.edge);
+      let parity: CrossingParity | null = null;
+      let nextHe: HalfEdge = targetHe;
+      let nextDir: DartDir = curDir;
+
+      if (transition === "cross") {
+        const chirality = mesh.getEdgeChirality(targetHe.edge);
+        const isOver = chirality === "right" ? curDir !== 1 : curDir === 1;
+        parity = isOver ? "over" : "under";
+        let rec = crossRecords.get(targetHe.edge);
+        if (!rec) {
+          rec = {};
+          crossRecords.set(targetHe.edge, rec);
+        }
+        const hit: CrossHit = { strandId, stepIndex: steps.length };
+        if (parity === "over") {
+          rec.over = hit;
+        } else {
+          rec.under = hit;
+        }
+        nextHe = mesh.requireHalfEdge(targetHe.twin);
+        nextDir = flipDir(curDir);
+      } else if (transition === "straight") {
+        nextHe = mesh.requireHalfEdge(targetHe.twin);
+        nextDir = curDir;
+      }
+
+      steps.push({
+        halfEdgeId: curHe.id,
+        faceId: curHe.face,
+        dir: curDir,
+        targetHalfEdgeId: targetHe.id,
+        targetEdgeId: targetHe.edge,
+        transition,
+        parity,
+      });
+
+      if (!closed && transition === "wall" && mesh.isEdgeCut(targetHe.edge)) {
+        endCutEdgeId = targetHe.edge;
+        break;
+      }
+
+      curHe = nextHe;
+      curDir = nextDir;
+    }
+
+    if (!closed && endCutEdgeId === undefined) {
+      throw new Error(`Open strand starting at cut edge "${startCutEdgeId}" failed to reach a cut end`);
+    }
+
+    return closed
+      ? { id: strandId, steps, closed: true }
+      : { id: strandId, steps, closed: false, startCutEdgeId, endCutEdgeId };
+  };
+
+  // Pass 1: trace every open strand starting at a boundary cut edge.
+  for (const edge of mesh.getEdges()) {
+    if (!mesh.isEdgeCut(edge.id)) {
+      continue;
+    }
+    const he = mesh.requireHalfEdge(edge.halfEdge);
+    const twin = mesh.requireHalfEdge(he.twin);
+    const interiorHe = he.face !== null ? he : twin;
+    if (interiorHe.face === null) {
+      continue;
+    }
+    for (const startDir of [1, -1] as const) {
+      if (visited.has(dartKey(interiorHe.id, startDir))) {
+        continue;
+      }
+      strands.push(traceFrom(interiorHe, startDir, false, edge.id));
+    }
+  }
+
+  // Pass 2: trace remaining unvisited darts as closed loops.
   for (const startHe of halfEdges) {
     if (startHe.face === null) {
       continue;
@@ -46,63 +137,7 @@ export function solveKnot(mesh: HalfEdgeMesh): KnotTopology {
       if (visited.has(dartKey(startHe.id, startDir))) {
         continue;
       }
-
-      const strandId = `strand-${strands.length}`;
-      const steps: StrandStep[] = [];
-      let curHe: HalfEdge = startHe;
-      let curDir: DartDir = startDir;
-
-      while (!visited.has(dartKey(curHe.id, curDir))) {
-        if (curHe.face === null) {
-          throw new Error(`Medial dart entered boundary half-edge "${curHe.id}"`);
-        }
-
-        const targetHe = mesh.requireHalfEdge(curDir === 1 ? curHe.next : curHe.prev);
-        visited.add(dartKey(curHe.id, curDir));
-        visited.add(dartKey(targetHe.id, flipDir(curDir)));
-
-        const transition = mesh.getEffectiveEdgeState(targetHe.edge);
-        let parity: CrossingParity | null = null;
-        let nextHe: HalfEdge = targetHe;
-        let nextDir: DartDir = curDir;
-
-        if (transition === "cross") {
-          const chirality = mesh.getEdgeChirality(targetHe.edge);
-          const isOver = chirality === "right" ? curDir !== 1 : curDir === 1;
-          parity = isOver ? "over" : "under";
-          let rec = crossRecords.get(targetHe.edge);
-          if (!rec) {
-            rec = {};
-            crossRecords.set(targetHe.edge, rec);
-          }
-          const hit: CrossHit = { strandId, stepIndex: steps.length };
-          if (parity === "over") {
-            rec.over = hit;
-          } else {
-            rec.under = hit;
-          }
-          nextHe = mesh.requireHalfEdge(targetHe.twin);
-          nextDir = flipDir(curDir);
-        } else if (transition === "straight") {
-          nextHe = mesh.requireHalfEdge(targetHe.twin);
-          nextDir = curDir;
-        }
-
-        steps.push({
-          halfEdgeId: curHe.id,
-          faceId: curHe.face,
-          dir: curDir,
-          targetHalfEdgeId: targetHe.id,
-          targetEdgeId: targetHe.edge,
-          transition,
-          parity,
-        });
-
-        curHe = nextHe;
-        curDir = nextDir;
-      }
-
-      strands.push({ id: strandId, steps });
+      strands.push(traceFrom(startHe, startDir, true));
     }
   }
 
@@ -125,9 +160,11 @@ export function solveKnot(mesh: HalfEdgeMesh): KnotTopology {
     });
   }
 
+  const openStrandCount = strands.reduce((acc, s) => acc + (s.closed ? 0 : 1), 0);
   return {
     strands,
     crossings,
-    loopCount: strands.length,
+    loopCount: strands.length - openStrandCount,
+    openStrandCount,
   };
 }

@@ -50,6 +50,48 @@ export function withProjectEdgeState(project: ProjectData, pair: VertexPair, sta
 }
 
 /**
+ * Set (or clear with `false`) the `cut` flag on boundary edge `pair`.
+ * Cutting drops any wall corner override on `pair` and prunes vertex corner overrides left invalid.
+ */
+export function withProjectEdgeCut(project: ProjectData, pair: VertexPair, cut: boolean): ProjectData {
+  if (!cut) {
+    const edgeStates = project.edgeStates.filter((entry) => !sameVertexPair(entry.vertices, pair));
+    return edgeStates.length === project.edgeStates.length ? project : { ...project, edgeStates };
+  }
+  let found = false;
+  let changed = false;
+  const edgeStates = project.edgeStates.map((entry) => {
+    if (!sameVertexPair(entry.vertices, pair)) {
+      return entry;
+    }
+    found = true;
+    if (entry.cut === true && entry.state === "wall") {
+      return entry;
+    }
+    changed = true;
+    return { vertices: entry.vertices, state: "wall" as const, cut: true as const };
+  });
+  if (!found) {
+    changed = true;
+    edgeStates.push({ vertices: [pair[0], pair[1]], state: "wall", cut: true });
+  }
+  if (!changed) {
+    return project;
+  }
+  const cornerOverrides = project.cornerOverrides.filter((o) => !sameVertexPair(o.vertices, pair));
+  const next: ProjectData = {
+    ...project,
+    edgeStates,
+    cornerOverrides: cornerOverrides.length === project.cornerOverrides.length ? project.cornerOverrides : cornerOverrides,
+  };
+  const vertexOverrides = project.vertexCornerOverrides ?? [];
+  if (!vertexOverrides.some((o) => o.vertexId === pair[0] || o.vertexId === pair[1])) {
+    return next;
+  }
+  return pruneProjectVertexCornerOverrides(next, projectDataToMesh({ ...next, vertexCornerOverrides: [] }));
+}
+
+/**
  * Set crossing chirality on the interior `"cross"` edge `pair`, omitting `"chirality"` when `"left"`.
  * Returns `project` unchanged if the edge already has `chirality`.
  */

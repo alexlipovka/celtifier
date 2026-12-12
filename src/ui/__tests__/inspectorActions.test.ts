@@ -219,4 +219,17 @@ describe("Fit Width", () => {
     expect(steps()).toBe(0);
     expect(ctx.ui.getState().warningMessage).toBeNull();
   });
+
+  test("makeSingleStrand reduces closed loops into open strands without warning on single component", () => {
+    const mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 200, height: 200 });
+    const boundary = mesh.getEdges().filter((e) => mesh.isBoundaryEdge(e.id));
+    mesh.setEdgeCut(boundary[0]!.id, true);
+    const ctx = createEditorContext(meshToProjectData(mesh));
+
+    expect(canMakeSingleStrand(ctx.doc.getState().getDerived())).toBe(true);
+    makeSingleStrand(ctx);
+    expect(ctx.doc.getState().getDerived().topology).toMatchObject({ loopCount: 0, openStrandCount: 1 });
+    expect(ctx.ui.getState().warningMessage).toBeNull();
+    expect(canMakeSingleStrand(ctx.doc.getState().getDerived())).toBe(false);
+  });
 });
