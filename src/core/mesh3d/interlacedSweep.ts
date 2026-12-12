@@ -2,7 +2,7 @@ import type { CrossingParity } from "../knot/index.ts";
 import { add, cross, dot, lerp, normalize, scale, sub } from "../math/index.ts";
 import type { Vec2 } from "../math/index.ts";
 import { pointAtArcLen, wrapArcLen } from "../ribbon/index.ts";
-import type { ArcLengthLoop, InterlacedKnotGeometry, InterlacedRailCurve } from "../ribbon/index.ts";
+import type { ArcLengthLoop, ArcSample, InterlacedKnotGeometry, InterlacedRailCurve } from "../ribbon/index.ts";
 import type { MeshQualityConfig } from "./params.ts";
 import { buildCrossSectionProfile } from "./profiles.ts";
 import { buildSweepRingsForSpans, sweepRingsWithProfile, type SpanSample } from "./sweep.ts";
@@ -30,10 +30,7 @@ interface Plateau {
   readonly skew: number;
 }
 
-interface RailVertex {
-  /** Runs on past the loop's seam when the first vertex is not on it. */
-  readonly s: number;
-  readonly pt: Vec2;
+interface RailVertex extends ArcSample {
   readonly tanIn: Vec2;
   readonly tanOut: Vec2;
   /** A corner or plateau end. Spans end here, so corner trimming never eats into a plateau. */
@@ -125,17 +122,21 @@ function waveKnots(
   });
 }
 
-interface RailPoint {
-  readonly s: number;
-  readonly pt: Vec2;
+/** Directions of travel into and out of point `i` of a closed path. */
+function directionsAround(points: readonly Vec2[], i: number): { dirIn: Vec2; dirOut: Vec2 } {
+  const n = points.length;
+  const pt = points[i]!;
+  return {
+    dirIn: normalize(sub(pt, points[(i - 1 + n) % n]!)),
+    dirOut: normalize(sub(points[(i + 1) % n]!, pt)),
+  };
 }
 
 /** The rail's points thinned out to at least `minSpacing`, keeping the sharpest turn of those too close together. */
-function spaceOutPoints({ points, arcLengths, loopLen }: ArcLengthLoop, minSpacing: number): RailPoint[] {
+function spaceOutPoints({ points, arcLengths, loopLen }: ArcLengthLoop, minSpacing: number): ArcSample[] {
   const n = points.length;
-  const sharpness = points.map((pt, i) => {
-    const dirIn = normalize(sub(pt, points[(i - 1 + n) % n]!));
-    const dirOut = normalize(sub(points[(i + 1) % n]!, pt));
+  const sharpness = points.map((_, i) => {
+    const { dirIn, dirOut } = directionsAround(points, i);
     return -dot(dirIn, dirOut);
   });
   const kept: number[] = [];
@@ -153,7 +154,7 @@ function spaceOutPoints({ points, arcLengths, loopLen }: ArcLengthLoop, minSpaci
     else kept.pop();
   }
   const spaced = kept.length >= 3 ? kept : points.map((_, i) => i);
-  return spaced.map((i) => ({ s: arcLengths[i]!, pt: points[i]! }));
+  return spaced.map((i) => ({ arcLen: arcLengths[i]!, pt: points[i]! }));
 }
 
 function buildRailVertices(
@@ -165,15 +166,12 @@ function buildRailVertices(
   const spaced = spaceOutPoints(rail, minSpacing);
   const points = spaced.map(({ pt }) => pt);
   const n = points.length;
-  const vertices: RailVertex[] = spaced.map(({ s, pt }, i) => {
-    const prev = points[(i - 1 + n) % n]!;
-    const next = points[(i + 1) % n]!;
-    const dirIn = normalize(sub(pt, prev));
-    const dirOut = normalize(sub(next, pt));
+  const vertices: RailVertex[] = spaced.map(({ arcLen, pt }, i) => {
+    const { dirIn, dirOut } = directionsAround(points, i);
     const isCorner = dot(dirIn, dirOut) < CORNER_COS;
-    const smooth = isCorner ? dirIn : normalize(sub(next, prev));
+    const smooth = isCorner ? dirIn : normalize(sub(points[(i + 1) % n]!, points[(i - 1 + n) % n]!));
     return {
-      s,
+      arcLen,
       pt,
       tanIn: smooth,
       tanOut: isCorner ? dirOut : smooth,
@@ -182,7 +180,7 @@ function buildRailVertices(
   });
 
   const eps = loopLen * 1e-7;
-  const start = vertices[0]!.s;
+  const start = vertices[0]!.arcLen;
   const sortedKnots = knots
     .map((knot) => (knot.s < start ? { ...knot, s: knot.s + loopLen } : knot))
     .sort((a, b) => a.s - b.s);
@@ -191,19 +189,19 @@ function buildRailVertices(
   for (let i = 0; i < n; i++) {
     const a = vertices[i]!;
     const b = vertices[(i + 1) % n]!;
-    const endS = i + 1 < n ? b.s : start + loopLen;
+    const endS = i + 1 < n ? b.arcLen : start + loopLen;
     out.push(a);
     for (; next < sortedKnots.length && sortedKnots[next]!.s < endS; next++) {
       const { s, endsSpan } = sortedKnots[next]!;
       const prev = out[out.length - 1]!;
-      const coincident = s - prev.s <= eps ? prev : endS - s <= eps ? b : null;
+      const coincident = s - prev.arcLen <= eps ? prev : endS - s <= eps ? b : null;
       if (coincident) {
         coincident.endsSpan ||= endsSpan;
         continue;
       }
-      const t = (s - a.s) / (endS - a.s);
+      const t = (s - a.arcLen) / (endS - a.arcLen);
       const tan = normalize(add(scale(a.tanOut, 1 - t), scale(b.tanIn, t)));
-      out.push({ s, pt: lerp(a.pt, b.pt, t), tanIn: tan, tanOut: tan, endsSpan });
+      out.push({ arcLen: s, pt: lerp(a.pt, b.pt, t), tanIn: tan, tanOut: tan, endsSpan });
     }
   }
   return out;
@@ -224,7 +222,7 @@ function buildRailSpans(
     ty: tan.y,
     // Upright cross-sections keep the rail's vertical thickness constant on steep transitions.
     tz: 0,
-    ...evalWave(plateaus, loopLen, wrapArcLen(v.s, loopLen)),
+    ...evalWave(plateaus, loopLen, wrapArcLen(v.arcLen, loopLen)),
   });
 
   const first = Math.max(0, vertices.findIndex((v) => v.endsSpan));
