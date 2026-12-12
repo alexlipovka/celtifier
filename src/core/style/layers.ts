@@ -21,6 +21,11 @@ export function computeRibbonStrokeLayers(
   ribbonWidth: number,
   colors: RibbonLayerColors,
 ): RibbonStrokeLayer[] {
+  if (stroke.ribbonStyle === "interlaced") {
+    return [
+      { role: "rails", color: colors.strand, width: ribbonWidth * (1 - stroke.doubleGapRatio) * 0.5 },
+    ];
+  }
   if (stroke.ribbonStyle === "double") {
     return [
       { role: "rails", color: colors.strand, width: ribbonWidth },
