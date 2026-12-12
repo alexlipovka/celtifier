@@ -174,13 +174,14 @@ function formatSkippedPartners(count: number): string {
     : `${count} symmetric partners could not move`;
 }
 
-function findInteriorEdgeAt(
+function findEdgeAtMatching(
   mesh: HalfEdgeMesh,
   worldPt: Vec2,
   maxWorldDist: number,
+  predicate: (edgeId: string) => boolean,
 ): Edge | null {
   const hit = mesh.findNearestEdge(worldPt, maxWorldDist);
-  if (hit === null || mesh.isBoundaryEdge(hit.edge.id)) {
+  if (hit === null || !predicate(hit.edge.id)) {
     return null;
   }
   return hit.edge;
@@ -193,14 +194,6 @@ function resolveBreaklineTargetState(mode: BreaklineMode, currentState: EdgeStat
   return mode;
 }
 
-function findCrossEdgeAt(mesh: HalfEdgeMesh, worldPt: Vec2, maxWorldDist: number): Edge | null {
-  const hit = mesh.findNearestEdge(worldPt, maxWorldDist);
-  if (hit === null || mesh.getEffectiveEdgeState(hit.edge.id) !== "cross") {
-    return null;
-  }
-  return hit.edge;
-}
-
 function withUpdatedEdgeState(
   project: ProjectData,
   mesh: HalfEdgeMesh,
@@ -209,14 +202,6 @@ function withUpdatedEdgeState(
 ): ProjectData {
   const [v0, v1] = mesh.getEdgeEndpoints(edgeId);
   return withProjectEdgeState(project, [v0.id, v1.id], nextState);
-}
-
-function findWallEdgeAt(mesh: HalfEdgeMesh, worldPt: Vec2, maxWorldDist: number): Edge | null {
-  const hit = mesh.findNearestEdge(worldPt, maxWorldDist);
-  if (hit === null || mesh.getEffectiveEdgeState(hit.edge.id) !== "wall") {
-    return null;
-  }
-  return hit.edge;
 }
 
 function findFaceAtPoint(mesh: HalfEdgeMesh, worldPt: Vec2): string | null {
@@ -1021,10 +1006,8 @@ export class EditorToolController {
       const paintable = (mesh: HalfEdgeMesh, id: string) =>
         mesh.getEffectiveEdgeState(id) === "wall" && (!boundaryOnly || mesh.isBoundaryEdge(id));
       return {
-        findTargetId: (mesh, worldPt, camera) => {
-          const edge = findWallEdgeAt(mesh, worldPt, edgePickPx / camera.zoom);
-          return edge !== null && paintable(mesh, edge.id) ? edge.id : null;
-        },
+        findTargetId: (mesh, worldPt, camera) =>
+          findEdgeAtMatching(mesh, worldPt, edgePickPx / camera.zoom, (id) => paintable(mesh, id))?.id ?? null,
         toHoverPatch: edgeHover,
         applyTarget: (edgeId, _latched, mesh, project, ui) => {
           const style = ui.cornerBrushStyle === "default" ? null : ui.cornerBrushStyle;
@@ -1044,7 +1027,12 @@ export class EditorToolController {
     if (kind === "breakline" && this.ctx.ui.getState().breaklineMode === "flip") {
       return {
         findTargetId: (mesh, worldPt, camera) =>
-          findCrossEdgeAt(mesh, worldPt, edgePickPx / camera.zoom)?.id ?? null,
+          findEdgeAtMatching(
+            mesh,
+            worldPt,
+            edgePickPx / camera.zoom,
+            (id) => mesh.getEffectiveEdgeState(id) === "cross",
+          )?.id ?? null,
         toHoverPatch: edgeHover,
         applyTarget: (edgeId, stroke, mesh, project) => {
           const targetChirality: CrossingChirality =
@@ -1068,7 +1056,7 @@ export class EditorToolController {
     if (kind === "breakline") {
       return {
         findTargetId: (mesh, worldPt, camera) =>
-          findInteriorEdgeAt(mesh, worldPt, edgePickPx / camera.zoom)?.id ?? null,
+          findEdgeAtMatching(mesh, worldPt, edgePickPx / camera.zoom, (id) => !mesh.isBoundaryEdge(id))?.id ?? null,
         toHoverPatch: edgeHover,
         applyTarget: (edgeId, stroke, mesh, project, ui) => {
           const edge = mesh.getEdge(edgeId);

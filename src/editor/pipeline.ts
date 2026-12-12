@@ -6,12 +6,12 @@ import {
   dist,
   evalCubicBezier,
   generateMatrixMesh,
-  isCrossingChirality,
   meshToProjectData,
   pointToSegmentDistance,
   projectDataToMesh,
   refreshTaitGraphPositions,
   solveKnot,
+  validateEdgeChirality,
 } from "../core/index.ts";
 import type {
   BoundingBox,
@@ -253,20 +253,9 @@ function resolveDesiredEdgeStates(
     if (!VALID_EDGE_STATES.has(entry.state)) {
       throw new Error(`Invalid edge state "${String(entry.state)}" at edgeStates[${i}]`);
     }
-    if (entry.chirality !== undefined) {
-      if (!isCrossingChirality(entry.chirality)) {
-        throw new Error(
-          `Invalid crossing chirality "${String(entry.chirality)}" at edgeStates[${i}]; expected "left" or "right"`,
-        );
-      }
-      if (entry.state !== "cross") {
-        throw new Error(
-          `edgeStates[${i}].chirality is only allowed when state is "cross" (got "${entry.state}")`,
-        );
-      }
-    }
+    const chirality = validateEdgeChirality(entry.state, entry.chirality, `edgeStates[${i}]`);
     if (entry.state === "cross") {
-      chiralities.set(edgeId, entry.chirality ?? "left");
+      chiralities.set(edgeId, chirality ?? "left");
     }
   });
   return { states, chiralities };
