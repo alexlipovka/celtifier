@@ -1,19 +1,27 @@
 import { describe, expect, test } from "bun:test";
 import { buildInterlacedRailGeometry as buildFromCore } from "../../index.ts";
+import { CORNER_STYLES, STRAND_STYLES } from "../../curves/index.ts";
+import type { CornerStyle, StrandStyle } from "../../curves/index.ts";
 import {
+  generateBraidFriezeMesh,
+  generateHexagonalMesh,
   generateMatrixMesh,
   generatePerspectiveMesh,
   generatePolarRingMesh,
   generatePrimeKnotMesh,
+  generateTriangularMesh,
 } from "../../generators/index.ts";
 import { solveKnot } from "../../knot/index.ts";
 import type { CrossingParity } from "../../knot/index.ts";
-import { cross, dist, dot, pointToSegmentDistance, sub } from "../../math/index.ts";
+import type { HalfEdgeMesh } from "../../mesh/index.ts";
+import { cross, dist, dot, evalCubicBezier, pointToSegmentDistance, sub } from "../../math/index.ts";
 import type { Vec2 } from "../../math/index.ts";
 import {
   buildKnotGeometry,
   buildInterlacedRailGeometry,
+  fitRibbonWidth,
   type InterlacedKnotGeometry,
+  type KnotGeometry,
   type RailSide,
 } from "../index.ts";
 import { computeRailMetrics } from "../../style/index.ts";
@@ -266,28 +274,37 @@ describe("buildInterlacedRailGeometry — knots & links", () => {
     }
   });
 
-  test("rails turn uneven corners without doubling back", () => {
-    const mesh = generatePrimeKnotMesh({ knot: "6_2", size: 300 });
+  test.each([
+    { name: "knot 6_2", mesh: generatePrimeKnotMesh({ knot: "6_2", size: 300 }) },
+    { name: "polar", mesh: generatePolarRingMesh({ rings: 2, sectors: 7, outerRadius: 120 }) },
+  ])("rails turn uneven corners without doubling back: $name", ({ mesh }) => {
     const topology = solveKnot(mesh);
     const jogs: string[] = [];
-    for (const cornerStyle of ["sharp", "pinched", "pike"] as const) {
-      for (const cornerJoin of ["round", "miter"] as const) {
-        const geometry = buildKnotGeometry(mesh, topology, { ribbonWidth: 10, crossingGap: 4, cornerStyle });
-        const { rails } = buildInterlacedRailGeometry(geometry, { cornerJoin, topology });
-        for (const { points } of rails) {
-          const at = (i: number) => points[i % points.length]!;
-          const turnAt = (i: number) => {
-            const a = sub(at(i + 1), at(i));
-            const b = sub(at(i + 2), at(i + 1));
-            return (Math.atan2(cross(a, b), dot(a, b)) * 180) / Math.PI;
-          };
-          points.forEach((_, i) => {
-            const [turn, next] = [turnAt(i), turnAt(i + 1)];
-            if (turn * next < 0 && Math.min(Math.abs(turn), Math.abs(next)) > 15) {
-              const { x, y } = at(i + 1);
-              jogs.push(`${cornerStyle}/${cornerJoin} at ${x.toFixed(1)},${y.toFixed(1)}`);
-            }
+    for (const strandStyle of STRAND_STYLES) {
+      for (const cornerStyle of ["sharp", "pinched", "pike"] as const) {
+        for (const cornerJoin of ["round", "miter"] as const) {
+          const geometry = buildKnotGeometry(mesh, topology, {
+            ribbonWidth: 10,
+            crossingGap: 4,
+            cornerStyle,
+            strandStyle,
           });
+          const { rails } = buildInterlacedRailGeometry(geometry, { cornerJoin, topology });
+          for (const { points } of rails) {
+            const at = (i: number) => points[i % points.length]!;
+            const turnAt = (i: number) => {
+              const a = sub(at(i + 1), at(i));
+              const b = sub(at(i + 2), at(i + 1));
+              return (Math.atan2(cross(a, b), dot(a, b)) * 180) / Math.PI;
+            };
+            points.forEach((_, i) => {
+              const [turn, next] = [turnAt(i), turnAt(i + 1)];
+              if (turn * next < 0 && Math.min(Math.abs(turn), Math.abs(next)) > 15) {
+                const { x, y } = at(i + 1);
+                jogs.push(`${strandStyle}/${cornerStyle}/${cornerJoin} at ${x.toFixed(1)},${y.toFixed(1)}`);
+              }
+            });
+          }
         }
       }
     }
@@ -389,6 +406,88 @@ describe("buildInterlacedRailGeometry — knots & links", () => {
           expect(reachPrev).toBeLessThan(maxAllowablePrev + 1e-6);
           expect(reachNext).toBeLessThan(maxAllowableNext + 1e-6);
         }
+      }
+    }
+  });
+});
+
+describe("buildInterlacedRailGeometry — tight corners", () => {
+  /** Rail segments that do not run alongside their strand. */
+  function findStraySegments(geometry: KnotGeometry, { rails, metrics }: InterlacedKnotGeometry): string[] {
+    const stray: string[] = [];
+    for (const { strandId, side, points, closed } of rails) {
+      const centerline = geometry.strands
+        .find((s) => s.strandId === strandId)!
+        .segments.flatMap((seg) => Array.from({ length: 32 }, (_, k) => evalCubicBezier(seg, k / 32)));
+      points.forEach((a, i) => {
+        if (!closed && i + 1 === points.length) return;
+        const b = points[(i + 1) % points.length]!;
+        const length = dist(a, b);
+        // The direction of a segment shorter than the flattening tolerance is noise.
+        if (length < 0.05) return;
+        const step = (side * metrics.railOffset) / length;
+        const foot = { x: (a.x + b.x) / 2 + step * (b.y - a.y), y: (a.y + b.y) / 2 - step * (b.x - a.x) };
+        if (minDistToClosedPolyline(foot, centerline) > 0.15 * metrics.railOffset) {
+          stray.push(`${strandId}:${side} at ${a.x.toFixed(1)},${a.y.toFixed(1)}`);
+        }
+      });
+    }
+    return stray;
+  }
+
+  const meshes = {
+    "polar, 7 sectors": generatePolarRingMesh({ rings: 2, sectors: 7, outerRadius: 120 }),
+    "polar, 8 sectors": generatePolarRingMesh({ rings: 2, sectors: 8, innerRadius: 40, outerRadius: 160 }),
+    "flat matrix": generateMatrixMesh({ rows: 3, cols: 4, width: 400, height: 120 }),
+    perspective: generatePerspectiveMesh({ rows: 2, cols: 3, width: 200, height: 150 }),
+    triangular: generateTriangularMesh({ rows: 3, cols: 4, sideLength: 80 }),
+    hexagonal: generateHexagonalMesh({ rows: 2, cols: 3, radius: 60 }),
+    braid: generateBraidFriezeMesh({ rows: 4, bays: 3 }),
+    "knot 3_1": generatePrimeKnotMesh({ knot: "3_1", size: 300 }),
+    "knot 7_5": generatePrimeKnotMesh({ knot: "7_5", size: 300 }),
+  };
+
+  for (const strandStyle of STRAND_STYLES) {
+    test.each(Object.entries(meshes))(`${strandStyle} rails follow their strand around every corner: %s`, (_, mesh) => {
+      const topology = solveKnot(mesh);
+      for (const cornerStyle of CORNER_STYLES) {
+        const widest = fitRibbonWidth(mesh, topology, { strandStyle, cornerStyle }).ribbonWidth!;
+        for (const ribbonWidth of [widest / 2, widest]) {
+          const geometry = buildKnotGeometry(mesh, topology, { strandStyle, cornerStyle, ribbonWidth });
+          const interlaced = buildInterlacedRailGeometry(geometry, { cornerJoin: "round", topology });
+          expect({ cornerStyle, ribbonWidth, stray: findStraySegments(geometry, interlaced) }).toEqual({
+            cornerStyle,
+            ribbonWidth,
+            stray: [],
+          });
+        }
+      }
+    });
+  }
+
+  function buildCutRails(mesh: HalfEdgeMesh, style: { strandStyle: StrandStyle; cornerStyle: CornerStyle }) {
+    mesh.setEdgeCut(mesh.getEdges().find((e) => mesh.isBoundaryEdge(e.id))!.id, true);
+    const topology = solveKnot(mesh);
+    const ribbonWidth = fitRibbonWidth(mesh, topology, style).ribbonWidth!;
+    const geometry = buildKnotGeometry(mesh, topology, { ...style, ribbonWidth });
+    const interlaced = buildInterlacedRailGeometry(geometry, { cornerJoin: "round", topology });
+    const openRails = interlaced.rails.filter((rail) => !rail.closed);
+    expect(openRails).toHaveLength(2);
+    return { geometry, interlaced, openRails };
+  }
+
+  test.each(["sharp", "pinched"] as const)("cut rails follow their strand to its ends: %s corners", (cornerStyle) => {
+    const mesh = generatePolarRingMesh({ rings: 2, sectors: 8, innerRadius: 40, outerRadius: 160 });
+    const { geometry, interlaced } = buildCutRails(mesh, { strandStyle: "curved", cornerStyle });
+    expect(findStraySegments(geometry, interlaced)).toEqual([]);
+  });
+
+  test("a rail cut right after a corner does not double back to its end", () => {
+    const mesh = generatePerspectiveMesh({ rows: 2, cols: 3, width: 200, height: 150 });
+    const { openRails } = buildCutRails(mesh, { strandStyle: "straight", cornerStyle: "round" });
+    for (const { points } of openRails) {
+      for (const [end, near, far] of [points.slice(0, 3), points.slice(-3).reverse()] as [Vec2, Vec2, Vec2][]) {
+        expect(dot(sub(end, near), sub(near, far))).toBeGreaterThan(0);
       }
     }
   });

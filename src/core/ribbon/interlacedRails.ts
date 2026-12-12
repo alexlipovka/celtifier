@@ -25,6 +25,7 @@ import type { Vec2 } from "../math/index.ts";
 import { computeRailMetrics, DEFAULT_MITER_LIMIT, resolveRibbonStrokeStyle } from "../style/index.ts";
 import type { CornerJoin, RailMetrics } from "../style/index.ts";
 import { resolveBridgeSegmentIndices } from "./crossingLookup.ts";
+import { cutFolds } from "./cutFolds.ts";
 import { buildArcLengthLoop, sampleArcRange, wrapArcLen } from "./railSampling.ts";
 import type { ArcLengthLoop, ArcSample } from "./railSampling.ts";
 import type { KnotGeometry } from "./types.ts";
@@ -99,12 +100,11 @@ interface Passage {
 
 const MAX_FLATTEN_DEPTH = 14;
 const CORNER_COS_THRESHOLD = 1 - 1e-4;
-const MIN_OFFSET_SCALE = 0.04;
 const POINT_DEDUP_EPS = 1e-9;
 const INTERSECTION_EPS = 1e-6;
 const DISJOINT_BOX_PAD = 1e-3;
-/** How far from a corner its two inner offsets may meet, in multiples of the rail offset. */
-const MAX_INNER_JOIN_REACH = 6;
+/** How far from a fold in a rail its two sides may meet, in multiples of the rail offset. */
+const MAX_FOLD_REACH = 12;
 const RAIL_SIDES: readonly RailSide[] = [1, -1];
 
 function isSamePoint(a: Vec2, b: Vec2): boolean {
@@ -145,82 +145,6 @@ function flattenStrandSpans(strand: StrandCurve, chordTolerance: number): Center
   });
 }
 
-function trimInnerTail(samples: Vec2[], corner: Vec2, bisect: Vec2): Vec2[] {
-  if (samples.length === 0) {
-    return [];
-  }
-  const dots = samples.map((pt) => dot(sub(pt, corner), bisect));
-  let keepCount = samples.length;
-  while (keepCount > 0 && dots[keepCount - 1]! > 0) {
-    keepCount--;
-  }
-  if (keepCount === samples.length) {
-    return samples.slice();
-  }
-  if (keepCount === 0) {
-    return samples.slice(0, 1);
-  }
-  const lastKept = samples[keepCount - 1]!;
-  const firstDropped = samples[keepCount]!;
-  const d0 = dots[keepCount - 1]!;
-  const d1 = dots[keepCount]!;
-  const out = samples.slice(0, keepCount);
-  if (d1 - d0 > 1e-12) {
-    const frac = clamp(-d0 / (d1 - d0), 0, 1);
-    out.push(lerp(lastKept, firstDropped, frac));
-  }
-  return out;
-}
-
-function trimInnerHead(samples: Vec2[], corner: Vec2, bisect: Vec2): Vec2[] {
-  if (samples.length === 0) {
-    return [];
-  }
-  const dots = samples.map((pt) => dot(sub(pt, corner), bisect));
-  let dropCount = 0;
-  while (dropCount < samples.length && dots[dropCount]! < 0) {
-    dropCount++;
-  }
-  if (dropCount === 0) {
-    return samples.slice();
-  }
-  if (dropCount === samples.length) {
-    return samples.slice(samples.length - 1);
-  }
-  const lastDropped = samples[dropCount - 1]!;
-  const firstKept = samples[dropCount]!;
-  const d0 = dots[dropCount - 1]!;
-  const d1 = dots[dropCount]!;
-  const out: Vec2[] = [];
-  if (d1 - d0 > 1e-12) {
-    const frac = clamp(-d0 / (d1 - d0), 0, 1);
-    out.push(lerp(lastDropped, firstKept, frac));
-  }
-  for (let i = dropCount; i < samples.length; i++) {
-    out.push(samples[i]!);
-  }
-  return out;
-}
-
-/** Offset a span sideways, pulling samples in where a tight bend would fold the offset back on itself. */
-function offsetSpan(span: readonly CenterSample[], offset: number): Vec2[] {
-  const scales = new Array<number>(span.length).fill(1);
-  for (let k = 0; k < span.length - 1; k++) {
-    const a = span[k]!;
-    const b = span[k + 1]!;
-    const chordVec = sub(b.pt, a.pt);
-    const chord = len(chordVec);
-    const normalShift = scale(sub(b.norm, a.norm), offset);
-    const shift = len(normalShift);
-    if (chord > 1e-12 && dot(chordVec, normalShift) < 0 && shift > 0.72 * chord) {
-      const safeScale = clamp((0.72 * chord) / shift, MIN_OFFSET_SCALE, 1);
-      scales[k] = Math.min(scales[k]!, safeScale);
-      scales[k + 1] = Math.min(scales[k + 1]!, safeScale);
-    }
-  }
-  return span.map((sample, k) => add(sample.pt, scale(sample.norm, offset * scales[k]!)));
-}
-
 /** Points that fill the gap between the offsets on the outside of a corner: one miter tip or an arc. */
 function buildOuterCorner(
   corner: Vec2,
@@ -246,26 +170,18 @@ function buildOuterCorner(
   );
 }
 
-/**
- * Cut the offsets on either side of an inner corner where they intersect, or return null when they never meet.
- * Trimming each one at the corner's bisector leaves a jog, because uneven sides cross the bisector at different points.
- */
-function joinInnerCorner(
-  tail: readonly Vec2[],
-  head: readonly Vec2[],
-  corner: Vec2,
-  maxReach: number,
-): { tail: Vec2[]; head: Vec2[] } | null {
-  const inReach = (pt: Vec2): boolean => dist(pt, corner) < maxReach;
-  for (let a = tail.length - 2; a >= 0 && inReach(tail[a + 1]!); a--) {
-    for (let b = 0; b + 1 < head.length && inReach(head[b]!); b++) {
-      const pt = segmentSegmentIntersection(tail[a]!, tail[a + 1]!, head[b]!, head[b + 1]!);
-      if (pt) {
-        return { tail: [...tail.slice(0, a + 1), pt], head: [pt, ...head.slice(b + 1)] };
-      }
-    }
+function isInnerSide(
+  side: RailSide,
+  spanIn: readonly CenterSample[],
+  spanOut: readonly CenterSample[],
+): boolean {
+  const endIn = spanIn[spanIn.length - 1]!;
+  const turn = cross(endIn.tan, spanOut[0]!.tan);
+  if (Math.abs(turn) > 1e-6) {
+    return side * turn > 0;
   }
-  return null;
+  const across = sub(spanOut[1]!.pt, spanIn[spanIn.length - 2]!.pt);
+  return dot(across, scale(endIn.norm, side)) >= 0;
 }
 
 function buildRailForStrandSide(
@@ -277,132 +193,60 @@ function buildRailForStrandSide(
   cornerJoin: CornerJoin,
   chordTolerance: number,
 ): BuiltRailData {
-  const n = spans.length;
-  if (n === 0) {
-    return {
-      strandId: strand.strandId,
-      strandIndex,
-      side,
-      ...buildArcLengthLoop([], strand.closed),
-      junctionRailArcLens: [],
-      subCrossings: [],
-    };
-  }
-
-  const railSpans = spans.map((span) => offsetSpan(span, side * railOffset));
-  const outerExtras: Vec2[][] = Array.from({ length: n }, () => []);
-  const isSmoothJunction: boolean[] = new Array<boolean>(n).fill(true);
-
-  const cornerStart = strand.closed ? 0 : 1;
-  for (let j = cornerStart; j < n; j++) {
-    const prevIdx = (j - 1 + n) % n;
-    const prevCenter = spans[prevIdx]!;
-    const currCenter = spans[j]!;
-    const endIn = prevCenter[prevCenter.length - 1]!;
-    const startOut = currCenter[0]!;
-    const tIn = endIn.tan;
-    const tOut = startOut.tan;
-    const cosTheta = clamp(dot(tIn, tOut), -1, 1);
-
-    if (cosTheta >= CORNER_COS_THRESHOLD) {
-      continue;
-    }
-
-    isSmoothJunction[j] = false;
-    const nIn = endIn.norm;
-    const nOut = startOut.norm;
-    const corner = startOut.pt;
-    const turnCross = cross(tIn, tOut);
-
-    let isOuter: boolean;
-    if (Math.abs(turnCross) > 1e-6) {
-      isOuter = side * turnCross < 0;
-    } else {
-      const beforePt = prevCenter[Math.max(0, prevCenter.length - 2)]!.pt;
-      const afterPt = currCenter[Math.min(currCenter.length - 1, 1)]!.pt;
-      isOuter = dot(sub(afterPt, beforePt), scale(nIn, side)) < 0;
-    }
-
-    if (isOuter) {
-      outerExtras[j] = buildOuterCorner(
-        corner,
-        endIn,
-        startOut,
-        side * railOffset,
-        cornerJoin,
-        chordTolerance,
-      );
-    } else {
-      const joined =
-        prevIdx === j
-          ? null
-          : joinInnerCorner(
-              railSpans[prevIdx]!,
-              railSpans[j]!,
-              corner,
-              MAX_INNER_JOIN_REACH * railOffset,
-            );
-      if (joined) {
-        railSpans[prevIdx] = joined.tail;
-        railSpans[j] = joined.head;
-        continue;
-      }
-      const tSum = add(tIn, tOut);
-      const bisect =
-        len(tSum) > 1e-6 ? normalize(tSum) : normalize(scale(sub(nIn, nOut), side));
-      railSpans[prevIdx] = trimInnerTail(railSpans[prevIdx]!, corner, bisect);
-      railSpans[j] = trimInnerHead(railSpans[j]!, corner, bisect);
-    }
-  }
-
+  const offset = side * railOffset;
   const points: Vec2[] = [];
-  const junctionPointIndices: number[] = new Array<number>(n).fill(0);
-
-  const pushPoint = (pt: Vec2): void => {
-    const prev = points[points.length - 1];
-    if (!prev || !isSamePoint(prev, pt)) {
-      points.push(pt);
-    }
+  // The plain offset runs backward inside bends tighter than the offset, and across the inside of corners.
+  const folds: boolean[] = [];
+  const pushPoint = (pt: Vec2, isFold = false): void => {
+    const last = points.length - 1;
+    if (last >= 0 && isSamePoint(points[last]!, pt)) return;
+    if (last >= 0) folds[last] = isFold;
+    points.push(pt);
+    folds.push(false);
   };
+  const offsetPoint = ({ pt, norm }: CenterSample): Vec2 => add(pt, scale(norm, offset));
 
-  for (let j = 0; j < n; j++) {
-    if (j > 0) {
-      for (const extra of outerExtras[j]!) {
-        pushPoint(extra);
-      }
-      if (isSmoothJunction[j] && points.length > 0) {
-        junctionPointIndices[j] = points.length - 1;
-      } else {
-        junctionPointIndices[j] = points.length;
-      }
-    } else {
-      junctionPointIndices[0] = 0;
+  const corners = spans.map((span, j) => {
+    if (j === 0 && !strand.closed) return null;
+    const spanIn = spans[(j - 1 + spans.length) % spans.length]!;
+    const before = spanIn[spanIn.length - 1]!;
+    const after = span[0]!;
+    if (dot(before.tan, after.tan) >= CORNER_COS_THRESHOLD) return null;
+    const isInner = isInnerSide(side, spanIn, span);
+    return {
+      isInner,
+      fill: isInner ? [] : buildOuterCorner(after.pt, before, after, offset, cornerJoin, chordTolerance),
+    };
+  });
+  const junctionPoints = spans.map((span, j) => {
+    const corner = corners[j] ?? null;
+    if (j === 0 || corner) {
+      if (j > 0) corner?.fill.forEach((pt) => pushPoint(pt));
+      pushPoint(offsetPoint(span[0]!), corner?.isInner);
     }
-
-    const span = railSpans[j]!;
-    const startIdx = j > 0 && isSmoothJunction[j] ? 1 : 0;
-    for (let k = startIdx; k < span.length; k++) {
-      pushPoint(span[k]!);
+    const junction = points.length - 1;
+    for (let k = 1; k < span.length; k++) {
+      const railChord = sub(offsetPoint(span[k]!), offsetPoint(span[k - 1]!));
+      pushPoint(offsetPoint(span[k]!), dot(railChord, sub(span[k]!.pt, span[k - 1]!.pt)) < 0);
     }
+    return junction;
+  });
+  corners[0]?.fill.forEach((pt) => pushPoint(pt));
+  if (strand.closed && points.length > 3 && isSamePoint(points[0]!, points[points.length - 1]!)) {
+    points.pop();
+    folds.pop();
+  } else if (corners[0]?.isInner) {
+    folds[folds.length - 1] = true;
   }
 
-  if (strand.closed) {
-    for (const extra of outerExtras[0]!) {
-      pushPoint(extra);
-    }
-
-    while (points.length > 3 && dist(points[0]!, points[points.length - 1]!) <= POINT_DEDUP_EPS) {
-      points.pop();
-    }
-  }
-
-  const loop = buildArcLengthLoop(points, strand.closed);
+  const cut = cutFolds({ points, folds, closed: strand.closed }, MAX_FOLD_REACH * railOffset);
+  const loop = buildArcLengthLoop(cut.points, strand.closed);
   return {
     strandId: strand.strandId,
     strandIndex,
     side,
     ...loop,
-    junctionRailArcLens: junctionPointIndices.map((idx) => loop.arcLengths[idx] ?? 0),
+    junctionRailArcLens: junctionPoints.map((i) => loop.arcLengths[cut.indexOf[i % points.length]!]!),
     subCrossings: [],
   };
 }

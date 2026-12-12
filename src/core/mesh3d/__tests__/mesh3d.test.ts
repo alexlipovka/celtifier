@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import * as coreExports from "../../index.ts";
-import { CORNER_STYLES } from "../../curves/index.ts";
+import { CORNER_STYLES, MAX_RIBBON_WIDTH, STRAND_STYLES } from "../../curves/index.ts";
 import {
   createCoonsPatchPreset,
   generateCoonsPatchMesh,
@@ -11,7 +11,7 @@ import {
 } from "../../generators/index.ts";
 import { solveKnot, solveSingleStrand } from "../../knot/index.ts";
 import { HalfEdgeMesh, subdivideCatmullClark } from "../../mesh/index.ts";
-import { buildInterlacedRailGeometry, buildKnotGeometry } from "../../ribbon/index.ts";
+import { buildInterlacedRailGeometry, buildKnotGeometry, fitRibbonWidth } from "../../ribbon/index.ts";
 import type { TriangleMesh } from "../index.ts";
 import {
   BASEPLATE_MODES,
@@ -105,6 +105,29 @@ function assertClosedManifold(mesh: TriangleMesh, minExpectedVolume = 0): void {
   expect(computeTriangleMeshSignedVolume(mesh)).toBeCloseTo(signedVolume6 / 6, 4);
 }
 
+interface FaceHit {
+  readonly z: number;
+  /** Whether a line going up enters the shell here. */
+  readonly enters: boolean;
+}
+
+/** Where the vertical line at (`x`, `y`) meets the triangle with corners at offsets `a`, `b` and `c` of `p`. */
+function hitTriangle(p: Float32Array, a: number, b: number, c: number, x: number, y: number): FaceHit | null {
+  const ax = p[a]! - x;
+  const ay = p[a + 1]! - y;
+  const bx = p[b]! - x;
+  const by = p[b + 1]! - y;
+  const cx = p[c]! - x;
+  const cy = p[c + 1]! - y;
+  const area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+  if (Math.abs(area) < 1e-7) return null;
+  const u = (bx * cy - by * cx) / area;
+  const v = (cx * ay - cy * ax) / area;
+  const w = 1 - u - v;
+  if (u < 0 || v < 0 || w < 0) return null;
+  return { z: u * p[a + 2]! + v * p[b + 2]! + w * p[c + 2]!, enters: area < 0 };
+}
+
 /** Solid intervals hit by a vertical line through (x, y), one per shell pass, sorted by bottom. */
 function materialLayersAt(
   shells: readonly TriangleMesh[],
@@ -119,20 +142,10 @@ function materialLayersAt(
       const a = indices[t]! * 3;
       const b = indices[t + 1]! * 3;
       const c = indices[t + 2]! * 3;
-      const ax = p[a]! - x;
-      const ay = p[a + 1]! - y;
-      const bx = p[b]! - x;
-      const by = p[b + 1]! - y;
-      const cx = p[c]! - x;
-      const cy = p[c + 1]! - y;
-      const area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
-      if (Math.abs(area) < 1e-7) continue;
-      const u = (bx * cy - by * cx) / area;
-      const v = (cx * ay - cy * ax) / area;
-      const w = 1 - u - v;
-      if (u < 0 || v < 0 || w < 0) continue;
-      const z = u * p[a + 2]! + v * p[b + 2]! + w * p[c + 2]!;
-      (area > 0 ? exits : entries).push(z);
+      // Most faces lie to one side of the line, and this runs for every probe.
+      if (p[a]! > x === p[b]! > x && p[b]! > x === p[c]! > x) continue;
+      const hit = hitTriangle(p, a, b, c, x, y);
+      if (hit) (hit.enters ? entries : exits).push(hit.z);
     }
     expect(entries).toHaveLength(exits.length);
     entries.sort((m, n) => m - n);
@@ -140,6 +153,41 @@ function materialLayersAt(
     entries.forEach((bottom, i) => layers.push({ bottom, top: exits[i]! }));
   }
   return layers.sort((m, n) => m.bottom - n.bottom);
+}
+
+/** Points of a `step` grid where two shells share space, or one shell overlaps itself. */
+function findOverlaps(shells: readonly TriangleMesh[], step: number): { x: number; y: number }[] {
+  const columns = new Map<number, { x: number; y: number; hits: FaceHit[] }>();
+  // Uneven offsets keep the grid off triangle edges.
+  const [x0, y0] = [0.00713, 0.00379];
+  for (const { positions: p, indices } of shells) {
+    for (let t = 0; t < indices.length; t += 3) {
+      const a = indices[t]! * 3;
+      const b = indices[t + 1]! * 3;
+      const c = indices[t + 2]! * 3;
+      const maxX = Math.max(p[a]!, p[b]!, p[c]!);
+      const maxY = Math.max(p[a + 1]!, p[b + 1]!, p[c + 1]!);
+      const firstRow = Math.ceil((Math.min(p[a + 1]!, p[b + 1]!, p[c + 1]!) - y0) / step);
+      for (let i = Math.ceil((Math.min(p[a]!, p[b]!, p[c]!) - x0) / step); i * step + x0 <= maxX; i++) {
+        for (let j = firstRow; j * step + y0 <= maxY; j++) {
+          const x = i * step + x0;
+          const y = j * step + y0;
+          const hit = hitTriangle(p, a, b, c, x, y);
+          if (!hit) continue;
+          const key = i * 1e6 + j;
+          const column = columns.get(key);
+          if (column) column.hits.push(hit);
+          else columns.set(key, { x, y, hits: [hit] });
+        }
+      }
+    }
+  }
+  return [...columns.values()]
+    .filter(({ hits }) => {
+      let depth = 0;
+      return hits.sort((m, n) => m.z - n.z).some(({ enters }) => (depth += enters ? 1 : -1) > 1);
+    })
+    .map(({ x, y }) => ({ x, y }));
 }
 
 describe("mesh3d — options & empty mesh", () => {
@@ -612,6 +660,62 @@ describe("mesh3d — ribbonStyle mapping (solid, outlined, double, interlaced)",
     }
   });
 
+  test.each([...STRAND_STYLES])("interlaced rails with sharp corners never share space: %s strands", (strandStyle) => {
+    const mesh = generatePolarRingMesh({ rings: 2, sectors: 8, innerRadius: 40, outerRadius: 160 });
+    const topology = solveKnot(mesh);
+    const buildShells = (ribbonWidth: number, cornerJoin: "round" | "miter"): TriangleMesh[] => {
+      const geometry = buildKnotGeometry(mesh, topology, { ribbonWidth, cornerStyle: "sharp", strandStyle });
+      const { strands } = buildKnotMesh3d(geometry, {
+        profile: "flat",
+        ribbonStroke: { ribbonStyle: "interlaced", doubleGapRatio: 0.4, cornerJoin },
+        topology,
+      });
+      return strands.flatMap((s) => s.shells);
+    };
+
+    const widest = fitRibbonWidth(mesh, topology, { strandStyle, cornerStyle: "sharp" }).ribbonWidth!;
+    const widths = [8, 10, 11, 12, 12.2, 13, 14, 15, 16, 17, 18, 20, 22, 22.5, 24, widest];
+    const overlapping = widths.filter((width) => findOverlaps(buildShells(width, "miter"), 0.25).length > 0);
+    expect(overlapping).toEqual([]);
+    expect(Math.max(...widths)).toBe(widest);
+
+    const shells = buildShells(12, "round");
+    expect(findOverlaps(shells, 0.25)).toEqual([]);
+    // The grid is fine enough to find a rail that overlaps a copy of itself.
+    expect(findOverlaps([...shells, shells[0]!], 0.25).length).toBeGreaterThan(100);
+  }, 30_000);
+
+  test.each([...STRAND_STYLES])("interlaced rails keep their material around tight corners: %s strands", (strandStyle) => {
+    const mesh = generatePolarRingMesh({ rings: 2, sectors: 7, outerRadius: 120 });
+    const topology = solveKnot(mesh);
+    const thickness = 6;
+    const ribbonStroke = { ribbonStyle: "interlaced", doubleGapRatio: 0.15, cornerJoin: "miter" } as const;
+    const ribbonWidth = fitRibbonWidth(mesh, topology, { strandStyle, cornerStyle: "pinched" }).ribbonWidth!;
+    const geometry = buildKnotGeometry(mesh, topology, { ribbonWidth, cornerStyle: "pinched", strandStyle });
+    const { rails, metrics } = buildInterlacedRailGeometry(geometry, { ...ribbonStroke, topology });
+    const { strands } = buildKnotMesh3d(geometry, { profile: "flat", thickness, ribbonStroke, topology });
+    const shells = strands.flatMap((s) => s.shells);
+    expect(shells).toHaveLength(rails.length);
+    shells.forEach((shell, i) => {
+      const straightVolume = rails[i]!.loopLen * metrics.railWidth * thickness;
+      expect(Math.abs(computeTriangleMeshSignedVolume(shell) / straightVolume - 1)).toBeLessThan(0.1);
+    });
+  });
+
+  test("interlaced rails survive a ribbon far too wide for the mesh", () => {
+    const mesh = generatePerspectiveMesh({ rows: 2, cols: 3, width: 90, height: 67.5 });
+    const topology = solveKnot(mesh);
+    for (const strandStyle of STRAND_STYLES) {
+      const geometry = buildKnotGeometry(mesh, topology, {
+        ribbonWidth: MAX_RIBBON_WIDTH,
+        cornerStyle: "sharp",
+        strandStyle,
+      });
+      const { bounds } = buildKnotMesh3d(geometry, { ribbonStroke: { ribbonStyle: "interlaced" }, topology });
+      expect(Object.values(bounds!).every(Number.isFinite)).toBe(true);
+    }
+  });
+
   const shallowMesh = generateMatrixMesh({ rows: 3, cols: 4, width: 400, height: 80 });
   const interlacedWeaves = [
     {
@@ -651,6 +755,15 @@ describe("mesh3d — ribbonStyle mapping (solid, outlined, double, interlaced)",
       strandStyle: "straight" as const,
       maxSinCross: 1,
     },
+    ...STRAND_STYLES.map((strandStyle) => ({
+      name: `sharp corners next to crossings, ${strandStyle} strands`,
+      mesh: generatePolarRingMesh({ rings: 2, sectors: 8, innerRadius: 40, outerRadius: 160 }),
+      ribbonWidth: 12,
+      doubleGapRatio: 0.4,
+      cornerStyle: "sharp" as const,
+      strandStyle,
+      maxSinCross: 1,
+    })),
   ];
 
   for (const weave of interlacedWeaves) {
@@ -1168,6 +1281,18 @@ describe("mesh3d — open strands and endCaps", () => {
           }
         }
       }
+    }
+  });
+
+  test.each(["flat", "round"] as const)("cut interlaced rails with sharp corners never share space: %s caps", (endCap) => {
+    const mesh = generatePolarRingMesh({ rings: 2, sectors: 8, innerRadius: 40, outerRadius: 160 });
+    mesh.setEdgeCut(mesh.getEdges().find((e) => mesh.isBoundaryEdge(e.id))!.id, true);
+    const topology = solveKnot(mesh);
+    for (const ribbonWidth of [12, 16, 20]) {
+      const geometry = buildKnotGeometry(mesh, topology, { ribbonWidth, cornerStyle: "sharp" });
+      const ribbonStroke = { ribbonStyle: "interlaced", doubleGapRatio: 0.4, cornerJoin: "miter", endCap } as const;
+      const { strands } = buildKnotMesh3d(geometry, { profile: "flat", ribbonStroke, topology });
+      expect(findOverlaps(strands.flatMap((s) => s.shells), 0.25)).toEqual([]);
     }
   });
 });
