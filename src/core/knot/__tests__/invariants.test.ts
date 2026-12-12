@@ -40,7 +40,7 @@ describe("knot invariants - Slice 1: Tait graph & basic cases", () => {
   test("empty mesh produces empty Tait graph and zero invariants", () => {
     const mesh = new HalfEdgeMesh();
     const graph = extractSignedTaitGraph(mesh);
-    expect(graph).toEqual({ vertices: [], edges: [], linkRingCount: 0 });
+    expect(graph).toEqual({ vertices: [], edges: [], ringCount: 0 });
 
     const inv = analyzeKnotInvariants(mesh);
     expect(inv.strandCount).toBe(0);
@@ -50,7 +50,7 @@ describe("knot invariants - Slice 1: Tait graph & basic cases", () => {
     expect(inv.strandWrithes).toEqual([]);
     expect(inv.linkingMatrix).toEqual([]);
     expect(inv.isAlternating).toBe(true);
-    expect(inv.taitGraph).toEqual({ vertices: [], edges: [], linkRingCount: 0 });
+    expect(inv.taitGraph).toEqual({ vertices: [], edges: [], ringCount: 0 });
     expect(inv.redundantCrossings).toEqual([]);
     expect(inv.redundantEdgeIds.size).toBe(0);
     expect(inv.exactWithinBudget).toBe(true);
@@ -256,6 +256,32 @@ describe("knot invariants - Slice 3: R-I and R-II graph reductions", () => {
   });
 });
 
+/** Kauffman bracket by its definition: smooth every crossing both ways and count the loops. Clears the crossings of `mesh`. */
+function stateSumBracket(mesh: HalfEdgeMesh): Map<number, number> {
+  const crossings = mesh
+    .getEdges()
+    .filter((e) => mesh.getEffectiveEdgeState(e.id) === "cross")
+    .map((e) => ({ id: e.id, wallShift: mesh.getEdgeChirality(e.id) === "left" ? 1 : -1 }));
+  const bracket = new Map<number, number>();
+  for (let state = 0; state < 2 ** crossings.length; state++) {
+    let shift = 0;
+    crossings.forEach(({ id, wallShift }, i) => {
+      const wall = ((state >> i) & 1) === 1;
+      mesh.setEdgeState(id, wall ? "wall" : "straight");
+      shift += wall ? wallShift : -wallShift;
+    });
+    // (-A^2 - A^-2)^n, expanded binomially
+    const n = solveKnot(mesh).loopCount - 1;
+    let coeff = (-1) ** n;
+    for (let k = 0; k <= n; k++) {
+      const exp = shift + 2 * n - 4 * k;
+      bracket.set(exp, (bracket.get(exp) ?? 0) + coeff);
+      coeff = (coeff * (n - k)) / (k + 1);
+    }
+  }
+  return new Map([...bracket].filter(([, c]) => c !== 0));
+}
+
 describe("knot invariants - Slice 4: Kauffman bracket & Jones polynomial", () => {
   test("1x2 grid (R-I pendant) and 2x2 with 3 straights (R-I self-loop) both yield Jones = 1", () => {
     const g12 = buildGridMesh(1, 2);
@@ -344,6 +370,39 @@ describe("knot invariants - Slice 4: Kauffman bracket & Jones polynomial", () =>
     expect(inv.writhe).toBe(4);
     expect(inv.kauffmanBracket).toEqual(new Map([[10, -1], [6, 1], [2, -1], [-6, -1]]));
     expect(inv.jonesPolynomial).toEqual(new Map([[1, -1], [3, 1], [5, -1], [9, -1]]));
+  });
+
+  test("2x2 all-straight closes a ring and gives the 2-component Unlink bracket and Jones", () => {
+    const mesh = buildGridMesh(2, 2);
+    for (const e of mesh.getEdges()) {
+      mesh.setEdgeState(e.id, "straight");
+    }
+
+    const inv = analyzeKnotInvariants(mesh);
+    expect(inv.strandCount).toBe(2);
+    expect(inv.kauffmanBracket).toEqual(new Map([[2, -1], [-2, -1]]));
+    expect(inv.jonesFormatted).toBe("-t^(-1/2) - t^(1/2)");
+    expect(inv.classification?.name).toBe("Unlink");
+  });
+
+  test.each([
+    ["around a vertex, crossings outside", 50, (d: number) => d < 30, 8],
+    ["around a face with crossings on its sides", 75, (d: number) => d > 30, 4],
+  ])("3x3 with a straight ring %s matches the state sum", (_name, center, isStraight, expectedCrossings) => {
+    const mesh = buildGridMesh(3, 3);
+    let crossings = 0;
+    for (const e of mesh.getEdges().filter((edge) => !mesh.isBoundaryEdge(edge.id))) {
+      const mid = mesh.getEdgeMidpoint(e.id);
+      if (isStraight(Math.hypot(mid.x - center, mid.y - center))) {
+        mesh.setEdgeState(e.id, "straight");
+      } else if (crossings++ % 3 === 0) {
+        mesh.flipEdgeChirality(e.id);
+      }
+    }
+
+    const { kauffmanBracket } = analyzeKnotInvariants(mesh);
+    expect(crossings).toBe(expectedCrossings);
+    expect(kauffmanBracket).toEqual(stateSumBracket(mesh));
   });
 });
 
