@@ -6,6 +6,7 @@ import {
   withProjectCornerOverride,
   withProjectEdgeChirality,
   withProjectEdgeState,
+  withProjectSeams,
   withProjectVertexCornerOverride,
 } from "../projectEdits.ts";
 
@@ -139,6 +140,46 @@ describe("project edits", () => {
       const straightEntry = straight.edgeStates.find((e) => e.vertices === crossPair)!;
       expect(straightEntry).toEqual({ vertices: crossPair, state: "straight" });
       expect("chirality" in straightEntry).toBe(false);
+    });
+  });
+
+  describe("seams", () => {
+    const entryOf = (project: typeof base, pair: readonly [string, string]) =>
+      project.edgeStates.find((e) => e.vertices.includes(pair[0]) && e.vertices.includes(pair[1]))!;
+
+    it("marks the given pairs in either vertex order and leaves their states alone", () => {
+      const wallPair = base.edgeStates.find((e) => e.vertices !== crossPair)!.vertices;
+      const walled = withProjectEdgeState(base, wallPair, "wall");
+      const marked = withProjectSeams(walled, [[crossPair[1], crossPair[0]], wallPair]);
+
+      expect(marked.edgeStates.filter((e) => e.seam)).toHaveLength(2);
+      expect(entryOf(marked, crossPair)).toMatchObject({ state: "cross", seam: true });
+      expect(entryOf(marked, wallPair)).toMatchObject({ state: "wall", seam: true });
+      expect(withProjectSeams(marked, [crossPair])).toBe(marked);
+      expect(withProjectSeams(marked, [])).toBe(marked);
+    });
+
+    it("marks an interior edge that has no edgeStates entry", () => {
+      const marked = withProjectSeams({ ...base, edgeStates: [] }, [crossPair]);
+      expect(entryOf(marked, crossPair)).toMatchObject({ state: "cross", seam: true });
+    });
+
+    it("rejects boundary edges and pairs that are not an edge", () => {
+      expect(() => withProjectSeams(base, [boundaryPair])).toThrow(/boundary/);
+      expect(() => withProjectSeams(base, [[crossPair[0], "nope"]])).toThrow(/nope/);
+    });
+
+    it("keeps the flag through state and chirality edits", () => {
+      let project = withProjectSeams(base, [crossPair]);
+      for (const state of ["wall", "straight", "cross"] as const) {
+        project = withProjectEdgeState(project, crossPair, state);
+        expect(entryOf(project, crossPair)).toEqual({ vertices: entryOf(project, crossPair).vertices, state, seam: true });
+      }
+      project = withProjectEdgeChirality(project, crossPair, "right");
+      expect(entryOf(project, crossPair)).toMatchObject({ chirality: "right", seam: true });
+      project = withProjectEdgeChirality(project, crossPair, "left");
+      expect(entryOf(project, crossPair).seam).toBe(true);
+      expect("chirality" in entryOf(project, crossPair)).toBe(false);
     });
   });
 });

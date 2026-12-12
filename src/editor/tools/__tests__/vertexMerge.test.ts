@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_RIBBON_PARAMS, HalfEdgeMesh, meshToProjectData, projectDataToMesh } from "../../../core/index.ts";
 import type { Vec2 } from "../../../core/index.ts";
-import { createEditorContext, withProjectEdgeChirality } from "../../index.ts";
+import { createEditorContext, withProjectEdgeChirality, withProjectSeams } from "../../index.ts";
 import { EditorToolController } from "../toolController.ts";
 import { withMergedVertices } from "../vertexMerge.ts";
 
@@ -200,5 +200,20 @@ describe("withMergedVertices", () => {
     );
     const mergedMesh = projectDataToMesh(merged);
     expect(mergedMesh.getEdgeChirality(mergedMesh.findEdgeBetween("a1", "a2")!.id)).toBe("right");
+  });
+
+  test("a seam survives dragging its vertex, and merging that vertex into another", () => {
+    const { ctx, controller } = makeSquaresContext({ a: { x: 0, y: 0 }, b: { x: 150, y: 0 }, c: { x: 200, y: 150 } });
+    drag(controller, { x: 100, y: 0 }, { x: 150, y: 0 });
+    drag(controller, { x: 100, y: 100 }, { x: 150, y: 100 });
+    ctx.doc.getState().setProject(withProjectSeams(ctx.doc.getState().project, [["b0", "b3"]]));
+    const seams = () => ctx.doc.getState().project.edgeStates.filter((e) => e.seam).map((e) => [...e.vertices].sort());
+
+    drag(controller, { x: 150, y: 100 }, { x: 160, y: 130 });
+    expect(ctx.doc.getState().project.vertices.find((v) => v.id === "b3")).toMatchObject({ x: 160, y: 130 });
+    expect(seams()).toEqual([["b0", "b3"]]);
+
+    const merged = withMergedVertices(ctx.doc.getState().project, new Map([["b3", "c0"]]));
+    expect(merged.edgeStates.filter((e) => e.seam).map((e) => [...e.vertices].sort())).toEqual([["b0", "c0"]]);
   });
 });
