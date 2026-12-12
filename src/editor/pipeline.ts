@@ -169,7 +169,8 @@ function hasSameRibbon(a: RibbonParams, b: RibbonParams): boolean {
     a.cornerStyle === b.cornerStyle &&
     a.vertexCornerStyle === b.vertexCornerStyle &&
     a.smoothing === b.smoothing &&
-    a.strandStyle === b.strandStyle
+    a.strandStyle === b.strandStyle &&
+    a.crossingAngleMode === b.crossingAngleMode
   );
 }
 

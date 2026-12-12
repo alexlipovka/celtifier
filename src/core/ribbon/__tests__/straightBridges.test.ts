@@ -28,8 +28,14 @@ describe("bridges in straight strand style", () => {
     test(`${name}: bridges follow the over-strand round bends, never stop short and clear the under-strand`, () => {
       const topology = solveKnot(mesh);
       let aroundBend = 0;
-      for (const [smoothing, weaveAngleDeg] of [[0, 45], [0, 70], [1, 45]] as const) {
-        const params = { strandStyle: "straight", ribbonWidth: 6, crossingGap: 2, smoothing, weaveAngleDeg } as const;
+      for (const angles of [
+        { crossingAngleMode: "manual" },
+        { crossingAngleMode: "manual", weaveAngleDeg: 70 },
+        { crossingAngleMode: "manual", smoothing: 1 },
+        { crossingAngleMode: "auto" },
+      ] as const) {
+        const params = { strandStyle: "straight", ribbonWidth: 6, crossingGap: 2, ...angles } as const;
+        const maxShare = angles.crossingAngleMode === "auto" ? 0.49 : 0.45;
         const { strands, bridges } = buildKnotGeometry(mesh, topology, params);
         bridges.forEach((bridge, i) => {
           const { overStrandId, overStepIndex, underStrandId, underStepIndex, midpoint } = topology.crossings[i]!;
@@ -47,9 +53,9 @@ describe("bridges in straight strand style", () => {
           for (const [half, step] of [[path.slice(0, split), overIn], [path.slice(split), overOut]] as const) {
             if (half.length === 2) aroundBend++;
             if (step.length === 2) {
-              // 6 wide plus a gap of 2, capped at 0.45 of the step so that both ends of a step fit.
+              // 6 wide plus a gap of 2, capped below half of the step so that both ends of a step fit.
               expect(length(half)).toBeGreaterThan(Math.min(8, 0.45 * length(step)) - 0.01);
-              expect(length(half)).toBeLessThanOrEqual(0.45 * length(step) + 0.01);
+              expect(length(half)).toBeLessThanOrEqual(maxShare * length(step) + 0.01);
             }
           }
 
@@ -73,4 +79,11 @@ describe("bridges in straight strand style", () => {
       }
     });
   }
+
+  test("with automatic crossing angles the weave angle does not change bridges between crossings", () => {
+    const mesh = generateHexagonalMesh({ rows: 3, cols: 3, radius: 40 });
+    const bridges = (weaveAngleDeg: number) =>
+      buildKnotGeometry(mesh, solveKnot(mesh), { strandStyle: "straight", crossingAngleMode: "auto", weaveAngleDeg }).bridges;
+    expect(bridges(15)).toEqual(bridges(45));
+  });
 });

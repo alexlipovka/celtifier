@@ -121,6 +121,9 @@ function validateRibbonObject(raw: unknown): RibbonParams {
       : {}),
     ...(raw.smoothing !== undefined ? { smoothing: raw.smoothing as RibbonParams["smoothing"] } : {}),
     ...(raw.strandStyle !== undefined ? { strandStyle: raw.strandStyle as RibbonParams["strandStyle"] } : {}),
+    ...(raw.crossingAngleMode !== undefined
+      ? { crossingAngleMode: raw.crossingAngleMode as RibbonParams["crossingAngleMode"] }
+      : {}),
   });
 }
 

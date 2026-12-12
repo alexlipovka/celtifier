@@ -238,6 +238,14 @@ describe("KnotPipeline vertex corner overrides", () => {
     expect([s2.meshVersion, s2.topologyVersion, s2.geometryVersion]).toEqual([1, 1, 2]);
   });
 
+  it("recomputes geometry when only the crossing angle mode changes", () => {
+    const pipeline = new KnotPipeline();
+    const project = createInitialProject();
+    pipeline.evaluate(project);
+    const s2 = pipeline.evaluate({ ...project, ribbon: { ...project.ribbon, crossingAngleMode: "manual" } });
+    expect([s2.meshVersion, s2.topologyVersion, s2.geometryVersion]).toEqual([1, 1, 2]);
+  });
+
   it("applies a vertex override in the same edit that creates its wall->wall corner", () => {
     const { project, center } = lCornerProject();
     const pipeline = new KnotPipeline();

@@ -127,7 +127,7 @@ describe("Canvas2DPathCache", () => {
 
   test("draws a bridge round a bend in a straight over-strand", () => {
     const mesh = generatePerspectiveMesh({ rows: 4, cols: 5, width: 600, height: 450 });
-    const geometry = buildKnotGeometry(mesh, solveKnot(mesh), { strandStyle: "straight" });
+    const geometry = buildKnotGeometry(mesh, solveKnot(mesh), { strandStyle: "straight", crossingAngleMode: "manual" });
     const { bridges } = buildKnotPaths(geometry);
     const bent = geometry.bridges.findIndex((b) => b.leadSegment || b.trailSegment);
     expect(bent).toBeGreaterThanOrEqual(0);
