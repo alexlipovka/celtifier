@@ -734,20 +734,12 @@ describe("generators", () => {
 
       const verts = state.project.vertices;
       expect(verts.length).toBeGreaterThan(0);
-      if (kind === "primeKnot") {
-        // Default 3_1 star torus knot has rotational symmetry center (vertex centroid) at (0, 0).
-        const avgX = verts.reduce((sum, v) => sum + v.x, 0) / verts.length;
-        const avgY = verts.reduce((sum, v) => sum + v.y, 0) / verts.length;
-        expect(avgX).toBeCloseTo(0, 6);
-        expect(avgY).toBeCloseTo(0, 6);
-      } else {
-        const minX = Math.min(...verts.map((v) => v.x));
-        const maxX = Math.max(...verts.map((v) => v.x));
-        const minY = Math.min(...verts.map((v) => v.y));
-        const maxY = Math.max(...verts.map((v) => v.y));
-        expect((minX + maxX) / 2).toBeCloseTo(0, 6);
-        expect((minY + maxY) / 2).toBeCloseTo(0, 6);
-      }
+      const minX = Math.min(...verts.map((v) => v.x));
+      const maxX = Math.max(...verts.map((v) => v.x));
+      const minY = Math.min(...verts.map((v) => v.y));
+      const maxY = Math.max(...verts.map((v) => v.y));
+      expect((minX + maxX) / 2).toBeCloseTo(0, 6);
+      expect((minY + maxY) / 2).toBeCloseTo(0, 6);
 
       expect(ctx.ui.getState().pinnedStrandId).toBeNull();
       expect(ctx.ui.getState().warningMessage).toBeNull();
@@ -757,6 +749,19 @@ describe("generators", () => {
     expect(ctx.doc.getState().project.generator?.kind).toBe("braidFrieze");
     ctx.doc.getState().undo();
     expect(ctx.doc.getState().project.generator?.kind).toBe("primeKnot");
+
+    // Odd-spoke star torus knots (3_1, 5_1, 7_1) are bbox-centered around (0, 0) when origin is omitted
+    for (const knot of ["3_1", "5_1", "7_1"] as const) {
+      const res = applyGenerator(ctx, "primeKnot", { knot, size: 300 });
+      expect(res).toEqual({ ok: true });
+      const verts = ctx.doc.getState().project.vertices;
+      const minX = Math.min(...verts.map((v) => v.x));
+      const maxX = Math.max(...verts.map((v) => v.x));
+      const minY = Math.min(...verts.map((v) => v.y));
+      const maxY = Math.max(...verts.map((v) => v.y));
+      expect((minX + maxX) / 2).toBeCloseTo(0, 6);
+      expect((minY + maxY) / 2).toBeCloseTo(0, 6);
+    }
   });
 
   test("applyGenerator catches invalid dimensions, sets inline warning, and leaves project untouched", () => {
