@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { meshToProjectData, projectDataToMesh } from "../../export/index.ts";
 import { generateMatrixMesh, generatePolarRingMesh } from "../../generators/index.ts";
 import { HalfEdgeMesh } from "../../mesh/index.ts";
-import { boundaryOutline, findStampSnap, placeStamp } from "../index.ts";
+import { boundaryOutline, findSharedEdges, findStampSnap, placeStamp } from "../index.ts";
 import type { StampPlacement } from "../index.ts";
 
 const EXACT = 1e-9;
@@ -112,5 +112,23 @@ describe("findStampSnap", () => {
       expect(findStampSnap(target, stamp, { ...upright(903, 302 + i / 10), rotationDeg: 2 }, 15)).not.toBeNull();
     }
     expect((performance.now() - start) / 20).toBeLessThan(16);
+  });
+});
+
+describe("findSharedEdges", () => {
+  const shared = (placement: StampPlacement): string[] =>
+    findSharedEdges(boundaryOutline(grid(2, 2)), boundaryOutline(grid(2, 2)), placement)
+      .map(({ a, b }) => `${(a.x + b.x) / 2},${(a.y + b.y) / 2}`)
+      .sort();
+
+  test("lists the target edges the placed stamp runs along", () => {
+    expect(shared(upright(300, 100))).toEqual(["200,150", "200,50"]);
+    expect(shared(upright(300, 200))).toEqual(["200,150"]);
+    expect(shared({ ...upright(300, 100), mirrored: true, rotationDeg: 90 })).toEqual(["200,150", "200,50"]);
+  });
+
+  test("is empty for edges that only come close", () => {
+    expect(shared(upright(302, 100))).toEqual([]);
+    expect(shared(upright(300, 130))).toEqual([]);
   });
 });
