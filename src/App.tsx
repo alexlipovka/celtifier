@@ -3,7 +3,10 @@ import { useStore } from "zustand";
 import {
   createAutosaveController,
   defaultEditorContext,
+  DARK_THEME_COLORS,
+  flushOnPageHide,
   getBrowserStorage,
+  LIGHT_THEME_COLORS,
   loadWorkspace,
   resolveTheme,
   toPointerKind,
@@ -90,17 +93,18 @@ export function App({ ctx = defaultEditorContext }: AppProps) {
     }
 
     const autosave = createAutosaveController(ctx, storage);
-    const onBeforeUnload = (): void => {
-      autosave.flush();
-    };
-    window.addEventListener("beforeunload", onBeforeUnload);
+    const stopFlushing = flushOnPageHide(autosave, window);
 
     return () => {
-      window.removeEventListener("beforeunload", onBeforeUnload);
+      stopFlushing();
       autosave.flush();
       autosave.dispose();
     };
   }, [ctx]);
+
+  useEffect(() => {
+    navigator.storage?.persist?.().catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
@@ -134,7 +138,10 @@ export function App({ ctx = defaultEditorContext }: AppProps) {
 
   useEffect(() => {
     if (typeof document !== "undefined") {
-      document.documentElement.dataset.theme = resolveTheme(themePreference, systemDark);
+      const theme = resolveTheme(themePreference, systemDark);
+      document.documentElement.dataset.theme = theme;
+      const { background } = theme === "dark" ? DARK_THEME_COLORS : LIGHT_THEME_COLORS;
+      document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => meta.setAttribute("content", background));
     }
   }, [themePreference, systemDark]);
 
