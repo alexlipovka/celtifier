@@ -1,12 +1,26 @@
 import { createStore } from "zustand/vanilla";
 import { createCoonsPatchPreset } from "../core/index.ts";
-import type { CoonsPatchControls, CoonsPatchPreset, CrossingChirality, EdgeState, RibbonPinch, Vec2 } from "../core/index.ts";
+import type {
+  CoonsPatchControls,
+  CoonsPatchPreset,
+  CrossingChirality,
+  EdgeState,
+  ProjectData,
+  RibbonPinch,
+  StampPlacement,
+  Vec2,
+} from "../core/index.ts";
 import type { ReferenceImage } from "./referenceImage.ts";
 
 export interface CameraState {
   readonly x: number;
   readonly y: number;
   readonly zoom: number;
+}
+
+export interface ViewportSize {
+  readonly width: number;
+  readonly height: number;
 }
 
 export interface VertexDragState {
@@ -53,6 +67,25 @@ export interface CoonsDraftState {
   readonly preset: CoonsPatchPreset | null;
   readonly controls: CoonsPatchControls;
   readonly activeHandle: CoonsHandleRef | null;
+}
+
+export type StampDragKind = "move" | "rotate" | "scale";
+
+/** Stamp staging: a project shown as a movable ghost on canvas before Apply welds it in. */
+export interface StampDraftState {
+  readonly source: ProjectData;
+  /** Where the ghost is now, snapping included. */
+  readonly placement: StampPlacement;
+  readonly drag: {
+    readonly kind: StampDragKind;
+    readonly startPointer: Vec2;
+    readonly start: StampPlacement;
+  } | null;
+}
+
+/** Whether something is staged on canvas, taking every pointer event and the staging keys. */
+export function isStaging(transient: Pick<TransientStoreState, "coonsDraft" | "stampDraft">): boolean {
+  return transient.coonsDraft !== null || transient.stampDraft !== null;
 }
 
 /** Face Extrude preview: quad `[v0, v1, p1, p0]` pulled off boundary edge `edgeId`. */
@@ -119,6 +152,8 @@ export function getVisibleWidthPinch(
 
 export interface TransientStoreState extends HoverState {
   readonly camera: CameraState;
+  /** CSS size of the 2D canvas, null before its first layout. */
+  readonly viewportSize: ViewportSize | null;
   /** `pointerType` of the latest pointerdown anywhere on the page; drives input-aware hints. */
   readonly lastPointerType: PointerKind;
   readonly pointerScreen: Vec2 | null;
@@ -128,6 +163,7 @@ export interface TransientStoreState extends HoverState {
   readonly brushStroke: BrushStrokeState | null;
   readonly spacePanning: boolean;
   readonly coonsDraft: CoonsDraftState | null;
+  readonly stampDraft: StampDraftState | null;
   readonly extrudeDraft: ExtrudeDraftState | null;
   readonly symmetryGizmoDrag: SymmetryGizmoDragState | null;
   readonly toolDrag: ToolDragState | null;
@@ -135,6 +171,7 @@ export interface TransientStoreState extends HoverState {
   /** The image last chosen in the Image generator; gone after a page reload. */
   readonly referenceImage: ReferenceImage | null;
   setCamera: (camera: CameraState) => void;
+  setViewportSize: (viewportSize: ViewportSize) => void;
   setPointer: (pointerScreen: Vec2 | null, pointerWorld: Vec2 | null) => void;
   setLastPointerType: (lastPointerType: PointerKind) => void;
   setHover: (patch: Partial<HoverState>) => void;
@@ -145,6 +182,7 @@ export interface TransientStoreState extends HoverState {
   setBrushStroke: (brushStroke: BrushStrokeState | null) => void;
   setSpacePanning: (spacePanning: boolean) => void;
   setCoonsDraft: (coonsDraft: CoonsDraftState | null) => void;
+  setStampDraft: (stampDraft: StampDraftState | null) => void;
   setExtrudeDraft: (extrudeDraft: ExtrudeDraftState | null) => void;
   setSymmetryGizmoDrag: (symmetryGizmoDrag: SymmetryGizmoDragState | null) => void;
   setToolDrag: (toolDrag: ToolDragState | null) => void;
@@ -211,6 +249,7 @@ export function assertValidCamera(camera: CameraState): CameraState {
 export function createTransientStore() {
   return createStore<TransientStoreState>()((set) => ({
     camera: { x: 0, y: 0, zoom: 1 },
+    viewportSize: null,
     lastPointerType: "mouse",
     pointerScreen: null,
     pointerWorld: null,
@@ -223,6 +262,7 @@ export function createTransientStore() {
     brushStroke: null,
     spacePanning: false,
     coonsDraft: null,
+    stampDraft: null,
     extrudeDraft: null,
     symmetryGizmoDrag: null,
     toolDrag: null,
@@ -230,6 +270,7 @@ export function createTransientStore() {
     referenceImage: null,
 
     setCamera: (camera) => set({ camera: assertValidCamera(camera) }),
+    setViewportSize: (viewportSize) => set({ viewportSize }),
     setPointer: (pointerScreen, pointerWorld) => set({ pointerScreen, pointerWorld }),
     setLastPointerType: (lastPointerType) => set({ lastPointerType }),
     setHover: (patch) => set(patch),
@@ -246,6 +287,7 @@ export function createTransientStore() {
     setBrushStroke: (brushStroke) => set({ brushStroke }),
     setSpacePanning: (spacePanning) => set({ spacePanning }),
     setCoonsDraft: (coonsDraft) => set({ coonsDraft }),
+    setStampDraft: (stampDraft) => set({ stampDraft }),
     setExtrudeDraft: (extrudeDraft) => set({ extrudeDraft }),
     setSymmetryGizmoDrag: (symmetryGizmoDrag) => set({ symmetryGizmoDrag }),
     setToolDrag: (toolDrag) => set({ toolDrag }),
@@ -262,6 +304,7 @@ export function createTransientStore() {
         brushStroke: null,
         spacePanning: false,
         coonsDraft: null,
+        stampDraft: null,
         extrudeDraft: null,
         symmetryGizmoDrag: null,
         widthPinch: null,

@@ -1,10 +1,10 @@
 import { dist, generateCoonsPatchMesh, meshToProjectData, validateCoonsPatch } from "../../core/index.ts";
 import type { CoonsPatchControls, CoonsPatchPreset, CoonsPatchValidation, Vec2 } from "../../core/index.ts";
 import type { EditorContext } from "../index.ts";
-import { createCoonsDraft, normalizeZero } from "../transientStore.ts";
+import { createCoonsDraft } from "../transientStore.ts";
 import type { CameraState, CoonsDraftState, CoonsHandleRef } from "../transientStore.ts";
 import { worldToScreen } from "./coords.ts";
-import type { SnapUiSettings } from "./snap.ts";
+import { snapToGrid } from "./snap.ts";
 
 export const COONS_HANDLE_PICK_RADIUS_PX = 12;
 
@@ -82,14 +82,6 @@ export function moveCoonsHandle(controls: CoonsPatchControls, ref: CoonsHandleRe
     next = withHandle(next, side, index, { x: h.x + dx, y: h.y + dy });
   }
   return next;
-}
-
-function snapToGrid(p: Vec2, ui: SnapUiSettings): Vec2 {
-  if (!ui.gridSnapEnabled || ui.gridSpacing <= 0) {
-    return { x: normalizeZero(p.x), y: normalizeZero(p.y) };
-  }
-  const s = ui.gridSpacing;
-  return { x: normalizeZero(Math.round(p.x / s) * s), y: normalizeZero(Math.round(p.y / s) * s) };
 }
 
 const previewCache = new WeakMap<CoonsDraftState, CoonsPatchValidation>();

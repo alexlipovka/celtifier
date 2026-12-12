@@ -9,7 +9,7 @@ import {
   withProjectEdgeState,
   withProjectVertexCornerOverride,
 } from "../projectEdits.ts";
-import { isDirectInput, normalizeZero } from "../transientStore.ts";
+import { isDirectInput, isStaging, normalizeZero } from "../transientStore.ts";
 import type { BrushKind, BrushStrokeState, CameraState, DrawDraftPoint, HoverState, PointerKind } from "../transientStore.ts";
 import type { BreaklineMode, UiStoreState } from "../uiStore.ts";
 import { screenToWorld, worldToScreen } from "./coords.ts";
@@ -23,6 +23,16 @@ import {
 } from "./coonsStaging.ts";
 import { applyExtrudeDraft, computeExtrudeDraft, findBoundaryEdgeAt } from "./extrude.ts";
 import { resolveSnap } from "./snap.ts";
+import {
+  applyStampStaging,
+  cancelStampStaging,
+  flipStamp,
+  rotateStampQuarter,
+  STAMP_HANDLE_PICK_RADIUS_PX,
+  stampPointerDown,
+  stampPointerMove,
+  stampPointerUp,
+} from "./stampStaging.ts";
 import {
   dragSymmetryAngle,
   dragSymmetryOrigin,
@@ -323,7 +333,7 @@ export class EditorToolController {
     if (ui.activeTool === "pan" || transient.spacePanning) {
       return;
     }
-    if (transient.coonsDraft === null && ui.activeTool !== "select" && transient.hoveredStrandId !== null) {
+    if (!isStaging(transient) && ui.activeTool !== "select" && transient.hoveredStrandId !== null) {
       transient.setHover({ hoveredStrandId: null });
     }
     this.activeHandler().down?.(screenPt, worldPt, modifiers);
@@ -355,7 +365,7 @@ export class EditorToolController {
   /** A system cancel: a finger or pen in draw drops only the corner it was placing; anything else cancels the tool. */
   onPointerCancel(modifiers: PointerModifiers = {}): void {
     const directDraw =
-      this.ctx.transient.getState().coonsDraft === null &&
+      !isStaging(this.ctx.transient.getState()) &&
       this.ctx.ui.getState().activeTool === "draw" &&
       isDirectInput(modifiers.pointerType);
     if (directDraw) {
@@ -365,8 +375,16 @@ export class EditorToolController {
     }
   }
 
-  /** Pointer handlers of the active tool; a staged Coons Patch takes every pointer event. */
+  /** Pointer handlers of the active tool; a staged Coons Patch or stamp takes every pointer event. */
   private activeHandler(): ToolPointerHandler {
+    if (this.ctx.transient.getState().stampDraft !== null) {
+      return {
+        down: (screenPt, worldPt, modifiers) =>
+          stampPointerDown(this.ctx, screenPt, worldPt, pickRadiusPx(STAMP_HANDLE_PICK_RADIUS_PX, modifiers)),
+        move: (_screenPt, worldPt, modifiers) => stampPointerMove(this.ctx, worldPt, modifiers.shiftKey === true),
+        up: () => stampPointerUp(this.ctx),
+      };
+    }
     if (this.ctx.transient.getState().coonsDraft !== null) {
       return {
         down: (screenPt, _worldPt, modifiers) =>
@@ -441,6 +459,24 @@ export class EditorToolController {
       return;
     }
 
+    if (transient.stampDraft !== null) {
+      switch (key) {
+        case "Escape":
+          cancelStampStaging(this.ctx);
+          break;
+        case "Enter":
+          applyStampStaging(this.ctx);
+          break;
+        case "r":
+          rotateStampQuarter(this.ctx);
+          break;
+        case "f":
+          flipStamp(this.ctx);
+          break;
+      }
+      return;
+    }
+
     if (key === "Escape") {
       if (ui.activeTool === "select") {
         if (transient.symmetryGizmoDrag !== null) {
@@ -503,11 +539,14 @@ export class EditorToolController {
     this.dragBaseProject = null;
     this.pendingStrandClick = null;
     const transient = this.ctx.transient.getState();
-    const coonsDraft = transient.coonsDraft;
+    const { coonsDraft, stampDraft } = transient;
     transient.resetTransientInteractions();
+    // Only Escape, Cancel or Apply end staging.
     if (coonsDraft !== null) {
-      // Only Escape, Cancel or Apply end Coons staging.
       transient.setCoonsDraft({ ...coonsDraft, activeHandle: null });
+    }
+    if (stampDraft !== null) {
+      transient.setStampDraft({ ...stampDraft, placement: stampDraft.drag?.start ?? stampDraft.placement, drag: null });
     }
     this.ctx.ui.getState().clearWarning();
   }
@@ -937,10 +976,10 @@ export class EditorToolController {
     this.ctx.ui.getState().clearWarning();
   }
 
-  /** Active symmetry, suspended (`off`) while a Coons Patch is being staged. */
+  /** Active symmetry, suspended (`off`) while a Coons Patch or stamp is being staged. */
   private getSymmetry(): SymmetryConfig {
     const symmetry = this.ctx.ui.getState().symmetry;
-    if (this.ctx.transient.getState().coonsDraft !== null && symmetry.mode !== "off") {
+    if (isStaging(this.ctx.transient.getState()) && symmetry.mode !== "off") {
       return { ...symmetry, mode: "off" };
     }
     return symmetry;

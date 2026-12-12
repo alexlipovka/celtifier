@@ -1,7 +1,8 @@
 import type { BoundingBox, HalfEdgeMesh, Vec2 } from "../../core/index.ts";
 import { assertValidCamera, normalizeZero } from "../../editor/transientStore.ts";
-import type { CameraState, CoonsDraftState } from "../../editor/transientStore.ts";
+import type { CameraState, CoonsDraftState, StampDraftState } from "../../editor/transientStore.ts";
 import { getCoonsHandlePoints } from "../../editor/tools/coonsStaging.ts";
+import { getStampGhost } from "../../editor/tools/stampStaging.ts";
 
 export const DEFAULT_MIN_ZOOM = 0.08;
 export const DEFAULT_MAX_ZOOM = 24;
@@ -161,13 +162,19 @@ export function computeMeshVertexBounds(mesh: HalfEdgeMesh): BoundingBox | null 
   return computePointBounds(mesh.getVertices());
 }
 
-/** What Fit to View frames: every control point of a staged Coons Patch, else the knot (or its mesh). */
+/** What Fit to View frames: every control point of a staged Coons Patch, else the knot (or its mesh) with any staged stamp. */
 export function computeFitBounds(
   derived: { readonly bounds: BoundingBox | null; readonly mesh: HalfEdgeMesh },
   coonsDraft: CoonsDraftState | null,
+  stampDraft: StampDraftState | null = null,
 ): BoundingBox | null {
   if (coonsDraft !== null) {
     return computePointBounds(getCoonsHandlePoints(coonsDraft.controls).map((p) => p.position));
   }
-  return derived.bounds ?? computeMeshVertexBounds(derived.mesh);
+  const knot = derived.bounds ?? computeMeshVertexBounds(derived.mesh);
+  if (stampDraft === null) {
+    return knot;
+  }
+  const corners = knot === null ? [] : [{ x: knot.minX, y: knot.minY }, { x: knot.maxX, y: knot.maxY }];
+  return computePointBounds([...corners, ...getStampGhost(stampDraft).boundary.flat()]);
 }
