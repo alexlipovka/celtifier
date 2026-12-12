@@ -15,6 +15,9 @@ export const DEFAULT_RIBBON_PARAMS: RibbonParams = {
   smoothing: 0,
 };
 
+export const MIN_RIBBON_WIDTH = 0.5;
+export const MAX_RIBBON_WIDTH = 36;
+
 export const CORNER_STYLES: readonly CornerStyle[] = ["round", "sharp", "pike", "pinched", "arc"];
 export const VERTEX_CORNER_STYLES: readonly VertexCornerStyle[] = [
   "round",

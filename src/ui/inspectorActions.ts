@@ -1,4 +1,4 @@
-import { countFaceComponents, type ProjectData, type SubdivisionBoundaryMode } from "../core/index.ts";
+import { countFaceComponents, fitRibbonWidth, type ProjectData, type SubdivisionBoundaryMode } from "../core/index.ts";
 import type { EditorContext } from "../editor/index.ts";
 import type { DerivedKnotState } from "../editor/pipeline.ts";
 
@@ -42,6 +42,26 @@ export function makeSingleStrand(ctx: EditorContext): void {
   } else {
     ctx.ui.getState().clearWarning();
   }
+}
+
+/** Set the widest ribbon that fits the knot as one undo step, and mark on canvas what limits it. */
+export function fitRibbonWidthToMesh(ctx: EditorContext): void {
+  const { project, getDerived, setRibbonParams } = ctx.doc.getState();
+  const { mesh, topology } = getDerived();
+  if (topology.strands.length === 0) {
+    return;
+  }
+  const { ribbonWidth, pinch } = fitRibbonWidth(mesh, topology, project.ribbon);
+  if (ribbonWidth === null) {
+    ctx.ui.getState().setWarningMessage("Even the narrowest ribbon touches itself here, so the width is unchanged");
+  } else {
+    if (ribbonWidth !== project.ribbon.ribbonWidth) {
+      setRibbonParams({ ribbonWidth });
+    }
+    ctx.ui.getState().clearWarning();
+  }
+  const { geometryVersion } = getDerived();
+  ctx.transient.getState().setWidthPinch(pinch && { pinch, geometryVersion });
 }
 
 /** Catmull-Clark subdivide the mesh as one undo step; a cap error becomes a warning. */

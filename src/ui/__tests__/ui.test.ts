@@ -22,6 +22,7 @@ import {
   withProjectCornerOverride,
   withProjectVertexCornerOverride,
 } from "../../editor/index.ts";
+import type { EditorContext } from "../../editor/index.ts";
 import { createInitialProject } from "../../editor/pipeline.ts";
 import {
   EXPORT_TABS,
@@ -800,6 +801,18 @@ describe("Inspector RibbonSection", () => {
     ctx.doc.getState().setRibbonParams({ vertexCornerStyle: "bevel" });
     group = segmentedGroup(renderWithLiveState(ctx, createElement(RibbonSection, { ctx })), "Vertex Corner Style");
     expect(group).toContain('aria-pressed="true">Bevel</button>');
+  });
+
+  test("offers Fit Width, disabled while there is no knot to fit", () => {
+    const fitButton = (ctx: EditorContext): string => {
+      const html = renderWithLiveState(ctx, createElement(RibbonSection, { ctx }));
+      const end = html.indexOf(">Fit Width</button>");
+      expect(end).toBeGreaterThanOrEqual(0);
+      return html.slice(html.lastIndexOf("<button", end), end);
+    };
+    const project = createInitialProject();
+    expect(fitButton(createEditorContext(project))).not.toContain("disabled");
+    expect(fitButton(createEditorContext(meshToProjectData(new HalfEdgeMesh(), project.ribbon)))).toContain("disabled");
   });
 
   test("offers a Smoothing slider bound to the ribbon, off by default", () => {
