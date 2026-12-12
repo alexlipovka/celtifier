@@ -169,9 +169,6 @@ function passageKey(strandId: string, junctionIdx: number): string {
   return `${strandId}:${junctionIdx}`;
 }
 
-/**
- * Compute geometric metrics for interlaced border rails from `ribbonWidth`, `doubleGapRatio`, and `crossingGap`.
- */
 export function computeRailMetrics(
   ribbonWidth: number,
   doubleGapRatio: number,
@@ -330,6 +327,53 @@ function trimInnerHead(samples: RailSample[], corner: Vec2, bisect: Vec2): RailS
   return out;
 }
 
+/** Offset a span sideways, pulling samples in where a tight bend would fold the offset back on itself. */
+function offsetSpan(span: readonly CenterSample[], offset: number): RailSample[] {
+  const scales = new Array<number>(span.length).fill(1);
+  for (let k = 0; k < span.length - 1; k++) {
+    const a = span[k]!;
+    const b = span[k + 1]!;
+    const chordVec = sub(b.pt, a.pt);
+    const chord = len(chordVec);
+    const normalShift = scale(sub(b.norm, a.norm), offset);
+    const shift = len(normalShift);
+    if (chord > 1e-12 && dot(chordVec, normalShift) < 0 && shift > 0.72 * chord) {
+      const safeScale = clamp((0.72 * chord) / shift, MIN_OFFSET_SCALE, 1);
+      scales[k] = Math.min(scales[k]!, safeScale);
+      scales[k + 1] = Math.min(scales[k + 1]!, safeScale);
+    }
+  }
+  return span.map((sample, k) => ({
+    pt: add(sample.pt, scale(sample.norm, offset * scales[k]!)),
+    centerArcLen: sample.centerArcLen,
+  }));
+}
+
+/** Points that fill the gap between the offsets on the outside of a corner: one miter tip or an arc. */
+function buildOuterCorner(
+  corner: Vec2,
+  before: CenterSample,
+  after: CenterSample,
+  offset: number,
+  cornerJoin: CornerJoin,
+  chordTolerance: number,
+): Vec2[] {
+  const cosTheta = clamp(dot(before.tan, after.tan), -1, 1);
+  const turnAngle = Math.acos(cosTheta);
+  const miterFactor = cosTheta > -1 + 1e-9 ? 1 / Math.cos(turnAngle * 0.5) : Infinity;
+  if (cornerJoin === "miter" && miterFactor <= DEFAULT_MITER_LIMIT) {
+    return [add(corner, scale(add(before.norm, after.norm), offset / (1 + cosTheta)))];
+  }
+  const radius = Math.abs(offset);
+  const maxStepAngle =
+    radius > 1e-9 ? 2 * Math.acos(clamp(1 - chordTolerance / radius, -1, 1)) : Math.PI / 6;
+  const steps = clamp(Math.ceil(turnAngle / Math.max(0.05, maxStepAngle)), 2, 24);
+  const spoke = scale(before.norm, offset);
+  return Array.from({ length: steps - 1 }, (_, k) =>
+    add(corner, rotate(spoke, -Math.sign(offset) * ((k + 1) / steps) * turnAngle)),
+  );
+}
+
 /**
  * Cut the offsets on either side of an inner corner where they intersect, or return null when they never meet.
  * Trimming each one at the corner's bisector leaves a jog, because uneven sides cross the bisector at different points.
@@ -381,33 +425,7 @@ function buildRailForStrandSide(
     };
   }
 
-  // Build offset samples per span with curvature foldback clamping on concave turns
-  const railSpans: RailSample[][] = new Array<RailSample[]>(n);
-  for (let i = 0; i < n; i++) {
-    const s = spans[i]!;
-    const scales = new Array<number>(s.length).fill(1);
-    for (let k = 0; k < s.length - 1; k++) {
-      const a = s[k]!;
-      const b = s[k + 1]!;
-      const chordVec = sub(b.pt, a.pt);
-      const chord = len(chordVec);
-      const dNVec = sub(b.norm, a.norm);
-      const dN = len(dNVec);
-      if (chord > 1e-12 && dN > 1e-6 && dot(chordVec, scale(dNVec, side)) < 0) {
-        if (railOffset * dN > 0.72 * chord) {
-          const safeScale = clamp((0.72 * chord) / (railOffset * dN), MIN_OFFSET_SCALE, 1);
-          if (safeScale < scales[k]!) scales[k] = safeScale;
-          if (safeScale < scales[k + 1]!) scales[k + 1] = safeScale;
-        }
-      }
-    }
-    railSpans[i] = s.map((sample, k) => ({
-      pt: add(sample.pt, scale(sample.norm, side * railOffset * scales[k]!)),
-      centerArcLen: sample.centerArcLen,
-    }));
-  }
-
-  // Classify junctions and emit outer corner fills / trim inner corners
+  const railSpans = spans.map((span) => offsetSpan(span, side * railOffset));
   const outerExtras: RailSample[][] = Array.from({ length: n }, () => []);
   const isSmoothJunction: boolean[] = new Array<boolean>(n).fill(true);
 
@@ -442,29 +460,14 @@ function buildRailForStrandSide(
     }
 
     if (isOuter) {
-      const turnAngle = Math.acos(cosTheta);
-      const miterFactor = cosTheta > -1 + 1e-9 ? 1 / Math.cos(turnAngle * 0.5) : Infinity;
-      if (cornerJoin === "miter" && miterFactor <= DEFAULT_MITER_LIMIT) {
-        const miterPt = add(corner, scale(add(nIn, nOut), (side * railOffset) / (1 + cosTheta)));
-        outerExtras[j] = [{ pt: miterPt, centerArcLen: cArc }];
-      } else {
-        const vIn = scale(nIn, side);
-        const sweepSign = -side;
-        const maxStepAngle =
-          railOffset > 1e-9
-            ? 2 * Math.acos(clamp(1 - chordTolerance / railOffset, -1, 1))
-            : Math.PI / 6;
-        const steps = clamp(Math.ceil(turnAngle / Math.max(0.05, maxStepAngle)), 2, 24);
-        const arcPts: RailSample[] = [];
-        for (let k = 1; k < steps; k++) {
-          const angle = sweepSign * (k / steps) * turnAngle;
-          arcPts.push({
-            pt: add(corner, scale(rotate(vIn, angle), railOffset)),
-            centerArcLen: cArc,
-          });
-        }
-        outerExtras[j] = arcPts;
-      }
+      outerExtras[j] = buildOuterCorner(
+        corner,
+        endIn,
+        startOut,
+        side * railOffset,
+        cornerJoin,
+        chordTolerance,
+      ).map((pt) => ({ pt, centerArcLen: cArc }));
     } else {
       const joined =
         prevIdx === j
@@ -488,7 +491,6 @@ function buildRailForStrandSide(
     }
   }
 
-  // Assemble closed rail polyline and track exact point indices of smooth junctions
   const points: Vec2[] = [];
   const centerArcLengths: number[] = [];
   const junctionPointIndices: number[] = new Array<number>(n).fill(0);
@@ -933,9 +935,6 @@ function findAdjacentUnderSubCrossing(
   return subs[startIndex]!;
 }
 
-/**
- * Build interlaced left/right border rail geometry, sub-crossings, and over-bridges for `geometry`.
- */
 export function buildInterlacedRailGeometry(
   geometry: KnotGeometry,
   options?: InterlacedRailOptions,
@@ -1063,7 +1062,6 @@ export function buildInterlacedRailGeometry(
     minSinCrossByCrossing,
   );
 
-  // Extract wrapped local rail windows once per (strand, side, junctionIdx)
   const cachedWindows = new Map<string, WrappedSample[]>();
   const getWindow = (rail: BuiltRailData, junctionIdx: number): WrappedSample[] => {
     const key = `${rail.strandId}:${rail.side}:${junctionIdx}`;
@@ -1143,7 +1141,6 @@ export function buildInterlacedRailGeometry(
     }
   }
 
-  // Sort sub-crossings along every rail before computing cyclic neighbor distances for bridges
   for (const rail of builtRails) {
     rail.subCrossings.sort((a, b) => a.arcLen - b.arcLen);
     for (let i = 0; i < rail.subCrossings.length; i++) {
@@ -1186,9 +1183,8 @@ export function buildInterlacedRailGeometry(
       over.arcLen + reachNext,
     );
 
-    const bridgeIdx = bridges.length;
-      over.bridgeIndex = bridgeIdx;
-      under.otherBridgeIndex = bridgeIdx;
+    over.bridgeIndex = bridges.length;
+    under.otherBridgeIndex = bridges.length;
 
     bridges.push({
       edgeId: over.edgeId,

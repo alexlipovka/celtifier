@@ -15,7 +15,7 @@ export interface RibbonLayerColors {
   readonly halo: string;
 }
 
-/** Concentric stroke layers, outermost first; the outermost always spans exactly `ribbonWidth`. */
+/** Concentric stroke layers, outermost first; the outermost spans `ribbonWidth`, or one rail when interlaced. */
 export function computeRibbonStrokeLayers(
   stroke: RibbonStrokeStyle,
   ribbonWidth: number,

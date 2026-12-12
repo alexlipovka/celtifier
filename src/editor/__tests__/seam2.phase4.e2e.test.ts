@@ -222,8 +222,9 @@ describe("Seam 2 Phase 4 E2E — lazy fabrication cache & Fabrication SVG export
     expect(docAfterGapUndo.options.ribbonStroke.ribbonStyle).toBe("interlaced");
     expect(docAfterGapUndo.options.ribbonStroke.doubleGapRatio).toBe(0.35);
 
-    ctx.doc.getState().undo(); // undo inkColor
-    ctx.doc.getState().undo(); // undo interlaced -> solid
+    // The ink colour change sits between the two ribbon stroke edits on the undo stack.
+    ctx.doc.getState().undo();
+    ctx.doc.getState().undo();
     expect(ctx.doc.getState().getFabricationOutlines().options.ribbonStroke.ribbonStyle).toBe("solid");
 
     ctx.doc.getState().redo();
