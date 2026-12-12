@@ -561,6 +561,89 @@
   cursor: pointer;
 }
 
+.studio-topology-readout {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--studio-border);
+  background: var(--studio-badge-bg);
+  font-size: 11.5px;
+}
+
+.studio-topology-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.studio-topology-row-poly {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+.studio-math {
+  font-family: "Times New Roman", "STIX Two Math", Georgia, Cambria, serif;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.studio-math var {
+  font-style: italic;
+}
+
+.studio-math sup,
+.studio-math sub {
+  font-size: 0.72em;
+  line-height: 0;
+  position: relative;
+  vertical-align: baseline;
+}
+
+.studio-math sup {
+  top: -0.42em;
+}
+
+.studio-math sub {
+  bottom: -0.22em;
+}
+
+.studio-rolfsen {
+  font-weight: 500;
+}
+
+.studio-rolfsen-scripts {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  vertical-align: middle;
+  line-height: 0.85;
+  margin-left: 0.04em;
+  font-size: 0.72em;
+}
+
+.studio-rolfsen-scripts sup,
+.studio-rolfsen-scripts sub {
+  position: static;
+  font-size: 1em;
+  line-height: 0.9;
+}
+
+.studio-math-term {
+  white-space: nowrap;
+}
+
+.studio-topology-poly {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  line-height: 1.5;
+  font-size: 12.5px;
+  color: var(--studio-text);
+  margin-left: auto;
+}
+
 /* Status Pill & Warnings */
 .studio-status-pill {
   display: inline-flex;
@@ -582,6 +665,13 @@
 .studio-status-strand {
   font-weight: 600;
   color: var(--studio-accent);
+  padding-left: 8px;
+  border-left: 1px solid var(--studio-border);
+}
+
+.studio-status-knot {
+  font-weight: 600;
+  color: var(--studio-text);
   padding-left: 8px;
   border-left: 1px solid var(--studio-border);
 }

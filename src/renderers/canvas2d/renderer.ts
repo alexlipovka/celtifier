@@ -6,6 +6,7 @@ import type {
   HalfEdgeMesh,
   KnotFabricationResult,
   KnotGeometry,
+  KnotInvariants,
   ProjectData,
   RibbonParams,
   Vec2,
@@ -27,8 +28,10 @@ import {
   getCoonsOverlayModel,
   getCornerOverrideMarkers,
   getExtrudePreview,
+  getRedundantCrossingMarkers,
   getSnapMarkerSize,
   getSymmetryOverlayLines,
+  getTaitGraphOverlayModel,
   getVertexCornerOverrideMarkers,
   getViewWorldBounds,
   shouldShowCornerIndicators,
@@ -48,6 +51,7 @@ const VALID_DRAW_FILL = "rgba(14, 165, 233, 0.14)";
 interface MeshOverlayPalette {
   readonly boundaryEdge: string;
   readonly crossEdge: string;
+  readonly flippedCrossEdge: string;
   readonly wallEdge: string;
   readonly straightEdge: string;
   readonly vertexFill: string;
@@ -60,6 +64,12 @@ interface MeshOverlayPalette {
   readonly gizmo: string;
   readonly coonsGrid: string;
   readonly coonsTether: string;
+  readonly taitVertexFill: string;
+  readonly taitVertexStroke: string;
+  readonly taitLeftEdge: string;
+  readonly taitRightEdge: string;
+  readonly redundantR1: string;
+  readonly redundantR2: string;
 }
 
 function getMeshOverlayPalette(theme: ResolvedTheme): MeshOverlayPalette {
@@ -67,6 +77,7 @@ function getMeshOverlayPalette(theme: ResolvedTheme): MeshOverlayPalette {
     return {
       boundaryEdge: "rgba(148, 163, 184, 0.45)",
       crossEdge: "rgba(148, 163, 184, 0.28)",
+      flippedCrossEdge: "#f472b6",
       wallEdge: "#fbbf24",
       straightEdge: "#38bdf8",
       vertexFill: "#0f172a",
@@ -79,11 +90,18 @@ function getMeshOverlayPalette(theme: ResolvedTheme): MeshOverlayPalette {
       gizmo: "#a78bfa",
       coonsGrid: "rgba(56, 189, 248, 0.7)",
       coonsTether: "rgba(148, 163, 184, 0.8)",
+      taitVertexFill: "#10b981",
+      taitVertexStroke: "#0f172a",
+      taitLeftEdge: "#34d399",
+      taitRightEdge: "#fb7185",
+      redundantR1: "#f59e0b",
+      redundantR2: "#ef4444",
     };
   }
   return {
     boundaryEdge: "rgba(71, 85, 105, 0.45)",
     crossEdge: "rgba(100, 116, 139, 0.32)",
+    flippedCrossEdge: "#db2777",
     wallEdge: "#d97706",
     straightEdge: "#0284c7",
     vertexFill: "#ffffff",
@@ -96,6 +114,12 @@ function getMeshOverlayPalette(theme: ResolvedTheme): MeshOverlayPalette {
     gizmo: "#7c3aed",
     coonsGrid: "rgba(2, 132, 199, 0.7)",
     coonsTether: "rgba(71, 85, 105, 0.8)",
+    taitVertexFill: "#059669",
+    taitVertexStroke: "#ffffff",
+    taitLeftEdge: "#059669",
+    taitRightEdge: "#e11d48",
+    redundantR1: "#d97706",
+    redundantR2: "#dc2626",
   };
 }
 
@@ -533,6 +557,112 @@ function drawFabricationOutlines(
   ctx2d.stroke();
 }
 
+function drawTaitGraphOverlay(
+  ctx2d: CanvasRenderingContext2D,
+  invariants: KnotInvariants,
+  zoom: number,
+  palette: MeshOverlayPalette,
+): void {
+  const model = getTaitGraphOverlayModel(invariants);
+  if (model.vertices.length === 0 && model.edges.length === 0) {
+    return;
+  }
+
+  ctx2d.lineCap = "round";
+  ctx2d.lineJoin = "round";
+  ctx2d.lineWidth = 2 / zoom;
+
+  for (const edge of model.edges) {
+    ctx2d.setLineDash(edge.chirality === "right" ? [5 / zoom, 4 / zoom] : []);
+    ctx2d.strokeStyle = edge.chirality === "left" ? palette.taitLeftEdge : palette.taitRightEdge;
+    ctx2d.beginPath();
+
+    if (edge.isSelfLoop) {
+      const p = edge.from;
+      const m = edge.midpoint;
+      const dx = m.x - p.x;
+      const dy = m.y - p.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 1e-6) {
+        const r = 10 / zoom;
+        ctx2d.arc(p.x + r, p.y, r, 0, Math.PI * 2);
+      } else {
+        const nx = -dy / d;
+        const ny = dx / d;
+        const spread = Math.max(0.6 * d, 10 / zoom);
+        const ax = p.x + (4 / 3) * dx;
+        const ay = p.y + (4 / 3) * dy;
+        ctx2d.moveTo(p.x, p.y);
+        ctx2d.bezierCurveTo(
+          ax + nx * spread,
+          ay + ny * spread,
+          ax - nx * spread,
+          ay - ny * spread,
+          p.x,
+          p.y,
+        );
+      }
+    } else {
+      const cpX = 2 * edge.midpoint.x - (edge.from.x + edge.to.x) / 2;
+      const cpY = 2 * edge.midpoint.y - (edge.from.y + edge.to.y) / 2;
+      ctx2d.moveTo(edge.from.x, edge.from.y);
+      ctx2d.quadraticCurveTo(cpX, cpY, edge.to.x, edge.to.y);
+    }
+    ctx2d.stroke();
+  }
+
+  ctx2d.setLineDash([]);
+  ctx2d.lineWidth = 1.75 / zoom;
+  ctx2d.fillStyle = palette.taitVertexFill;
+  ctx2d.strokeStyle = palette.taitVertexStroke;
+  for (const vertex of model.vertices) {
+    fillStrokeCircle(ctx2d, vertex.position, 5 / zoom);
+  }
+}
+
+function drawRedundantCrossingsOverlay(
+  ctx2d: CanvasRenderingContext2D,
+  mesh: HalfEdgeMesh,
+  invariants: KnotInvariants,
+  zoom: number,
+  palette: MeshOverlayPalette,
+): void {
+  const markers = getRedundantCrossingMarkers(mesh, invariants);
+  if (markers.length === 0) {
+    return;
+  }
+
+  ctx2d.setLineDash([]);
+  ctx2d.lineCap = "round";
+  ctx2d.lineJoin = "round";
+
+  for (const marker of markers) {
+    const color = marker.move === "R1" ? palette.redundantR1 : palette.redundantR2;
+    ctx2d.lineWidth = 4 / zoom;
+    ctx2d.strokeStyle = color;
+    strokeSegment(ctx2d, marker.a, marker.b);
+
+    if (marker.move === "R1") {
+      ctx2d.lineWidth = 2.25 / zoom;
+      ctx2d.beginPath();
+      ctx2d.arc(marker.midpoint.x, marker.midpoint.y, 7.5 / zoom, 0, Math.PI * 2);
+      ctx2d.stroke();
+      ctx2d.fillStyle = color;
+      ctx2d.beginPath();
+      ctx2d.arc(marker.midpoint.x, marker.midpoint.y, 2.5 / zoom, 0, Math.PI * 2);
+      ctx2d.fill();
+    } else {
+      ctx2d.lineWidth = 2 / zoom;
+      ctx2d.beginPath();
+      ctx2d.arc(marker.midpoint.x, marker.midpoint.y, 9 / zoom, 0, Math.PI * 2);
+      ctx2d.stroke();
+      ctx2d.beginPath();
+      ctx2d.arc(marker.midpoint.x, marker.midpoint.y, 5 / zoom, 0, Math.PI * 2);
+      ctx2d.stroke();
+    }
+  }
+}
+
 function drawMeshOverlay(
   ctx2d: CanvasRenderingContext2D,
   mesh: HalfEdgeMesh,
@@ -563,6 +693,10 @@ function drawMeshOverlay(
       ctx2d.setLineDash([2 / zoom, 3 / zoom]);
       ctx2d.lineWidth = 2 / zoom;
       ctx2d.strokeStyle = palette.straightEdge;
+    } else if (edge.chirality === "right") {
+      ctx2d.setLineDash([5 / zoom, 4 / zoom]);
+      ctx2d.lineWidth = 1.75 / zoom;
+      ctx2d.strokeStyle = palette.flippedCrossEdge;
     } else {
       ctx2d.setLineDash([]);
       ctx2d.lineWidth = 1 / zoom;
@@ -960,6 +1094,13 @@ export class Canvas2DRenderer {
       drawVertexCornerIndicators(ctx2d, derived.mesh, camera.zoom, overlayPalette, colors.backgroundColor);
     }
     drawVertexCornerHover(ctx2d, derived.mesh, camera.zoom, ui, transient, overlayPalette);
+
+    if (ui.showTaitGraph && coonsDraft === null) {
+      drawTaitGraphOverlay(ctx2d, derived.invariants, camera.zoom, overlayPalette);
+    }
+    if (ui.showRedundantCrossings && coonsDraft === null) {
+      drawRedundantCrossingsOverlay(ctx2d, derived.mesh, derived.invariants, camera.zoom, overlayPalette);
+    }
 
     drawToolOverlays(ctx2d, derived.mesh, camera.zoom, ui, transient, overlayPalette);
 

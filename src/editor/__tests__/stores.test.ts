@@ -127,6 +127,21 @@ describe("documentStore", () => {
     expect(store.getState().canRedo()).toBe(false);
   });
 
+  test("a smoothing drag coalesces into one undo step", () => {
+    const initial = createInitialProject();
+    const store = createDocumentStore(initial);
+    store.getState().beginTransaction();
+    for (const smoothing of [0.1, 0.4, 0.8]) {
+      store.getState().updateRibbonParamsLive({ smoothing });
+    }
+    store.getState().commitTransaction();
+    expect(store.getState().project.ribbon.smoothing).toBe(0.8);
+    expect(store.temporal.getState().pastStates).toHaveLength(1);
+
+    store.getState().undo();
+    expect(store.getState().project).toBe(initial);
+  });
+
   test("atomic transactions coalesce multiple live updates into exactly one undo step", () => {
     const initial = createInitialProject();
     const store = createDocumentStore(initial);
@@ -363,6 +378,34 @@ describe("uiStore", () => {
     expect(uiB.getState().showFabricationOutlines).toBe(true);
   });
 
+  test("showTaitGraph and showRedundantCrossings default to false, toggle cleanly, and persist in UiPreferences", () => {
+    const ui = createUiStore();
+    expect(ui.getState().showTaitGraph).toBe(false);
+    expect(ui.getState().showRedundantCrossings).toBe(false);
+    expect(ui.getState().extractUiPreferences().showTaitGraph).toBe(false);
+    expect(ui.getState().extractUiPreferences().showRedundantCrossings).toBe(false);
+
+    ui.getState().toggleShowTaitGraph();
+    ui.getState().toggleShowRedundantCrossings();
+    expect(ui.getState().showTaitGraph).toBe(true);
+    expect(ui.getState().showRedundantCrossings).toBe(true);
+    expect(ui.getState().extractUiPreferences().showTaitGraph).toBe(true);
+    expect(ui.getState().extractUiPreferences().showRedundantCrossings).toBe(true);
+
+    ui.getState().setShowTaitGraph(false);
+    ui.getState().setShowRedundantCrossings(false);
+    expect(ui.getState().showTaitGraph).toBe(false);
+    expect(ui.getState().showRedundantCrossings).toBe(false);
+
+    const uiB = createUiStore();
+    uiB.getState().applyUiPreferences({ showTaitGraph: true, showRedundantCrossings: true });
+    expect(uiB.getState().showTaitGraph).toBe(true);
+    expect(uiB.getState().showRedundantCrossings).toBe(true);
+
+    ui.getState().setBreaklineMode("flip");
+    expect(ui.getState().breaklineMode).toBe("flip");
+  });
+
   test("viewMode defaults to 2d and switches between 2d and 3d outside UiPreferences", () => {
     const ui = createUiStore();
     expect(ui.getState().viewMode).toBe("2d");
@@ -528,6 +571,7 @@ describe("transientStore", () => {
       kind: "breakline",
       visitedIds: new Set(["e1", "e2"]),
       latchedEdgeState: "wall",
+      latchedChirality: "right",
     });
     transient.getState().setSpacePanning(true);
 
@@ -536,6 +580,7 @@ describe("transientStore", () => {
     expect(transient.getState().pointerWorld).toEqual({ x: 90, y: 120 });
     expect(transient.getState().hoveredVertexId).toBe("v1");
     expect(transient.getState().brushStroke?.latchedEdgeState).toBe("wall");
+    expect(transient.getState().brushStroke?.latchedChirality).toBe("right");
     expect(transient.getState().spacePanning).toBe(true);
 
     expect(() => transient.getState().setCamera({ x: 0, y: 0, zoom: 0 })).toThrow();

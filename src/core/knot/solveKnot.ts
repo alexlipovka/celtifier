@@ -67,7 +67,9 @@ export function solveKnot(mesh: HalfEdgeMesh): KnotTopology {
         let nextDir: DartDir = curDir;
 
         if (transition === "cross") {
-          parity = curDir === 1 ? "over" : "under";
+          const chirality = mesh.getEdgeChirality(targetHe.edge);
+          const isOver = chirality === "right" ? curDir !== 1 : curDir === 1;
+          parity = isOver ? "over" : "under";
           let rec = crossRecords.get(targetHe.edge);
           if (!rec) {
             rec = {};

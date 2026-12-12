@@ -1,6 +1,6 @@
 import { createStore } from "zustand/vanilla";
 import { createCoonsPatchPreset } from "../core/index.ts";
-import type { CoonsPatchControls, CoonsPatchPreset, EdgeState, Vec2 } from "../core/index.ts";
+import type { CoonsPatchControls, CoonsPatchPreset, CrossingChirality, EdgeState, Vec2 } from "../core/index.ts";
 import type { ReferenceImage } from "./referenceImage.ts";
 
 export interface CameraState {
@@ -38,6 +38,7 @@ export interface BrushStrokeState {
   readonly kind: BrushKind;
   readonly visitedIds: ReadonlySet<string>;
   readonly latchedEdgeState: EdgeState | null;
+  readonly latchedChirality?: CrossingChirality | null;
 }
 
 export type CoonsHandleRef =

@@ -11,6 +11,8 @@ export interface RibbonParams {
   readonly tension: number;
   readonly cornerStyle: CornerStyle;
   readonly vertexCornerStyle: VertexCornerSetting;
+  /** How far crossing tangents bend from the fixed weave angle toward the strand's own flow, in [0, 1]. */
+  readonly smoothing: number;
 }
 
 export interface StrandCurve {

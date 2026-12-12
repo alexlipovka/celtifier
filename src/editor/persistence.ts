@@ -125,6 +125,12 @@ function parseUiPreferences(parsed: Record<string, unknown>): Partial<UiPreferen
   if (typeof parsed.showFabricationOutlines === "boolean") {
     prefs.showFabricationOutlines = parsed.showFabricationOutlines;
   }
+  if (typeof parsed.showTaitGraph === "boolean") {
+    prefs.showTaitGraph = parsed.showTaitGraph;
+  }
+  if (typeof parsed.showRedundantCrossings === "boolean") {
+    prefs.showRedundantCrossings = parsed.showRedundantCrossings;
+  }
   if (typeof parsed.inspectorOpen === "boolean") {
     prefs.inspectorOpen = parsed.inspectorOpen;
   }

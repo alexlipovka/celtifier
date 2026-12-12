@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { buildStrandCurves } from "../../curves/index.ts";
+import { exportToSvg } from "../../export/index.ts";
 import { HalfEdgeMesh } from "../../mesh/index.ts";
+import { buildKnotMesh3d } from "../../mesh3d/index.ts";
+import { buildCrossingBridges, buildKnotGeometry } from "../../ribbon/index.ts";
 import { solveKnot } from "../index.ts";
 import type { KnotTopology } from "../index.ts";
 
@@ -389,5 +393,83 @@ describe("solveKnot", () => {
     // 3x3 had 12 interior edges; deleting center face removes 0 edges (all 4 become boundary walls), leaving 8 interior radial/corner crossings
     expect(topo.crossings).toHaveLength(8);
     assertValidKnotInvariants(mesh, topo);
+  });
+
+  test("flipping a cross edge to 'right' swaps over/under at that crossing without affecting others", () => {
+    const mesh = buildGridMesh(2, 2);
+    const interior = mesh.getEdges().filter((e) => !mesh.isBoundaryEdge(e.id));
+    expect(interior).toHaveLength(4);
+
+    const before = solveKnot(mesh);
+    const flippedId = interior[0]!.id;
+    mesh.flipEdgeChirality(flippedId);
+    const after = solveKnot(mesh);
+
+    expect(after.loopCount).toBe(before.loopCount);
+    expect(after.crossings).toHaveLength(before.crossings.length);
+
+    const beforeByEdge = new Map(before.crossings.map((c) => [c.edgeId, c]));
+    const afterByEdge = new Map(after.crossings.map((c) => [c.edgeId, c]));
+
+    const bc = beforeByEdge.get(flippedId)!;
+    const ac = afterByEdge.get(flippedId)!;
+    expect(ac.overStrandId).toBe(bc.underStrandId);
+    expect(ac.overStepIndex).toBe(bc.underStepIndex);
+    expect(ac.underStrandId).toBe(bc.overStrandId);
+    expect(ac.underStepIndex).toBe(bc.overStepIndex);
+
+    const afterStrandById = new Map(after.strands.map((s) => [s.id, s]));
+    const beforeStrandById = new Map(before.strands.map((s) => [s.id, s]));
+    expect(afterStrandById.get(ac.overStrandId)!.steps[ac.overStepIndex]!.parity).toBe("over");
+    expect(afterStrandById.get(ac.underStrandId)!.steps[ac.underStepIndex]!.parity).toBe("under");
+    expect(beforeStrandById.get(bc.overStrandId)!.steps[bc.overStepIndex]!.parity).toBe("over");
+    expect(beforeStrandById.get(bc.underStrandId)!.steps[bc.underStepIndex]!.parity).toBe("under");
+
+    for (const edge of interior.slice(1)) {
+      expect(afterByEdge.get(edge.id)).toEqual(beforeByEdge.get(edge.id));
+    }
+  });
+
+  test("flipped chirality flows through buildKnotGeometry, buildCrossingBridges, SVG, and 3D mesh without error", () => {
+    const mesh = buildGridMesh(2, 2);
+    const interior = mesh.getEdges().filter((e) => !mesh.isBoundaryEdge(e.id));
+    const flippedId = interior[0]!.id;
+    const params = { ribbonWidth: 8, crossingGap: 3, weaveAngleDeg: 45, tension: 0.55 };
+
+    const beforeTopo = solveKnot(mesh);
+    const beforeCurves = buildStrandCurves(mesh, beforeTopo, params);
+    const beforeBridges = buildCrossingBridges(beforeTopo, beforeCurves, params);
+    const beforeGeom = buildKnotGeometry(mesh, beforeTopo, params);
+    const beforeSvg = exportToSvg(beforeGeom);
+    const before3d = buildKnotMesh3d(beforeGeom, { topology: beforeTopo });
+
+    mesh.setEdgeChirality(flippedId, "right");
+    const afterTopo = solveKnot(mesh);
+    const afterCurves = buildStrandCurves(mesh, afterTopo, params);
+    const afterBridges = buildCrossingBridges(afterTopo, afterCurves, params);
+    const afterGeom = buildKnotGeometry(mesh, afterTopo, params);
+    const afterSvg = exportToSvg(afterGeom);
+    const after3d = buildKnotMesh3d(afterGeom, { topology: afterTopo });
+
+    const beforeBridge = beforeBridges.find((b) => b.edgeId === flippedId)!;
+    const afterBridge = afterBridges.find((b) => b.edgeId === flippedId)!;
+    expect(afterBridge.overStrandId).toBe(
+      beforeTopo.crossings.find((c) => c.edgeId === flippedId)!.underStrandId,
+    );
+    expect(afterBridge.overStrandId).not.toBe(beforeBridge.overStrandId);
+
+    expect(afterSvg).toContain("<svg");
+    expect(afterSvg).not.toBe(beforeSvg);
+    expect(after3d.strands.length).toBe(before3d.strands.length);
+    for (const strand of after3d.strands) {
+      expect(strand.shells.length).toBeGreaterThan(0);
+      for (const shell of strand.shells) {
+        expect(shell.positions.length).toBeGreaterThan(0);
+        expect(shell.indices.length).toBeGreaterThan(0);
+      }
+    }
+    expect(after3d.strands[0]!.shells[0]!.positions).not.toEqual(
+      before3d.strands[0]!.shells[0]!.positions,
+    );
   });
 });

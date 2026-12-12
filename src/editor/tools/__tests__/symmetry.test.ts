@@ -6,6 +6,7 @@ import {
   addSymmetricFaces,
   computeSymmetricVertexMoves,
   constrainSymmetricPosition,
+  findSymmetricCrossEdges,
   findSymmetricEdges,
   findSymmetricFaces,
   findSymmetricVertices,
@@ -188,6 +189,24 @@ describe("addSymmetricFaces", () => {
     expect(mesh.getFaces()).toHaveLength(0);
     expect(mesh.getVertices()).toHaveLength(0);
   });
+
+  test("preserves existing 'right' crossing chiralities on untouched interior edges", () => {
+    const mesh = generateMatrixMesh({ rows: 1, cols: 2, width: 20, height: 10, margin: 0, origin: { x: -10, y: 0 } });
+    const vTop = mesh.getVertices().find((v) => v.x === 0 && v.y === 0)!.id;
+    const vBot = mesh.getVertices().find((v) => v.x === 0 && v.y === 10)!.id;
+    const interior = mesh.findEdgeBetween(vTop, vBot)!;
+    mesh.setEdgeChirality(interior.id, "right");
+
+    const poly = [
+      { x: 0, y: 10 },
+      { x: 10, y: 10 },
+      { x: 10, y: 20 },
+      { x: 0, y: 20 },
+    ];
+    const result = addSymmetricFaces(mesh, poly, sym({ mode: "d1", angleDeg: 90 }), 0.5);
+    expect(result.ok).toBe(true);
+    expect(mesh.getEdgeChirality(interior.id)).toBe("right");
+  });
 });
 
 describe("partner matching", () => {
@@ -207,6 +226,41 @@ describe("partner matching", () => {
   test("an edge on the axis is its own partner", () => {
     const edge = mesh.findEdgeBetween(vertexAt(0, -10), vertexAt(0, 0))!;
     expect(findSymmetricEdges(mesh, edge.id, sym({ mode: "d1", angleDeg: 90 }), 0.5)).toEqual([edge.id]);
+  });
+
+  test("findSymmetricCrossEdges returns only interior 'cross' partners across D1, D2, Cn, Dn, including on-axis edges", () => {
+    const m = generateMatrixMesh({ rows: 2, cols: 2, width: 20, height: 20, margin: 0, origin: { x: -10, y: -10 } });
+    const at = (x: number, y: number) => m.getVertices().find((v) => v.x === x && v.y === y)!.id;
+
+    // Right interior horizontal edge (0,0)-(10,0) and left partner (-10,0)-(0,0)
+    const rightHoriz = m.findEdgeBetween(at(0, 0), at(10, 0))!;
+    const leftHoriz = m.findEdgeBetween(at(-10, 0), at(0, 0))!;
+    const topVert = m.findEdgeBetween(at(0, -10), at(0, 0))!;
+    const botVert = m.findEdgeBetween(at(0, 0), at(0, 10))!;
+
+    // D1 across x=0: rightHoriz <-> leftHoriz, topVert is on-axis (self only)
+    expect(findSymmetricCrossEdges(m, rightHoriz.id, sym({ mode: "d1", angleDeg: 90 }), 0.5)).toEqual([
+      rightHoriz.id,
+      leftHoriz.id,
+    ]);
+    expect(findSymmetricCrossEdges(m, topVert.id, sym({ mode: "d1", angleDeg: 90 }), 0.5)).toEqual([topVert.id]);
+
+    // D2: topVert <-> botVert, rightHoriz <-> leftHoriz
+    expect(findSymmetricCrossEdges(m, topVert.id, sym({ mode: "d2" }), 0.5)).toEqual([topVert.id, botVert.id]);
+
+    // C4 / D4: all four interior edges form one orbit
+    expect(new Set(findSymmetricCrossEdges(m, rightHoriz.id, sym({ mode: "cn", order: 4 }), 0.5))).toEqual(
+      new Set([rightHoriz.id, leftHoriz.id, topVert.id, botVert.id]),
+    );
+    expect(new Set(findSymmetricCrossEdges(m, rightHoriz.id, sym({ mode: "dn", order: 4 }), 0.5))).toEqual(
+      new Set([rightHoriz.id, leftHoriz.id, topVert.id, botVert.id]),
+    );
+
+    // Filter out non-cross partner & boundary edges
+    m.setEdgeState(leftHoriz.id, "wall");
+    expect(findSymmetricCrossEdges(m, rightHoriz.id, sym({ mode: "d1", angleDeg: 90 }), 0.5)).toEqual([rightHoriz.id]);
+    const boundary = m.findEdgeBetween(at(0, -10), at(10, -10))!;
+    expect(findSymmetricCrossEdges(m, boundary.id, sym({ mode: "d1", angleDeg: 90 }), 0.5)).toEqual([]);
   });
 
   test("finds the four outer corners in C4, the vertex itself first, and skips duplicate or missing images", () => {
