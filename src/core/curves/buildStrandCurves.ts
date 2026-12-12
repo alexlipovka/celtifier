@@ -479,6 +479,28 @@ function classifyWalls(mesh: HalfEdgeMesh, strand: Strand, params: RibbonParams)
   return { isWall, isCorner, isBoundaryWall, isSharpBoundaryCorner };
 }
 
+/**
+ * For each step of `strand`, the mesh vertex it turns around if its corner styling deliberately reaches
+ * for that vertex, or null: pike and pinched cusps, sharp tips on the boundary, and arcs bowing past it.
+ */
+export function getReachedVertices(
+  mesh: HalfEdgeMesh,
+  strand: Strand,
+  params?: Partial<RibbonParams>,
+): (string | null)[] {
+  const resolved = resolveRibbonParams(params);
+  const { isWall, isCorner, isSharpBoundaryCorner } = classifyWalls(mesh, strand, resolved);
+  const { steps } = strand;
+  const isBowed = (i: number): boolean =>
+    isWall(i) && resolveWallCornerStyle(mesh, steps[(i + steps.length) % steps.length]!.targetEdgeId, resolved) === "arc";
+  return steps.map((step, i) => {
+    const { id } = sharedCornerVertex(mesh, step);
+    const style = resolveVertexCornerStyle(mesh, id, resolved);
+    const hasCusp = isCorner(i) && (style === "pike" || style === "pinched" || isSharpBoundaryCorner(i));
+    return hasCusp || isBowed(i - 1) || isBowed(i) ? id : null;
+  });
+}
+
 interface StrandAnchors {
   readonly walls: StrandWalls;
   /** insetAnchors[i] is the unbowed anchor at the start of step i; anchors[i] adds "arc" bowing. */
