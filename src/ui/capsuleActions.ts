@@ -1,6 +1,7 @@
 import { deserializeProject } from "../core/index.ts";
 import { startStampStaging } from "../editor/index.ts";
 import type { ActionResult, Capsule, EditorContext } from "../editor/index.ts";
+import { withFileText } from "./studioHelpers.ts";
 
 /** Show why a library edit failed, or clear the last warning; returns whether it worked. */
 function report(ctx: EditorContext, result: ActionResult): boolean {
@@ -26,11 +27,9 @@ export function stampCapsule(ctx: EditorContext, capsule: Capsule): void {
 
 /** Save the project in `file` under its file name; a bad or unreadable file only leaves a warning. */
 export async function addCapsuleFromFile(ctx: EditorContext, file: Pick<File, "name" | "text">): Promise<void> {
-  try {
-    const project = deserializeProject(await file.text());
+  await withFileText(ctx, file, (raw) => {
+    const project = deserializeProject(raw);
     const name = file.name.replace(/\.json$/i, "").trim() || "Capsule";
     report(ctx, ctx.capsules.getState().save(name, project));
-  } catch (err) {
-    ctx.ui.getState().setWarningMessage(err instanceof Error ? err.message : "Could not read selected file");
-  }
+  });
 }

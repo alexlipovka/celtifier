@@ -269,16 +269,22 @@ export function resolveStatusReadout(
   return { zoomText, strandText, hintText, isHintError };
 }
 
-/** Stage the project in `file` as a stamp; a bad or unreadable file only leaves a warning. */
-export async function stageStampFile(ctx: EditorContext, file: Pick<File, "text">): Promise<void> {
-  let raw: string;
+/** Pass the text of `file` to `use`; if reading or `use` throws, only leave a warning. */
+export async function withFileText(
+  ctx: EditorContext,
+  file: Pick<File, "text">,
+  use: (raw: string) => void,
+): Promise<void> {
   try {
-    raw = await file.text();
+    use(await file.text());
   } catch (err) {
     ctx.ui.getState().setWarningMessage(err instanceof Error ? err.message : "Could not read selected file");
-    return;
   }
-  startStampStagingFromJson(ctx, raw);
+}
+
+/** Stage the project in `file` as a stamp; a bad or unreadable file only leaves a warning. */
+export async function stageStampFile(ctx: EditorContext, file: Pick<File, "text">): Promise<void> {
+  await withFileText(ctx, file, (raw) => startStampStagingFromJson(ctx, raw));
 }
 
 /** Below this width a coarse-pointer device (tablet) needs the canvas more than the open Inspector. */

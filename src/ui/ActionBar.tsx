@@ -23,7 +23,7 @@ import {
   ThemeIcon,
   UndoIcon,
 } from "./Icons.tsx";
-import { cycleThemePreference, downloadTextFile, getThemeLabel, stageStampFile } from "./studioHelpers.ts";
+import { cycleThemePreference, downloadTextFile, getThemeLabel, stageStampFile, withFileText } from "./studioHelpers.ts";
 
 export interface ActionBarProps {
   readonly ctx: EditorContext;
@@ -81,19 +81,12 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
   const handleLoadFileChange = async (e: ChangeEvent<HTMLInputElement>): Promise<void> => {
     const file = e.target.files?.[0];
     e.target.value = "";
-    if (!file) {
-      return;
-    }
-    try {
-      const raw = await file.text();
-      const result = importProjectJson(ctx, raw);
-      if (result.ok) {
-        fitToView();
-      }
-    } catch (err) {
-      ctx.ui
-        .getState()
-        .setWarningMessage(err instanceof Error ? err.message : "Could not read selected file");
+    if (file) {
+      await withFileText(ctx, file, (raw) => {
+        if (importProjectJson(ctx, raw).ok) {
+          fitToView();
+        }
+      });
     }
   };
 
