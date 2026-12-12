@@ -20,7 +20,7 @@ export interface FlatCenterlines {
   readonly y: Float64Array;
   readonly next: Int32Array;
   readonly prev: Int32Array;
-  /** Unit left normal of the curve at each point; zero where two curve segments join. */
+  /** Unit left normal of the curve at each point; zero where two curve segments join, and at the ends of an open strand. */
   readonly normalX: Float64Array;
   readonly normalY: Float64Array;
   /** Index of the crossing at each point, or -1. */
@@ -138,11 +138,10 @@ export function flattenCenterlines(
       const p = evalCubicBezier(lastSeg, 1);
       const last = x.length - 1;
       if (last < first || Math.abs(p.x - x[last]!) + Math.abs(p.y - y[last]!) > MIN_PIECE_LENGTH) {
-        const tangent = cubicBezierTangent(lastSeg, 1);
         x.push(p.x);
         y.push(p.y);
-        normalX.push(-tangent.y);
-        normalY.push(tangent.x);
+        normalX.push(0);
+        normalY.push(0);
         crossing.push(-1);
         strand.push(strandIndex);
         step.push(Math.max(0, steps.length - 1));

@@ -254,4 +254,20 @@ describe("fitRibbonWidth", () => {
       }
     }, 15_000);
   }
+
+  for (const strandStyle of ["straight", "curved"] as const) {
+    test(`mirror-image cuts get the same width: ${strandStyle} strands`, () => {
+      const widthByCut = new Map<string, number | null>();
+      for (const mesh of cutEachBoundaryEdge(cutMeshes["wide grid"]!)) {
+        const { x, y } = mesh.getEdgeMidpoint(mesh.getEdges().find((edge) => mesh.isEdgeCut(edge.id))!.id);
+        widthByCut.set(`${Math.round(x)},${Math.round(y)}`, fit(mesh, { strandStyle }).ribbonWidth);
+      }
+      // The grid spans 400 x 120 from the origin.
+      for (const [cut, width] of widthByCut) {
+        const [x, y] = cut.split(",").map(Number) as [number, number];
+        const mirrored = [`${400 - x},${y}`, `${x},${120 - y}`, `${400 - x},${120 - y}`];
+        expect({ cut, widths: mirrored.map((key) => widthByCut.get(key)) }).toEqual({ cut, widths: [width, width, width] });
+      }
+    });
+  }
 });
