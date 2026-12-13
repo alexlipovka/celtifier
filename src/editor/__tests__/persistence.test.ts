@@ -20,6 +20,7 @@ import {
   flushOnPageHide,
   loadWorkspace,
   resetWorkspace,
+  clearCanvas,
 } from "../persistence.ts";
 import type { StorageAdapter } from "../persistence.ts";
 
@@ -811,5 +812,21 @@ describe("persistence - flushOnPageHide", () => {
     doc.dispatchEvent(new Event("visibilitychange"));
     win.dispatchEvent(new Event("pagehide"));
     expect(flushes()).toBe(0);
+  });
+});
+
+describe("clearCanvas", () => {
+  test("empties the mesh as one undo step and keeps ribbon and style", () => {
+    const ctx = createEditorContext();
+    const before = ctx.doc.getState().project;
+    clearCanvas(ctx);
+    const cleared = ctx.doc.getState().project;
+    expect(cleared.faces).toHaveLength(0);
+    expect(cleared.vertices).toHaveLength(0);
+    expect(cleared.generator).toBeUndefined();
+    expect(cleared.ribbon).toEqual(before.ribbon);
+    expect(cleared.style).toEqual(before.style);
+    ctx.doc.getState().undo();
+    expect(ctx.doc.getState().project).toBe(before);
   });
 });

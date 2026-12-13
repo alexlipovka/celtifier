@@ -28,7 +28,7 @@ Everything else, such as ribbon width, corner shapes, colours and 3D height, is 
 | --- | --- | --- |
 | **Tool rail** | Top left | The nine tools, each with its shortcut key |
 | **Mode pill** | Below the tool rail | The active tool's modes and brush settings |
-| **Action bar** | Top right | 2D / 3D switch, undo, redo, Fit, Theme, Save, Load, Stamp, Export, Reset |
+| **Action bar** | Top right | 2D / 3D switch, undo, redo, Fit, Theme, Save, Load, Stamp, Export, Clear, Reset |
 | **Inspector** | Right | Collapsible sections for generating, styling and analysing the knot |
 | **Status pill** | Bottom centre | Zoom, the knot's name or crossing count, and a hint for the current tool |
 | **Canvas** | Everything else | The knot, with the mesh overlay and grid on top |
@@ -38,7 +38,7 @@ Things worth knowing:
 - The tool rail, action bar and inspector each collapse with their chevron. On a narrow screen the bars stack, and the inspector becomes a bottom sheet.
 - Every inspector section collapses and remembers its state.
 - The status pill always says what the current tool expects. Warnings appear above it and can be dismissed.
-- The project and your preferences save themselves in the browser. **Reset** clears the project.
+- The project and your preferences save themselves in the browser. **Clear** empties the canvas and can be undone. **Reset** brings back the starting pattern and forgets the undo history.
 - Undo and redo cover every change to the project. They do not cover the view, the theme or the capsule library.
 
 ### Navigating
@@ -86,7 +86,8 @@ The **Sketch** tool (`S`) works the other way round. You draw the *graph* and ea
 - Strokes split where they cross. Ends join nearby junctions, and small overshoots are dropped.
 - The knot updates after every stroke. Celtifier builds the surrounding mesh for you.
 - Breakline, Strand width and Flip edits on sketched edges are kept as you draw more.
-- If you then move vertices, change faces or subdivide, the design becomes an ordinary mesh. The next stroke starts a new sketch. Undo brings the old one back.
+- Sketching adds to what is on the canvas: a mesh you built another way stays where it is, and the sketch grows beside it. A stroke that would overlap that mesh is refused, so use **Clear** or Delete Face to make room.
+- If you then move the sketch's vertices, change its faces or subdivide, it becomes an ordinary mesh. The next stroke starts a new sketch beside it. Undo brings the old one back.
 
 On a sketched edge, **Wall** means the strands ignore that stroke and **Straight** means they run along it. [ADR 0001](./adr/0001-planar-graph-sketch.md) explains why.
 

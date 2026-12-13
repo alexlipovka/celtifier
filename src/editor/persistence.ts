@@ -1,8 +1,9 @@
-import { deserializeProject, resolveProjectStyle, serializeProject } from "../core/index.ts";
+import { HalfEdgeMesh, deserializeProject, resolveProjectStyle, serializeProject } from "../core/index.ts";
 import type { ProjectStyle } from "../core/index.ts";
 import type { ProjectData } from "../core/index.ts";
 import type { EditorContext } from "./index.ts";
 import { createInitialProject } from "./pipeline.ts";
+import { withMesh } from "./projectEdits.ts";
 import type { ThemePreference } from "./theme.ts";
 import { resolveSymmetryConfig } from "./tools/symmetry.ts";
 import type { SymmetryConfig } from "./tools/symmetry.ts";
@@ -360,6 +361,19 @@ export function flushOnPageHide(autosave: AutosaveController, win: Window): () =
     win.removeEventListener("pagehide", onPageHide);
     win.document.removeEventListener("visibilitychange", onVisibilityChange);
   };
+}
+
+/** Empty the canvas as one undo step, keeping ribbon and appearance. */
+export function clearCanvas(ctx: EditorContext): void {
+  const doc = ctx.doc.getState();
+  if (doc.inTransaction) {
+    doc.cancelTransaction();
+  }
+  const { generator: _generator, ...project } = withMesh(doc.project, new HalfEdgeMesh());
+  doc.setProject(project);
+  ctx.transient.getState().resetTransientInteractions();
+  ctx.ui.getState().setPinnedStrandId(null);
+  ctx.ui.getState().clearWarning();
 }
 
 /**
