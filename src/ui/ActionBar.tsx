@@ -8,7 +8,7 @@ import {
   isHistoryLocked,
   resetWorkspace,
 } from "../editor/index.ts";
-import type { EditorContext, ViewMode } from "../editor/index.ts";
+import type { EditorContext, ThemePreference, ViewMode } from "../editor/index.ts";
 import { ExportPopover } from "./ExportPopover.tsx";
 import {
   ChevronUpIcon,
@@ -23,7 +23,37 @@ import {
   ThemeIcon,
   UndoIcon,
 } from "./Icons.tsx";
-import { cycleThemePreference, downloadTextFile, getThemeLabel, stageStampFile, withFileText } from "./studioHelpers.ts";
+import { THEME_PREFERENCES, downloadTextFile, getThemeLabel, stageStampFile, withFileText } from "./studioHelpers.ts";
+
+interface ThemeChoicesProps {
+  readonly value: ThemePreference;
+  readonly onChange: (preference: ThemePreference) => void;
+}
+
+/** One menu row per theme, the current one marked, so every choice is visible at once. */
+function ThemeChoices({ value, onChange }: ThemeChoicesProps) {
+  return (
+    <div className="studio-menu-group" role="group" aria-label="Theme">
+      <span className="studio-menu-heading">Theme</span>
+      {THEME_PREFERENCES.map((preference) => {
+        const active = preference === value;
+        return (
+          <button
+            key={preference}
+            type="button"
+            role="menuitemradio"
+            aria-checked={active}
+            className={`studio-btn studio-menu-item${active ? " is-active" : ""}`}
+            onClick={() => onChange(preference)}
+          >
+            <ThemeIcon preference={preference} />
+            <span>{getThemeLabel(preference)}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 export interface ActionBarProps {
   readonly ctx: EditorContext;
@@ -38,18 +68,19 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
   const viewMode = useStore(ctx.ui, (s) => s.viewMode);
   const open = useStore(ctx.ui, (s) => s.actionBarOpen);
 
-  const [openMenu, setOpenMenu] = useState<"export" | "more" | null>(null);
+  const [openMenu, setOpenMenu] = useState<"export" | "theme" | "more" | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const stampInputRef = useRef<HTMLInputElement | null>(null);
   const exportWrapRef = useRef<HTMLDivElement | null>(null);
+  const themeWrapRef = useRef<HTMLDivElement | null>(null);
   const moreWrapRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (openMenu === null) {
       return;
     }
-    const wrap = openMenu === "export" ? exportWrapRef : moreWrapRef;
+    const wrap = { export: exportWrapRef, theme: themeWrapRef, more: moreWrapRef }[openMenu];
     const handlePointerDown = (e: PointerEvent): void => {
       if (wrap.current && !wrap.current.contains(e.target as Node)) {
         setOpenMenu(null);
@@ -70,8 +101,6 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
       window.removeEventListener("keydown", handleKeyDown, true);
     };
   }, [openMenu]);
-
-  const themeLabel = getThemeLabel(themePreference);
 
   const handleSaveJson = (): void => {
     const json = exportProjectJson(ctx.doc.getState().project);
@@ -103,12 +132,12 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
     fitToView();
   };
 
-  const toggleMenu = (menu: "export" | "more"): void => {
+  const toggleMenu = (menu: "export" | "theme" | "more"): void => {
     setOpenMenu((open) => (open === menu ? null : menu));
   };
 
-  const handleCycleTheme = (): void => {
-    ctx.ui.getState().setThemePreference(cycleThemePreference(themePreference));
+  const handleSetTheme = (preference: ThemePreference): void => {
+    ctx.ui.getState().setThemePreference(preference);
   };
 
   const handleCollapse = (): void => {
@@ -197,16 +226,25 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
           <kbd className="studio-kbd">F</kbd>
         </button>
 
-        <button
-          type="button"
-          className="studio-btn studio-secondary-action"
-          title={`Theme: ${themeLabel} (click to cycle)`}
-          aria-label={`Theme: ${themeLabel}`}
-          onClick={handleCycleTheme}
-        >
-          <ThemeIcon preference={themePreference} />
-          <span className="studio-btn-label">{themeLabel}</span>
-        </button>
+        <div className="studio-popover-anchor studio-secondary-action" ref={themeWrapRef}>
+          <button
+            type="button"
+            className={`studio-btn${openMenu === "theme" ? " is-active" : ""}`}
+            aria-haspopup="menu"
+            aria-expanded={openMenu === "theme"}
+            title={`Theme: ${getThemeLabel(themePreference)}`}
+            onClick={() => toggleMenu("theme")}
+          >
+            <ThemeIcon preference={themePreference} />
+            <span className="studio-btn-label">Theme</span>
+          </button>
+
+          {openMenu === "theme" && (
+            <div className="studio-panel studio-popover studio-menu" role="menu" aria-label="Theme">
+              <ThemeChoices value={themePreference} onChange={handleSetTheme} />
+            </div>
+          )}
+        </div>
 
         <span className="studio-divider studio-secondary-action" aria-hidden="true" />
 
@@ -310,10 +348,8 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
 
           {openMenu === "more" && (
             <div className="studio-panel studio-popover studio-menu" role="menu" aria-label="More actions">
-              <button type="button" role="menuitem" className="studio-btn studio-menu-item" onClick={handleCycleTheme}>
-                <ThemeIcon preference={themePreference} />
-                <span>Theme: {themeLabel}</span>
-              </button>
+              <ThemeChoices value={themePreference} onChange={handleSetTheme} />
+              <span className="studio-menu-divider" aria-hidden="true" />
               <button
                 type="button"
                 role="menuitem"

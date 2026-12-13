@@ -10,7 +10,8 @@ function makeWidthContext(rows = 3, cols = 3, origin: Vec2 = { x: 0, y: 0 }) {
   const made = makeGridContext(origin, rows, cols);
   const ui = made.ctx.ui.getState();
   ui.setActiveTool("breakline");
-  ui.setBreaklineMode("width");
+  ui.setActiveTool("strand");
+  ui.setStrandMode("width");
   ui.setWidthBrushScale(2);
   return made;
 }
@@ -191,7 +192,8 @@ describe("widths on a sketch", () => {
         .topology.crossings.map((c) => c.midpoint)
         .reduce((a, b) => (Math.hypot(a.x, a.y - 50) < Math.hypot(b.x, b.y - 50) ? a : b));
     ui.setActiveTool("breakline");
-    ui.setBreaklineMode("width");
+    ui.setActiveTool("strand");
+    ui.setStrandMode("width");
     ui.setWidthBrushScale(2);
     click(controller, { x: crossing().x + 5, y: crossing().y + 5 });
     expect(scalesAt(ctx, crossing())).toEqual([1, 2]);

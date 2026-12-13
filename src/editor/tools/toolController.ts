@@ -13,6 +13,7 @@ import {
 } from "../projectEdits.ts";
 import { isDirectInput, isHistoryLocked, isStaging, normalizeZero } from "../transientStore.ts";
 import type { BrushKind, BrushStrokeState, CameraState, DrawDraftPoint, HoverState, PointerKind } from "../transientStore.ts";
+import { getPaintTarget } from "../uiStore.ts";
 import type { BreaklineMode, UiStoreState } from "../uiStore.ts";
 import { screenToWorld, worldToScreen } from "./coords.ts";
 import {
@@ -388,7 +389,7 @@ export class EditorToolController {
     this.linkPressed = false;
     if (isDirect && ui.activeTool === "draw") {
       this.clearDrawPreview();
-    } else if (isDirect && ui.activeTool === "breakline" && ui.breaklineMode === "link") {
+    } else if (isDirect && getPaintTarget(ui) === "link") {
       this.clearToolHover();
     } else {
       this.cancelActiveTool();
@@ -461,9 +462,11 @@ export class EditorToolController {
         };
       }
       case "breakline":
-      case "deleteFace":
-      case "vertexCorner":
-        if (tool === "breakline" && this.ctx.ui.getState().breaklineMode === "link") {
+      case "strand":
+      case "shape":
+      case "deleteFace": {
+        const kind = getPaintTarget(this.ctx.ui.getState())!;
+        if (kind === "link") {
           return {
             down: (_screenPt, worldPt, modifiers) => {
               this.linkPressed = true;
@@ -474,10 +477,11 @@ export class EditorToolController {
           };
         }
         return {
-          down: (_screenPt, worldPt, modifiers) => this.beginBrushStroke(tool, worldPt, modifiers),
-          move: (_screenPt, worldPt, modifiers) => this.moveBrushStroke(tool, worldPt, modifiers),
-          up: () => this.commitBrushStroke(tool),
+          down: (_screenPt, worldPt, modifiers) => this.beginBrushStroke(kind, worldPt, modifiers),
+          move: (_screenPt, worldPt, modifiers) => this.moveBrushStroke(kind, worldPt, modifiers),
+          up: () => this.commitBrushStroke(kind),
         };
+      }
       case "extrude":
         return {
           down: (_screenPt, worldPt, modifiers) => this.handleExtrudeDown(worldPt, modifiers),
@@ -1134,7 +1138,7 @@ export class EditorToolController {
       };
     }
 
-    if (kind === "breakline" && this.ctx.ui.getState().breaklineMode === "corner") {
+    if (kind === "edgeCorner") {
       const boundaryOnly = this.ctx.ui.getState().cornerBrushStyle === "arc";
       const paintable = (mesh: HalfEdgeMesh, id: string) =>
         mesh.getEffectiveEdgeState(id) === "wall" && !mesh.isEdgeCut(id) && (!boundaryOnly || mesh.isBoundaryEdge(id));
@@ -1157,7 +1161,7 @@ export class EditorToolController {
       };
     }
 
-    if (kind === "breakline" && this.ctx.ui.getState().breaklineMode === "width") {
+    if (kind === "width") {
       const derived = this.ctx.doc.getState().getDerived();
       return {
         findTargetId: (_mesh, worldPt, camera) => {
@@ -1178,7 +1182,7 @@ export class EditorToolController {
       };
     }
 
-    if (kind === "breakline" && this.ctx.ui.getState().breaklineMode === "flip") {
+    if (kind === "flip") {
       return {
         findTargetId: (mesh, worldPt, camera) =>
           findEdgeAtMatching(
@@ -1207,7 +1211,7 @@ export class EditorToolController {
       };
     }
 
-    if (kind === "breakline" && this.ctx.ui.getState().breaklineMode === "cut") {
+    if (kind === "cut") {
       return {
         findTargetId: (mesh, worldPt, camera) =>
           findEdgeAtMatching(mesh, worldPt, edgePickPx / camera.zoom, (id) => mesh.isBoundaryEdge(id))?.id ?? null,
@@ -1232,7 +1236,7 @@ export class EditorToolController {
       };
     }
 
-    if (kind === "breakline") {
+    if (kind === "edgeState") {
       return {
         findTargetId: (mesh, worldPt, camera) =>
           findEdgeAtMatching(mesh, worldPt, edgePickPx / camera.zoom, (id) => !mesh.isBoundaryEdge(id))?.id ?? null,

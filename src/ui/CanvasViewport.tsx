@@ -21,9 +21,10 @@ export function resolveCanvasCursor(activeTool: EditorTool, spacePanning: boolea
     activeTool === "draw" ||
     activeTool === "sketch" ||
     activeTool === "breakline" ||
+    activeTool === "strand" ||
     activeTool === "deleteFace" ||
     activeTool === "extrude" ||
-    activeTool === "vertexCorner"
+    activeTool === "shape"
   ) {
     return "crosshair";
   }

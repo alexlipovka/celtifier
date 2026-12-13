@@ -1,8 +1,40 @@
 import { useEffect, useRef, useState } from "react";
-import type { DocumentStoreState, EditorContext } from "../editor/index.ts";
+import type { ReactNode } from "react";
+import { useStore } from "zustand";
+import type { DocumentStoreState, EditorContext, InspectorSectionId } from "../editor/index.ts";
+import { ChevronDownIcon, ChevronRightIcon } from "./Icons.tsx";
 import { createLiveEditCommitter } from "./liveEdit.ts";
 import type { LiveEditCommitter } from "./liveEdit.ts";
 import { parseNumberInput } from "./studioHelpers.ts";
+
+interface InspectorSectionProps {
+  readonly ctx: EditorContext;
+  readonly id: InspectorSectionId;
+  readonly title: string;
+  /** Shown beside the title, also while collapsed. */
+  readonly summary?: ReactNode;
+  readonly children: ReactNode;
+}
+
+/** An Inspector group that collapses to its heading; the state is a saved preference. */
+export function InspectorSection({ ctx, id, title, summary, children }: InspectorSectionProps) {
+  const open = useStore(ctx.ui, (s) => s.inspectorSections[id]);
+  return (
+    <section className="studio-section" aria-label={title}>
+      <button
+        type="button"
+        className="studio-section-toggle"
+        aria-expanded={open}
+        onClick={() => ctx.ui.getState().setInspectorSectionOpen(id, !open)}
+      >
+        <span>{title}</span>
+        {summary !== undefined && <span className="studio-section-summary">{summary}</span>}
+        {open ? <ChevronDownIcon /> : <ChevronRightIcon />}
+      </button>
+      {open && <div className="studio-section-content">{children}</div>}
+    </section>
+  );
+}
 
 interface NumberFieldProps {
   readonly label: string;
@@ -93,11 +125,13 @@ interface SegmentedProps<T extends string> {
   readonly value: T;
   readonly onChange: (value: T) => void;
   readonly columns?: number;
+  /** Tooltip explaining the setting. */
+  readonly hint?: string;
 }
 
-export function Segmented<T extends string>({ label, options, value, onChange, columns }: SegmentedProps<T>) {
+export function Segmented<T extends string>({ label, options, value, onChange, columns, hint }: SegmentedProps<T>) {
   return (
-    <div className="studio-field-stack">
+    <div className="studio-field-stack" title={hint}>
       <span className="studio-field-label">{label}</span>
       <div
         className="studio-segmented"

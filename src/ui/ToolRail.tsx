@@ -5,7 +5,9 @@ import type {
   EditorContext,
   EditorTool,
   EditorToolController,
+  ShapeMode,
   SketchMode,
+  StrandMode,
 } from "../editor/index.ts";
 import {
   BreaklineIcon,
@@ -15,12 +17,13 @@ import {
   ExtrudeIcon,
   PanIcon,
   SelectIcon,
+  ShapeIcon,
   SketchIcon,
-  VertexCornerIcon,
+  StrandIcon,
 } from "./Icons.tsx";
 import { MAX_WIDTH_SCALE, MIN_WIDTH_SCALE } from "../core/index.ts";
 import { SliderRow } from "./inspectorControls.tsx";
-import { CORNER_BRUSH_STYLES, VERTEX_CORNER_BRUSH_STYLES } from "./cornerStyleOptions.ts";
+import { BEND_BRUSH_STYLES, CORNER_BRUSH_STYLES } from "./cornerStyleOptions.ts";
 import { selectEditorTool } from "./useKeyboardShortcuts.ts";
 
 export interface ToolRailProps {
@@ -32,48 +35,96 @@ interface ToolItem {
   readonly id: EditorTool;
   readonly label: string;
   readonly shortcut: string;
+  readonly hint: string;
   readonly Icon: typeof SelectIcon;
 }
 
 const TOOL_ITEMS: readonly ToolItem[] = [
-  { id: "select", label: "Select", shortcut: "V", Icon: SelectIcon },
-  { id: "draw", label: "Draw", shortcut: "D", Icon: DrawIcon },
-  { id: "sketch", label: "Sketch", shortcut: "S", Icon: SketchIcon },
-  { id: "breakline", label: "Breakline", shortcut: "B", Icon: BreaklineIcon },
-  { id: "deleteFace", label: "Delete Face", shortcut: "X", Icon: DeleteFaceIcon },
-  { id: "extrude", label: "Extrude", shortcut: "E", Icon: ExtrudeIcon },
-  { id: "vertexCorner", label: "Vertex Corner", shortcut: "C", Icon: VertexCornerIcon },
-  { id: "pan", label: "Pan", shortcut: "H", Icon: PanIcon },
+  { id: "select", label: "Select", shortcut: "V", hint: "Move vertices and pin strands", Icon: SelectIcon },
+  { id: "draw", label: "Draw", shortcut: "D", hint: "Add faces to the mesh", Icon: DrawIcon },
+  { id: "sketch", label: "Sketch", shortcut: "S", hint: "Draw strokes that become crossings", Icon: SketchIcon },
+  { id: "breakline", label: "Breakline", shortcut: "B", hint: "Set where strands cross or turn back", Icon: BreaklineIcon },
+  { id: "strand", label: "Strand", shortcut: "T", hint: "Strand widths, cuts and links", Icon: StrandIcon },
+  { id: "shape", label: "Shape", shortcut: "C", hint: "Bend and corner styles", Icon: ShapeIcon },
+  { id: "deleteFace", label: "Delete Face", shortcut: "X", hint: "Remove faces from the mesh", Icon: DeleteFaceIcon },
+  { id: "extrude", label: "Extrude", shortcut: "E", hint: "Pull new faces out of a boundary edge", Icon: ExtrudeIcon },
+  { id: "pan", label: "Pan", shortcut: "H", hint: "Move the view", Icon: PanIcon },
 ];
 
-const DRAW_MODES: readonly { readonly id: DrawMode; readonly label: string }[] = [
+interface ModeOption<T extends string> {
+  readonly id: T;
+  readonly label: string;
+  readonly title?: string;
+}
+
+const DRAW_MODES: readonly ModeOption<DrawMode>[] = [
   { id: "quad", label: "Quad" },
   { id: "polygon", label: "Polygon" },
 ];
 
-const SKETCH_MODES: readonly { readonly id: SketchMode; readonly label: string }[] = [
+const SKETCH_MODES: readonly ModeOption<SketchMode>[] = [
   { id: "freehand", label: "Freehand" },
   { id: "line", label: "Line" },
   { id: "erase", label: "Erase" },
 ];
 
-const BREAKLINE_MODES: readonly { readonly id: BreaklineMode; readonly label: string }[] = [
-  { id: "toggle", label: "Toggle" },
-  { id: "wall", label: "Wall" },
-  { id: "cross", label: "Cross" },
-  { id: "straight", label: "Straight" },
-  { id: "corner", label: "Corner" },
-  { id: "width", label: "Width" },
-  { id: "flip", label: "Flip" },
-  { id: "cut", label: "Cut" },
-  { id: "link", label: "Link" },
+const BREAKLINE_MODES: readonly ModeOption<BreaklineMode>[] = [
+  { id: "toggle", label: "Toggle", title: "Switch an edge between wall and cross" },
+  { id: "wall", label: "Wall", title: "Strands turn back at the edge" },
+  { id: "cross", label: "Cross", title: "Strands cross at the edge" },
+  { id: "straight", label: "Straight", title: "Strands pass the edge side by side, without crossing" },
+  { id: "flip", label: "Flip", title: "Swap which strand of a crossing goes over" },
 ];
+
+const STRAND_MODES: readonly ModeOption<StrandMode>[] = [
+  { id: "width", label: "Width", title: "Paint how wide a strand is" },
+  { id: "cut", label: "Cut", title: "Cut the strand at a boundary edge, or rejoin it" },
+  { id: "link", label: "Link", title: "Join two boundary edges with a pair of strands" },
+];
+
+const SHAPE_MODES: readonly ModeOption<ShapeMode>[] = [
+  { id: "edge", label: "Bend", title: "How a strand turns back along a wall edge" },
+  { id: "vertex", label: "Corner", title: "How a strand turns where two walls meet at a vertex" },
+];
+
+interface ModePillProps<T extends string> {
+  readonly label: string;
+  readonly ariaLabel: string;
+  readonly options: readonly ModeOption<T>[];
+  readonly value: T;
+  readonly onChange: (value: T) => void;
+}
+
+function ModePill<T extends string>({ label, ariaLabel, options, value, onChange }: ModePillProps<T>) {
+  return (
+    <div className="studio-panel studio-submode-pill" role="group" aria-label={ariaLabel}>
+      <span className="studio-submode-label">{label}</span>
+      {options.map((option) => {
+        const active = value === option.id;
+        return (
+          <button
+            key={option.id}
+            type="button"
+            className={`studio-pill-btn${active ? " is-active" : ""}`}
+            aria-pressed={active}
+            title={option.title}
+            onClick={() => onChange(option.id)}
+          >
+            {option.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 export function ToolRail({ ctx, getToolController }: ToolRailProps) {
   const activeTool = useStore(ctx.ui, (s) => s.activeTool);
   const drawMode = useStore(ctx.ui, (s) => s.drawMode);
   const sketchMode = useStore(ctx.ui, (s) => s.sketchMode);
   const breaklineMode = useStore(ctx.ui, (s) => s.breaklineMode);
+  const strandMode = useStore(ctx.ui, (s) => s.strandMode);
+  const shapeMode = useStore(ctx.ui, (s) => s.shapeMode);
   const cornerBrushStyle = useStore(ctx.ui, (s) => s.cornerBrushStyle);
   const widthBrushScale = useStore(ctx.ui, (s) => s.widthBrushScale);
   const vertexCornerBrushStyle = useStore(ctx.ui, (s) => s.vertexCornerBrushStyle);
@@ -83,6 +134,7 @@ export function ToolRail({ ctx, getToolController }: ToolRailProps) {
   const penUsed = useStore(ctx.transient, (s) => s.penUsed);
   const fingerDrawing = useStore(ctx.transient, (s) => s.fingerDrawing);
   const open = useStore(ctx.ui, (s) => s.toolRailOpen);
+  const ui = ctx.ui.getState();
 
   if (!open) {
     const current = TOOL_ITEMS.find((item) => item.id === activeTool) ?? TOOL_ITEMS[0]!;
@@ -106,7 +158,7 @@ export function ToolRail({ ctx, getToolController }: ToolRailProps) {
   return (
     <div className="studio-floating-top-left">
       <nav className="studio-panel studio-tool-rail" aria-label="Editor tools">
-        {TOOL_ITEMS.map(({ id, label, shortcut, Icon }) => {
+        {TOOL_ITEMS.map(({ id, label, shortcut, hint, Icon }) => {
           const active = activeTool === id;
           return (
             <button
@@ -114,7 +166,8 @@ export function ToolRail({ ctx, getToolController }: ToolRailProps) {
               type="button"
               className={`studio-btn studio-tool-btn${active ? " is-active" : ""}`}
               aria-pressed={active}
-              title={`${label} [${shortcut}]`}
+              title={`${label}: ${hint} [${shortcut}]`}
+              aria-label={label}
               onClick={() => selectEditorTool(ctx, id, getToolController())}
             >
               <Icon />
@@ -167,90 +220,43 @@ export function ToolRail({ ctx, getToolController }: ToolRailProps) {
       )}
 
       {activeTool === "draw" && (
-        <div className="studio-panel studio-submode-pill" role="group" aria-label="Draw mode">
-          <span className="studio-submode-label">Shape</span>
-          {DRAW_MODES.map((mode) => {
-            const active = drawMode === mode.id;
-            return (
-              <button
-                key={mode.id}
-                type="button"
-                className={`studio-pill-btn${active ? " is-active" : ""}`}
-                aria-pressed={active}
-                onClick={() => ctx.ui.getState().setDrawMode(mode.id)}
-              >
-                {mode.label}
-              </button>
-            );
-          })}
-        </div>
+        <ModePill label="Draw" ariaLabel="Draw mode" options={DRAW_MODES} value={drawMode} onChange={ui.setDrawMode} />
       )}
 
       {activeTool === "sketch" && (
-        <div className="studio-panel studio-submode-pill" role="group" aria-label="Sketch mode">
-          <span className="studio-submode-label">Stroke</span>
-          {SKETCH_MODES.map((mode) => {
-            const active = sketchMode === mode.id;
-            return (
-              <button
-                key={mode.id}
-                type="button"
-                className={`studio-pill-btn${active ? " is-active" : ""}`}
-                aria-pressed={active}
-                onClick={() => ctx.ui.getState().setSketchMode(mode.id)}
-              >
-                {mode.label}
-              </button>
-            );
-          })}
-        </div>
+        <ModePill
+          label="Sketch"
+          ariaLabel="Sketch mode"
+          options={SKETCH_MODES}
+          value={sketchMode}
+          onChange={ui.setSketchMode}
+        />
       )}
 
       {activeTool === "breakline" && (
-        <div className="studio-panel studio-submode-pill" role="group" aria-label="Breakline mode">
-          <span className="studio-submode-label">Paint</span>
-          {BREAKLINE_MODES.map((mode) => {
-            const active = breaklineMode === mode.id;
-            return (
-              <button
-                key={mode.id}
-                type="button"
-                className={`studio-pill-btn${active ? " is-active" : ""}`}
-                aria-pressed={active}
-                onClick={() => {
-                  ctx.transient.getState().setLinkStart(null);
-                  ctx.ui.getState().setBreaklineMode(mode.id);
-                }}
-              >
-                {mode.label}
-              </button>
-            );
-          })}
-        </div>
+        <ModePill
+          label="Breakline"
+          ariaLabel="Breakline mode"
+          options={BREAKLINE_MODES}
+          value={breaklineMode}
+          onChange={ui.setBreaklineMode}
+        />
       )}
 
-      {activeTool === "breakline" && breaklineMode === "corner" && (
-        <div className="studio-panel studio-submode-pill" role="group" aria-label="Corner brush style">
-          <span className="studio-submode-label">Corner</span>
-          {CORNER_BRUSH_STYLES.map((style) => {
-            const active = cornerBrushStyle === style.id;
-            return (
-              <button
-                key={style.id}
-                type="button"
-                className={`studio-pill-btn${active ? " is-active" : ""}`}
-                aria-pressed={active}
-                title={style.id === "default" ? "Clear the override (use the Inspector corner style)" : undefined}
-                onClick={() => ctx.ui.getState().setCornerBrushStyle(style.id)}
-              >
-                {style.label}
-              </button>
-            );
-          })}
-        </div>
+      {activeTool === "strand" && (
+        <ModePill
+          label="Strand"
+          ariaLabel="Strand mode"
+          options={STRAND_MODES}
+          value={strandMode}
+          onChange={(mode) => {
+            ctx.transient.getState().setLinkStart(null);
+            ui.setStrandMode(mode);
+          }}
+        />
       )}
 
-      {activeTool === "breakline" && breaklineMode === "width" && (
+      {activeTool === "strand" && strandMode === "width" && (
         <div className="studio-panel studio-submode-pill studio-width-brush" role="group" aria-label="Width brush">
           <SliderRow
             label="Strand width"
@@ -261,39 +267,42 @@ export function ToolRail({ ctx, getToolController }: ToolRailProps) {
             decimals={2}
             unit="×"
             title="Width of the painted strand, as a multiple of the ribbon Width"
-            onChange={(scale) => ctx.ui.getState().setWidthBrushScale(scale)}
+            onChange={(scale) => ui.setWidthBrushScale(scale)}
           />
           <button
             type="button"
             className={`studio-pill-btn${widthBrushScale === 1 ? " is-active" : ""}`}
             aria-pressed={widthBrushScale === 1}
             title="Paint strands back to the ribbon Width"
-            onClick={() => ctx.ui.getState().setWidthBrushScale(1)}
+            onClick={() => ui.setWidthBrushScale(1)}
           >
             Default
           </button>
         </div>
       )}
 
-      {activeTool === "vertexCorner" && (
-        <div className="studio-panel studio-submode-pill" role="group" aria-label="Vertex corner brush style">
-          <span className="studio-submode-label">Vertex</span>
-          {VERTEX_CORNER_BRUSH_STYLES.map((style) => {
-            const active = vertexCornerBrushStyle === style.id;
-            return (
-              <button
-                key={style.id}
-                type="button"
-                className={`studio-pill-btn${active ? " is-active" : ""}`}
-                aria-pressed={active}
-                title={style.id === "default" ? "Clear the override (use the Inspector vertex corner style)" : undefined}
-                onClick={() => ctx.ui.getState().setVertexCornerBrushStyle(style.id)}
-              >
-                {style.label}
-              </button>
-            );
-          })}
-        </div>
+      {activeTool === "shape" && (
+        <ModePill label="Shape" ariaLabel="Shape mode" options={SHAPE_MODES} value={shapeMode} onChange={ui.setShapeMode} />
+      )}
+
+      {activeTool === "shape" && shapeMode === "edge" && (
+        <ModePill
+          label="Bend"
+          ariaLabel="Bend brush style"
+          options={BEND_BRUSH_STYLES}
+          value={cornerBrushStyle}
+          onChange={ui.setCornerBrushStyle}
+        />
+      )}
+
+      {activeTool === "shape" && shapeMode === "vertex" && (
+        <ModePill
+          label="Corner"
+          ariaLabel="Corner brush style"
+          options={CORNER_BRUSH_STYLES}
+          value={vertexCornerBrushStyle}
+          onChange={ui.setVertexCornerBrushStyle}
+        />
       )}
 
       {penUsed && (

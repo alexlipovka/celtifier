@@ -28,6 +28,7 @@ import type { SymmetryConfig } from "../../editor/tools/symmetry.ts";
 import { getStampError, getStampFrame, getStampGhost, getStampSeams } from "../../editor/tools/stampStaging.ts";
 import { getVisibleWidthPinch, isStaging } from "../../editor/transientStore.ts";
 import type { CameraState, CoonsDraftState, StampDraftState, TransientStoreState } from "../../editor/transientStore.ts";
+import { getPaintTarget } from "../../editor/uiStore.ts";
 import type { UiStoreState } from "../../editor/uiStore.ts";
 import {
   buildCoonsPreviewGeometry,
@@ -427,7 +428,7 @@ function drawVertexCornerHover(
   palette: MeshOverlayPalette,
 ): void {
   const vertexId = transient.hoveredVertexId;
-  if (ui.activeTool !== "vertexCorner" || vertexId === null || !mesh.hasWallCornerAtVertex(vertexId)) {
+  if (getPaintTarget(ui) !== "vertexCorner" || vertexId === null || !mesh.hasWallCornerAtVertex(vertexId)) {
     return;
   }
   const v = mesh.getVertex(vertexId);
@@ -452,7 +453,7 @@ function drawPassHover(
   { hoveredPassId }: TransientStoreState,
   palette: MeshOverlayPalette,
 ): void {
-  if (ui.activeTool !== "breakline" || ui.breaklineMode !== "width" || hoveredPassId === null) {
+  if (getPaintTarget(ui) !== "width" || hoveredPassId === null) {
     return;
   }
   const spot = getPassSpots(derived).find(({ id }) => id === hoveredPassId);

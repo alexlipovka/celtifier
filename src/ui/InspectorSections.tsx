@@ -41,10 +41,10 @@ import {
 } from "../editor/index.ts";
 import type { EditorContext, SymmetryMode } from "../editor/index.ts";
 import {
+  BEND_STYLE_OPTIONS,
   CORNER_JOIN_OPTIONS,
   CORNER_STYLE_OPTIONS,
   END_CAP_OPTIONS,
-  VERTEX_CORNER_STYLE_OPTIONS,
 } from "./cornerStyleOptions.ts";
 import {
   centerSymmetryOnMesh,
@@ -57,6 +57,7 @@ import {
 import {
   ColorField,
   CommittedNumberField,
+  InspectorSection,
   NumberField,
   Segmented,
   SliderRow,
@@ -128,17 +129,8 @@ function FitWidthControl({ ctx }: SectionProps) {
 
 export function RibbonSection({ ctx }: SectionProps) {
   const ribbon = useStore(ctx.doc, (s) => s.project.ribbon);
-  const stroke = useStore(ctx.doc, (s) => s.project.ribbonStroke);
-  const overrideCount = useStore(ctx.doc, (s) => countCornerOverrides(s.project));
-  const hasEars = useStore(ctx.doc, (s) => hasCatsEars(s.project));
   const hasWidthOverrides = useStore(ctx.doc, (s) => (s.project.widthOverrides?.length ?? 0) > 0);
-  const projectStyle = useStore(ctx.doc, (s) => s.project.style);
-  const themePreference = useStore(ctx.ui, (s) => s.themePreference);
-  const systemDark = useStore(ctx.ui, (s) => s.systemDark);
   const tx = useSliderTransaction(ctx);
-  const live = useLiveEditCommitter(ctx);
-
-  const ink = resolveUiCanvasColors({ themePreference, systemDark }, projectStyle).inkColor;
 
   const ribbonSliders = RIBBON_SLIDERS.filter(({ key }) => key !== "smoothing" || !hasAutoCrossingAngles(ribbon));
 
@@ -149,95 +141,125 @@ export function RibbonSection({ ctx }: SectionProps) {
     );
 
   return (
-    <section className="studio-section">
-      <div className="studio-section-heading">Ribbon &amp; Corners</div>
-      <div className="studio-section-content">
-        {ribbonSliders.map(({ key, ...spec }) => (
-          <Fragment key={key}>
-            <SliderRow {...spec} value={ribbon[key]} tx={tx} onChange={(value) => setRibbonValue(key, value)} />
-            {key === "ribbonWidth" && <FitWidthControl ctx={ctx} />}
-            {key === "ribbonWidth" && hasWidthOverrides && (
-              <button
-                type="button"
-                className="studio-btn studio-btn-subtle studio-btn-block"
-                title="Give every strand the ribbon Width again"
-                onClick={() => ctx.doc.getState().resetAllWidthOverrides()}
-              >
-                Reset widths
-              </button>
-            )}
-          </Fragment>
-        ))}
+    <InspectorSection ctx={ctx} id="ribbon" title="Ribbon">
+      {ribbonSliders.map(({ key, ...spec }) => (
+        <Fragment key={key}>
+          <SliderRow {...spec} value={ribbon[key]} tx={tx} onChange={(value) => setRibbonValue(key, value)} />
+          {key === "ribbonWidth" && <FitWidthControl ctx={ctx} />}
+          {key === "ribbonWidth" && hasWidthOverrides && (
+            <button
+              type="button"
+              className="studio-btn studio-btn-subtle studio-btn-block"
+              title="Give every strand the ribbon Width again"
+              onClick={() => ctx.doc.getState().resetAllWidthOverrides()}
+            >
+              Reset widths
+            </button>
+          )}
+        </Fragment>
+      ))}
 
+      <Segmented
+        label="Strand Style"
+        options={STRAND_STYLE_OPTIONS}
+        value={ribbon.strandStyle}
+        onChange={(strandStyle) => ctx.doc.getState().setRibbonParams({ strandStyle })}
+      />
+
+      {ribbon.strandStyle === "straight" && (
         <Segmented
-          label="Strand Style"
-          options={STRAND_STYLE_OPTIONS}
-          value={ribbon.strandStyle}
-          onChange={(strandStyle) => ctx.doc.getState().setRibbonParams({ strandStyle })}
+          label="Crossing Angle"
+          options={CROSSING_ANGLE_OPTIONS}
+          value={ribbon.crossingAngleMode}
+          onChange={(crossingAngleMode) => ctx.doc.getState().setRibbonParams({ crossingAngleMode })}
         />
+      )}
+    </InspectorSection>
+  );
+}
 
-        {ribbon.strandStyle === "straight" && (
-          <Segmented
-            label="Crossing Angle"
-            options={CROSSING_ANGLE_OPTIONS}
-            value={ribbon.crossingAngleMode}
-            onChange={(crossingAngleMode) => ctx.doc.getState().setRibbonParams({ crossingAngleMode })}
-          />
-        )}
+/** Project-wide styles for where a strand turns back: along a wall edge (Bend) and at a wall vertex (Corner). */
+export function BendsAndCornersSection({ ctx }: SectionProps) {
+  const ribbon = useStore(ctx.doc, (s) => s.project.ribbon);
+  const overrideCount = useStore(ctx.doc, (s) => countCornerOverrides(s.project));
+  const hasEars = useStore(ctx.doc, (s) => hasCatsEars(s.project));
+  const tx = useSliderTransaction(ctx);
 
-        <Segmented
-          label="Corner Style"
-          options={CORNER_STYLE_OPTIONS}
-          columns={3}
-          value={ribbon.cornerStyle}
-          onChange={(cornerStyle) => ctx.doc.getState().setRibbonParams({ cornerStyle })}
+  return (
+    <InspectorSection ctx={ctx} id="shape" title="Bends & Corners">
+      <Segmented
+        label="Bend Style"
+        hint="How a strand turns back along a wall edge"
+        options={BEND_STYLE_OPTIONS}
+        columns={3}
+        value={ribbon.cornerStyle}
+        onChange={(cornerStyle) => ctx.doc.getState().setRibbonParams({ cornerStyle })}
+      />
+
+      <Segmented
+        label="Corner Style"
+        hint="How a strand turns where two walls meet at a vertex"
+        options={CORNER_STYLE_OPTIONS}
+        columns={3}
+        value={ribbon.vertexCornerStyle}
+        onChange={(vertexCornerStyle) => ctx.doc.getState().setRibbonParams({ vertexCornerStyle })}
+      />
+
+      {hasEars && (
+        <SliderRow
+          label="Ear Reach"
+          min={0}
+          max={1}
+          step={0.05}
+          decimals={2}
+          value={ribbon.earReach}
+          tx={tx}
+          onChange={(value) =>
+            tx.change(
+              (doc) => doc.updateRibbonParamsLive({ earReach: value }),
+              (doc) => doc.setRibbonParams({ earReach: value }),
+            )
+          }
         />
+      )}
 
-        <Segmented
-          label="Vertex Corner Style"
-          options={VERTEX_CORNER_STYLE_OPTIONS}
-          columns={3}
-          value={ribbon.vertexCornerStyle}
-          onChange={(vertexCornerStyle) => ctx.doc.getState().setRibbonParams({ vertexCornerStyle })}
-        />
+      {overrideCount > 0 && (
+        <button
+          type="button"
+          className="studio-btn studio-btn-subtle studio-btn-block"
+          title="Clear every bend and corner painted with the Shape tool"
+          onClick={() => ctx.doc.getState().resetAllCornerOverrides()}
+        >
+          Reset painted shapes ({overrideCount})
+        </button>
+      )}
+    </InspectorSection>
+  );
+}
 
-        {hasEars && (
-          <SliderRow
-            label="Ear Reach"
-            min={0}
-            max={1}
-            step={0.05}
-            decimals={2}
-            value={ribbon.earReach}
-            tx={tx}
-            onChange={(value) => setRibbonValue("earReach", value)}
-          />
-        )}
+const MAX_SWATCHES = 24;
 
-        <Segmented
-          label="Corner Join"
-          options={CORNER_JOIN_OPTIONS}
-          value={stroke.cornerJoin}
-          onChange={(cornerJoin) => ctx.doc.getState().setRibbonStroke({ cornerJoin })}
-        />
+export function AppearanceSection({ ctx }: SectionProps) {
+  const themePreference = useStore(ctx.ui, (s) => s.themePreference);
+  const systemDark = useStore(ctx.ui, (s) => s.systemDark);
+  const pinnedStrandId = useStore(ctx.ui, (s) => s.pinnedStrandId);
+  const style = useStore(ctx.doc, (s) => s.project.style);
+  const stroke = useStore(ctx.doc, (s) => s.project.ribbonStroke);
+  const strands = useStore(ctx.doc, (s) => s.getDerived().geometry.strands);
+  const live = useLiveEditCommitter(ctx);
+  const tx = useSliderTransaction(ctx);
 
-        <Segmented
-          label="End Cap"
-          options={END_CAP_OPTIONS}
-          value={stroke.endCap}
-          onChange={(endCap) => ctx.doc.getState().setRibbonStroke({ endCap })}
-        />
+  const colors = resolveUiCanvasColors({ themePreference, systemDark }, style);
+  const ink = colors.inkColor;
+  const strandColors = resolveStrandColors(style, strands.length, colors);
+  const hasCustomColors = style.inkColor !== null || style.backgroundColor !== null;
+  const pinnedIndex = findStrandIndex(strands, pinnedStrandId);
+  const pinnedHasOverride = pinnedIndex !== null && style.strandColors[String(pinnedIndex)] !== undefined;
+  const paletteValue = style.colorMode === "single" ? "single" : style.paletteId;
 
-        {overrideCount > 0 && (
-          <button
-            type="button"
-            className="studio-btn studio-btn-subtle studio-btn-block"
-            onClick={() => ctx.doc.getState().resetAllCornerOverrides()}
-          >
-            Reset all corners ({overrideCount})
-          </button>
-        )}
-
+  return (
+    <InspectorSection ctx={ctx} id="appearance" title="Appearance">
+      <>
         <Segmented
           label="Ribbon Style"
           options={RIBBON_STYLE_OPTIONS}
@@ -300,32 +322,21 @@ export function RibbonSection({ ctx }: SectionProps) {
             }
           />
         )}
-      </div>
-    </section>
-  );
-}
 
-const MAX_SWATCHES = 24;
+        <Segmented
+          label="Line Join"
+          options={CORNER_JOIN_OPTIONS}
+          value={stroke.cornerJoin}
+          onChange={(cornerJoin) => ctx.doc.getState().setRibbonStroke({ cornerJoin })}
+        />
 
-export function AppearanceSection({ ctx }: SectionProps) {
-  const themePreference = useStore(ctx.ui, (s) => s.themePreference);
-  const systemDark = useStore(ctx.ui, (s) => s.systemDark);
-  const pinnedStrandId = useStore(ctx.ui, (s) => s.pinnedStrandId);
-  const style = useStore(ctx.doc, (s) => s.project.style);
-  const strands = useStore(ctx.doc, (s) => s.getDerived().geometry.strands);
-  const live = useLiveEditCommitter(ctx);
+        <Segmented
+          label="End Cap"
+          options={END_CAP_OPTIONS}
+          value={stroke.endCap}
+          onChange={(endCap) => ctx.doc.getState().setRibbonStroke({ endCap })}
+        />
 
-  const colors = resolveUiCanvasColors({ themePreference, systemDark }, style);
-  const strandColors = resolveStrandColors(style, strands.length, colors);
-  const hasCustomColors = style.inkColor !== null || style.backgroundColor !== null;
-  const pinnedIndex = findStrandIndex(strands, pinnedStrandId);
-  const pinnedHasOverride = pinnedIndex !== null && style.strandColors[String(pinnedIndex)] !== undefined;
-  const paletteValue = style.colorMode === "single" ? "single" : style.paletteId;
-
-  return (
-    <section className="studio-section">
-      <div className="studio-section-heading">Appearance</div>
-      <div className="studio-section-content">
         <label className="studio-field-row">
           <span className="studio-field-label">Strand Colors</span>
           <select
@@ -419,8 +430,8 @@ export function AppearanceSection({ ctx }: SectionProps) {
             </button>
           </div>
         )}
-      </div>
-    </section>
+      </>
+    </InspectorSection>
   );
 }
 
@@ -470,9 +481,8 @@ export function TopologySection({ ctx }: SectionProps) {
         : `${invariants.strandCount} · ${altLabel}`;
 
   return (
-    <section className="studio-section">
-      <div className="studio-section-heading">Topology</div>
-      <div className="studio-section-content">
+    <InspectorSection ctx={ctx} id="topology" title="Topology">
+      <>
         <div className="studio-topology-readout" data-testid="topology-readout">
           <div className="studio-topology-row">
             <span className="studio-field-label">Knot / Link</span>
@@ -540,8 +550,8 @@ export function TopologySection({ ctx }: SectionProps) {
         >
           Subdivide (Catmull-Clark)
         </button>
-      </div>
-    </section>
+      </>
+    </InspectorSection>
   );
 }
 
@@ -557,9 +567,8 @@ export function SymmetrySection({ ctx }: SectionProps) {
   const symmetry = useStore(ctx.ui, (s) => s.symmetry);
   const setSymmetry = ctx.ui.getState().setSymmetry;
   return (
-    <section className="studio-section">
-      <div className="studio-section-heading">Symmetry</div>
-      <div className="studio-section-content">
+    <InspectorSection ctx={ctx} id="symmetry" title="Symmetry">
+      <>
         <Segmented label="Mode" options={SYMMETRY_OPTIONS} value={symmetry.mode} onChange={(mode) => setSymmetry({ mode })} />
         {symmetry.mode !== "off" && (
           <>
@@ -602,8 +611,8 @@ export function SymmetrySection({ ctx }: SectionProps) {
             </div>
           </>
         )}
-      </div>
-    </section>
+      </>
+    </InspectorSection>
   );
 }
 
@@ -680,9 +689,8 @@ export function StampSection({ ctx }: SectionProps) {
     return null;
   }
   return (
-    <section className="studio-section" aria-label="Stamp">
-      <div className="studio-section-heading">Stamp</div>
-      <div className="studio-section-content">
+    <InspectorSection ctx={ctx} id="stamp" title="Stamp">
+      <>
         <div className="studio-grid-2">
           <CommittedNumberField
             label="Rotation"
@@ -711,8 +719,8 @@ export function StampSection({ ctx }: SectionProps) {
             Cancel
           </button>
         </div>
-      </div>
-    </section>
+      </>
+    </InspectorSection>
   );
 }
 
@@ -751,9 +759,8 @@ export function Extrusion3dSection({ ctx }: SectionProps) {
     ext.wireframe === DEFAULT_EXTRUSION_3D_PREFERENCES.wireframe;
 
   return (
-    <section className="studio-section" aria-label="3D Extrusion">
-      <div className="studio-section-heading">3D Extrusion</div>
-      <div className="studio-section-content">
+    <InspectorSection ctx={ctx} id="extrusion3d" title="3D Extrusion">
+      <>
         <Segmented
           label="Profile"
           options={EXTRUSION_PROFILE_OPTIONS}
@@ -838,7 +845,7 @@ export function Extrusion3dSection({ ctx }: SectionProps) {
         >
           Reset 3D defaults
         </button>
-      </div>
-    </section>
+      </>
+    </InspectorSection>
   );
 }

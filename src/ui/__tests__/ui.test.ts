@@ -35,7 +35,7 @@ import {
 } from "../ExportPopover.tsx";
 import { resolveCanvasCursor } from "../CanvasViewport.tsx";
 import { GeneratorControls, Inspector, PATTERN_KINDS } from "../Inspector.tsx";
-import { RibbonSection, TopologySection } from "../InspectorSections.tsx";
+import { AppearanceSection, BendsAndCornersSection, RibbonSection, TopologySection } from "../InspectorSections.tsx";
 import {
   JonesPolynomial,
   MINUS_SIGN,
@@ -46,7 +46,6 @@ import {
 import { StatusPill } from "../StatusPill.tsx";
 import { ToolRail } from "../ToolRail.tsx";
 import {
-  cycleThemePreference,
   formatClassificationLabel,
   formatKnotBadge,
   formatStrandCount,
@@ -215,7 +214,10 @@ describe("keyboard shortcuts", () => {
     expect(ctx.ui.getState().activeTool).toBe("pan");
 
     expect(handleEditorKeyDown(makeKeyEvent("c"), ctx, actions)).toBe(true);
-    expect(ctx.ui.getState().activeTool).toBe("vertexCorner");
+    expect(ctx.ui.getState().activeTool).toBe("shape");
+
+    expect(handleEditorKeyDown(makeKeyEvent("t"), ctx, actions)).toBe(true);
+    expect(ctx.ui.getState().activeTool).toBe("strand");
 
     expect(handleEditorKeyDown(makeKeyEvent("v"), ctx, actions)).toBe(true);
     expect(ctx.ui.getState().activeTool).toBe("select");
@@ -371,12 +373,8 @@ describe("studioHelpers", () => {
     expect(parseNumberInput("abc")).toBeNull();
   });
 
-  test("cycleThemePreference and getThemeLabel cycle system -> light -> dark -> system", () => {
-    expect(cycleThemePreference("system")).toBe("light");
-    expect(cycleThemePreference("light")).toBe("dark");
-    expect(cycleThemePreference("dark")).toBe("system");
-
-    expect(getThemeLabel("system")).toBe("System");
+  test("getThemeLabel names each theme preference", () => {
+    expect(getThemeLabel("system")).toBe("Match device");
     expect(getThemeLabel("light")).toBe("Light");
     expect(getThemeLabel("dark")).toBe("Dark");
   });
@@ -540,7 +538,13 @@ describe("studioHelpers", () => {
   });
 
   test("the Link mode hint asks for a second edge once the first is picked", () => {
-    const link = { activeTool: "breakline", drawMode: "quad", breaklineMode: "link", pinnedStrandId: null } as const;
+    const link = {
+      activeTool: "strand",
+      drawMode: "quad",
+      breaklineMode: "toggle",
+      strandMode: "link",
+      pinnedStrandId: null,
+    } as const;
     expect(getToolHint(link)).toBe("Click two boundary edges to link them, or a linked one to unlink");
     expect(getToolHint({ ...link, linkPicked: true })).toBe("Click a second boundary edge to link · Esc cancels");
     expect(getToolHint({ ...link, linkPicked: true, input: "touch" })).toBe(
@@ -724,7 +728,7 @@ describe("ExportPopover helpers", () => {
 describe("ExportPopover fabrication corner join", () => {
   function renderCornerJoin(ctx: ReturnType<typeof createEditorContext>): string {
     const html = renderWithLiveState(ctx, createElement(ExportPopover, { ctx, onClose: () => {} }));
-    const start = html.indexOf('role="group" aria-label="Corner Join"');
+    const start = html.indexOf('role="group" aria-label="Line Join"');
     expect(start).toBeGreaterThanOrEqual(0);
     return html.slice(start, html.indexOf("</div>", start));
   }
@@ -747,11 +751,12 @@ describe("ExportPopover fabrication corner join", () => {
 });
 
 describe("canvas cursor", () => {
-  test("editing tools, Vertex Corner included, use a crosshair; panning grabs", () => {
-    expect(resolveCanvasCursor("vertexCorner", false)).toBe("crosshair");
+  test("editing tools, Strand and Shape included, use a crosshair; panning grabs", () => {
+    expect(resolveCanvasCursor("shape", false)).toBe("crosshair");
+    expect(resolveCanvasCursor("strand", false)).toBe("crosshair");
     expect(resolveCanvasCursor("breakline", false)).toBe("crosshair");
     expect(resolveCanvasCursor("sketch", false)).toBe("crosshair");
-    expect(resolveCanvasCursor("vertexCorner", true)).toBe("grab");
+    expect(resolveCanvasCursor("shape", true)).toBe("grab");
     expect(resolveCanvasCursor("select", false)).toBe("default");
   });
 });
@@ -761,9 +766,26 @@ describe("ToolRail", () => {
     return renderWithLiveState(ctx, createElement(ToolRail, { ctx, getToolController: () => null }));
   }
 
-  test("offers the Vertex Corner tool with its C shortcut", () => {
+  test("offers the Strand and Shape tools with their T and C shortcuts", () => {
     const html = renderToolRail(createEditorContext(createInitialProject()));
-    expect(html).toContain('title="Vertex Corner [C]"');
+    expect(html).toContain('title="Strand: Strand widths, cuts and links [T]"');
+    expect(html).toContain('title="Shape: Bend and corner styles [C]"');
+    expect(html).not.toContain("Vertex Corner");
+  });
+
+  test("the Strand tool offers Width, Cut and Link, and Breakline no longer does", () => {
+    const ctx = createEditorContext(createInitialProject());
+    ctx.ui.getState().setActiveTool("breakline");
+    const breakline = renderToolRail(ctx);
+    for (const label of ["Width", "Cut", "Link", "Corner"]) {
+      expect(breakline).not.toContain(`>${label}</button>`);
+    }
+    ctx.ui.getState().setActiveTool("strand");
+    const html = renderToolRail(ctx);
+    const pill = html.slice(html.indexOf('aria-label="Strand mode"'));
+    expect(pill).toMatch(/aria-pressed="true"[^>]*>Width</);
+    expect(pill).toContain(">Cut</button>");
+    expect(pill).toContain(">Link</button>");
   });
 
   test("offers Finger drawing only after a pen has been used", () => {
@@ -777,7 +799,7 @@ describe("ToolRail", () => {
 
   test("the Sketch tool has an S shortcut and Freehand, Line and Erase modes", () => {
     const ctx = createEditorContext(createInitialProject());
-    expect(renderToolRail(ctx)).toContain('title="Sketch [S]"');
+    expect(renderToolRail(ctx)).toContain('title="Sketch: Draw strokes that become crossings [S]"');
     ctx.ui.getState().setActiveTool("sketch");
     const html = renderToolRail(ctx);
     const pill = html.slice(html.indexOf('aria-label="Sketch mode"'));
@@ -786,14 +808,15 @@ describe("ToolRail", () => {
     expect(pill).toContain(">Erase</button>");
   });
 
-  test("the Vertex Corner tool shows its own style pill including Bevel but not Arc", () => {
+  test("the Shape tool's Corner mode shows its own style pill including Bevel but not Arc", () => {
     const ctx = createEditorContext(createInitialProject());
-    expect(renderToolRail(ctx)).not.toContain("Vertex corner brush style");
+    expect(renderToolRail(ctx)).not.toContain("Corner brush style");
 
-    ctx.ui.getState().setActiveTool("vertexCorner");
+    ctx.ui.getState().setActiveTool("shape");
+    ctx.ui.getState().setShapeMode("vertex");
     ctx.ui.getState().setVertexCornerBrushStyle("bevel");
     const html = renderToolRail(ctx);
-    const pill = html.slice(html.indexOf('aria-label="Vertex corner brush style"'));
+    const pill = html.slice(html.indexOf('aria-label="Corner brush style"'));
     for (const label of ["Default", "Round", "Sharp", "Pike", "Pinched", "Bevel"]) {
       expect(pill).toContain(`>${label}</button>`);
     }
@@ -801,12 +824,12 @@ describe("ToolRail", () => {
     expect(pill).toContain('aria-pressed="true">Bevel</button>');
   });
 
-  test("the Breakline Corner brush offers Arc", () => {
+  test("the Shape tool's Bend mode offers Arc", () => {
     const ctx = createEditorContext(createInitialProject());
-    ctx.ui.getState().setActiveTool("breakline");
-    ctx.ui.getState().setBreaklineMode("corner");
+    ctx.ui.getState().setActiveTool("shape");
+    ctx.ui.getState().setShapeMode("edge");
     const html = renderToolRail(ctx);
-    const pill = html.slice(html.indexOf('aria-label="Corner brush style"'));
+    const pill = html.slice(html.indexOf('aria-label="Bend brush style"'));
     expect(pill).toContain(">Arc</button>");
     expect(pill).not.toContain(">Bevel</button>");
   });
@@ -817,34 +840,34 @@ describe("ToolRail", () => {
     ctx.ui.getState().setBreaklineMode("flip");
     const html = renderToolRail(ctx);
     const pill = html.slice(html.indexOf('aria-label="Breakline mode"'));
-    expect(pill).toContain('aria-pressed="true">Flip</button>');
+    expect(pill).toMatch(/aria-pressed="true"[^>]*>Flip</);
   });
 });
 
-describe("Inspector RibbonSection", () => {
+describe("Inspector Ribbon, Bends & Corners and Appearance sections", () => {
   function segmentedGroup(html: string, label: string): string {
     const start = html.indexOf(`role="group" aria-label="${label}"`);
     expect(start).toBeGreaterThanOrEqual(0);
     return html.slice(start, html.indexOf("</div>", start));
   }
 
-  test("offers a global Vertex Corner Style that defaults to Inherit", () => {
+  test("offers a global Corner Style that defaults to following the Bend Style", () => {
     const ctx = createEditorContext(createInitialProject());
-    let group = segmentedGroup(renderWithLiveState(ctx, createElement(RibbonSection, { ctx })), "Vertex Corner Style");
-    for (const label of ["Inherit", "Round", "Sharp", "Pike", "Pinched", "Bevel"]) {
+    let group = segmentedGroup(renderWithLiveState(ctx, createElement(BendsAndCornersSection, { ctx })), "Corner Style");
+    for (const label of ["As Bend", "Round", "Sharp", "Pike", "Pinched", "Bevel"]) {
       expect(group).toContain(`>${label}</button>`);
     }
-    expect(group).toContain('aria-pressed="true">Inherit</button>');
+    expect(group).toContain('aria-pressed="true">As Bend</button>');
 
     ctx.doc.getState().setRibbonParams({ vertexCornerStyle: "bevel" });
-    group = segmentedGroup(renderWithLiveState(ctx, createElement(RibbonSection, { ctx })), "Vertex Corner Style");
+    group = segmentedGroup(renderWithLiveState(ctx, createElement(BendsAndCornersSection, { ctx })), "Corner Style");
     expect(group).toContain('aria-pressed="true">Bevel</button>');
   });
 
   test("shows Ear Reach only while the project or one of its vertices has a Cat's Ear", () => {
     const ctx = createEditorContext(createInitialProject());
-    const render = (): string => renderWithLiveState(ctx, createElement(RibbonSection, { ctx }));
-    expect(segmentedGroup(render(), "Vertex Corner Style")).toContain(">Cat&#x27;s Ear</button>");
+    const render = (): string => renderWithLiveState(ctx, createElement(BendsAndCornersSection, { ctx }));
+    expect(segmentedGroup(render(), "Corner Style")).toContain(">Cat&#x27;s Ear</button>");
     expect(render()).not.toContain("Ear Reach");
 
     ctx.doc.getState().setRibbonParams({ vertexCornerStyle: "catsEar" });
@@ -914,28 +937,28 @@ describe("Inspector RibbonSection", () => {
     expect(segmentedGroup(render(), "Crossing Angle")).toContain('aria-pressed="true">Manual</button>');
   });
 
-  test("the global Corner Style offers Arc and shows it selected", () => {
+  test("the global Bend Style offers Arc and shows it selected", () => {
     const ctx = createEditorContext(createInitialProject());
     ctx.doc.getState().setRibbonParams({ cornerStyle: "arc" });
-    const group = segmentedGroup(renderWithLiveState(ctx, createElement(RibbonSection, { ctx })), "Corner Style");
+    const group = segmentedGroup(renderWithLiveState(ctx, createElement(BendsAndCornersSection, { ctx })), "Bend Style");
     expect(group).toContain('aria-pressed="true">Arc</button>');
     expect(group).not.toContain(">Bevel</button>");
   });
 
-  test("offers a Corner Join control bound to the ribbon stroke", () => {
+  test("offers a Line Join control bound to the ribbon stroke", () => {
     const ctx = createEditorContext(createInitialProject());
-    let group = segmentedGroup(renderWithLiveState(ctx, createElement(RibbonSection, { ctx })), "Corner Join");
+    let group = segmentedGroup(renderWithLiveState(ctx, createElement(AppearanceSection, { ctx })), "Line Join");
     expect(group).toContain('aria-pressed="true">Round</button>');
     expect(group).toContain('aria-pressed="false">Miter</button>');
 
     ctx.doc.getState().setRibbonStroke({ cornerJoin: "miter" });
-    group = segmentedGroup(renderWithLiveState(ctx, createElement(RibbonSection, { ctx })), "Corner Join");
+    group = segmentedGroup(renderWithLiveState(ctx, createElement(AppearanceSection, { ctx })), "Line Join");
     expect(group).toContain('aria-pressed="true">Miter</button>');
   });
 
   test("offers Interlaced in a 2-column Ribbon Style control and reveals Inner Gap Ratio", () => {
     const ctx = createEditorContext(createInitialProject());
-    const initialHtml = renderWithLiveState(ctx, createElement(RibbonSection, { ctx }));
+    const initialHtml = renderWithLiveState(ctx, createElement(AppearanceSection, { ctx }));
     expect(initialHtml).toMatch(/grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)[^>]*aria-label="Ribbon Style"/);
     let group = segmentedGroup(initialHtml, "Ribbon Style");
     for (const label of ["Solid", "Outlined", "Double", "Interlaced"]) {
@@ -945,27 +968,29 @@ describe("Inspector RibbonSection", () => {
     expect(initialHtml).not.toContain("Inner Gap Ratio");
 
     ctx.doc.getState().setRibbonStroke({ ribbonStyle: "interlaced", doubleGapRatio: 0.35 });
-    const interlacedHtml = renderWithLiveState(ctx, createElement(RibbonSection, { ctx }));
+    const interlacedHtml = renderWithLiveState(ctx, createElement(AppearanceSection, { ctx }));
     group = segmentedGroup(interlacedHtml, "Ribbon Style");
     expect(group).toContain('aria-pressed="true">Interlaced</button>');
     expect(interlacedHtml).toContain("Inner Gap Ratio");
     expect(interlacedHtml).toContain('value="0.35"');
   });
 
-  test("Reset all corners counts edge and vertex overrides", () => {
+  test("Reset painted shapes counts edge and vertex overrides", () => {
     const initial = createInitialProject();
     const corner = initial.vertices.find((v) => v.x === -200 && v.y === -150)!.id;
     const boundary: [string, string] = [initial.faces[0]!.vertexIds[0]!, initial.faces[0]!.vertexIds[1]!];
 
     const vertexOnly = createEditorContext(withProjectVertexCornerOverride(initial, corner, "bevel"));
-    expect(renderWithLiveState(vertexOnly, createElement(RibbonSection, { ctx: vertexOnly }))).toContain(
-      "Reset all corners (1)",
+    expect(renderWithLiveState(vertexOnly, createElement(BendsAndCornersSection, { ctx: vertexOnly }))).toContain(
+      "Reset painted shapes (1)",
     );
 
     const both = createEditorContext(
       withProjectCornerOverride(withProjectVertexCornerOverride(initial, corner, "sharp"), boundary, "round"),
     );
-    expect(renderWithLiveState(both, createElement(RibbonSection, { ctx: both }))).toContain("Reset all corners (2)");
+    expect(renderWithLiveState(both, createElement(BendsAndCornersSection, { ctx: both }))).toContain(
+      "Reset painted shapes (2)",
+    );
   });
 });
 
@@ -1062,7 +1087,7 @@ describe("Inspector TopologySection", () => {
     const openStatus = renderWithLiveState(openCtx, createElement(StatusPill, { ctx: openCtx }));
     expect(openStatus).toContain("1 open, 1 loop · 4 crossings");
 
-    const ribbonHtml = renderWithLiveState(openCtx, createElement(RibbonSection, { ctx: openCtx }));
+    const ribbonHtml = renderWithLiveState(openCtx, createElement(AppearanceSection, { ctx: openCtx }));
     expect(ribbonHtml).toContain("End Cap");
   });
 });
@@ -1094,7 +1119,8 @@ describe("Inspector GeneratorControls", () => {
     expect(PATTERN_KINDS.map((k) => [k.id, k.label])).toContainEqual(["triangular", "Triangular"]);
 
     const ctx = createEditorContext(createInitialProject());
-    const html = renderWithLiveState(ctx, createElement(GeneratorControls, { ctx, initialOpen: true }));
+    ctx.ui.getState().setInspectorSectionOpen("generate", true);
+    const html = renderWithLiveState(ctx, createElement(GeneratorControls, { ctx }));
     expect(html).toContain('<option value="primeKnot">Prime Knot</option>');
     expect(html).toContain('<option value="braidFrieze">Braid Frieze</option>');
     expect(html).toContain('<option value="triangular">Triangular</option>');
@@ -1102,9 +1128,10 @@ describe("Inspector GeneratorControls", () => {
 
   test("renders all 15 Rolfsen-formatted prime knot presets and Size control when primeKnot is selected", () => {
     const ctx = createEditorContext(createInitialProject());
+    ctx.ui.getState().setInspectorSectionOpen("generate", true);
     const html = renderWithLiveState(
       ctx,
-      createElement(GeneratorControls, { ctx, initialOpen: true, initialKind: "primeKnot" }),
+      createElement(GeneratorControls, { ctx, initialKind: "primeKnot" }),
     );
     expect(html).toContain('<span class="studio-field-label">Knot</span>');
     expect(html).toContain("Hopf link (2²₁)");
@@ -1122,10 +1149,11 @@ describe("Inspector GeneratorControls", () => {
 
   test("renders braidFrieze presets and conditional Period/Offset controls", () => {
     const ctx = createEditorContext(createInitialProject());
+    ctx.ui.getState().setInspectorSectionOpen("generate", true);
 
     const mercatHtml = renderWithLiveState(
       ctx,
-      createElement(GeneratorControls, { ctx, initialOpen: true, initialKind: "braidFrieze" }),
+      createElement(GeneratorControls, { ctx, initialKind: "braidFrieze" }),
     );
     expect(mercatHtml).toContain('<span class="studio-field-label">Preset</span>');
     for (const p of BRAID_FRIEZE_PRESETS) {
@@ -1143,7 +1171,6 @@ describe("Inspector GeneratorControls", () => {
       ctx,
       createElement(GeneratorControls, {
         ctx,
-        initialOpen: true,
         initialKind: "braidFrieze",
         initialGenOptions: {
           braidFrieze: { ...DEFAULT_GENERATOR_OPTIONS.braidFrieze, preset: "periodic" },
@@ -1158,7 +1185,6 @@ describe("Inspector GeneratorControls", () => {
       ctx,
       createElement(GeneratorControls, {
         ctx,
-        initialOpen: true,
         initialKind: "braidFrieze",
         initialGenOptions: {
           braidFrieze: { ...DEFAULT_GENERATOR_OPTIONS.braidFrieze, preset: "full" },
@@ -1171,9 +1197,10 @@ describe("Inspector GeneratorControls", () => {
 
   test("renders triangular Rows, Cols, and Side controls", () => {
     const ctx = createEditorContext(createInitialProject());
+    ctx.ui.getState().setInspectorSectionOpen("generate", true);
     const html = renderWithLiveState(
       ctx,
-      createElement(GeneratorControls, { ctx, initialOpen: true, initialKind: "triangular" }),
+      createElement(GeneratorControls, { ctx, initialKind: "triangular" }),
     );
     expect(html).toContain("Rows");
     expect(html).toContain("Cols");

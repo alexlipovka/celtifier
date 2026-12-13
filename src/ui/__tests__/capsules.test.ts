@@ -32,8 +32,10 @@ const warningOf = (ctx: EditorContext) => ctx.ui.getState().warningMessage;
 
 function render(ctx: EditorContext): string {
   // Static rendering reads each store's initial state.
+  ctx.ui.getState().setInspectorSectionOpen("capsules", true);
+  (ctx.ui as { getInitialState: () => unknown }).getInitialState = ctx.ui.getState;
   const live = { ...ctx, capsules: { ...ctx.capsules, getInitialState: ctx.capsules.getState } };
-  return renderToStaticMarkup(createElement(CapsulesSection, { ctx: live, initialOpen: true }));
+  return renderToStaticMarkup(createElement(CapsulesSection, { ctx: live }));
 }
 
 describe("Capsules section", () => {

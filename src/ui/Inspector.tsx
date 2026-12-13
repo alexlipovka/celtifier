@@ -22,17 +22,14 @@ import type {
   GeneratorKind,
   GeneratorOptionsMap,
 } from "../editor/index.ts";
-import {
-  ChevronDownIcon,
-  ChevronRightIcon,
-  InspectorToggleIcon,
-} from "./Icons.tsx";
+import { ChevronRightIcon, InspectorToggleIcon } from "./Icons.tsx";
 import { CapsulesSection } from "./CapsulesSection.tsx";
 import { ImageGeneratorControls } from "./ImageGeneratorControls.tsx";
 import { canMakeSingleStrand, closeSeamDoors, hasSeams, makeSingleStrand, openSeamDoors } from "./inspectorActions.ts";
-import { NumberField, Segmented } from "./inspectorControls.tsx";
+import { InspectorSection, NumberField, Segmented } from "./inspectorControls.tsx";
 import {
   AppearanceSection,
+  BendsAndCornersSection,
   COONS_PRESET_OPTIONS,
   CoonsStagingControls,
   Extrusion3dSection,
@@ -79,7 +76,6 @@ interface CoonsSetup {
 export interface GeneratorControlsProps {
   readonly ctx: EditorContext;
   readonly fitToView?: () => void;
-  readonly initialOpen?: boolean;
   readonly initialKind?: PatternKind;
   readonly initialGenOptions?: Partial<GeneratorOptionsState>;
 }
@@ -87,12 +83,10 @@ export interface GeneratorControlsProps {
 export function GeneratorControls({
   ctx,
   fitToView = () => {},
-  initialOpen = false,
   initialKind = "matrix",
   initialGenOptions,
 }: GeneratorControlsProps) {
   const coonsStaging = useStore(ctx.transient, (s) => s.coonsDraft !== null);
-  const [generateOpen, setGenerateOpen] = useState(initialOpen);
   const [generatorKind, setGeneratorKind] = useState<PatternKind>(initialKind);
   const [coonsSetup, setCoonsSetup] = useState<CoonsSetup>({ rows: 4, cols: 6, preset: "rectangle" });
   const [imageOptions, setImageOptions] = useState(DEFAULT_IMAGE_GENERATOR_OPTIONS);
@@ -136,19 +130,9 @@ export function GeneratorControls({
   const braidPreset = genOptions.braidFrieze.preset ?? "mercat1of3";
 
   return (
-    <section className="studio-section">
-      <button
-        type="button"
-        className="studio-section-toggle"
-        aria-expanded={generateOpen}
-        onClick={() => setGenerateOpen((open) => !open)}
-      >
-        <span>Generate</span>
-        {generateOpen ? <ChevronDownIcon /> : <ChevronRightIcon />}
-      </button>
-
-      {generateOpen && (
-        <div className="studio-section-content">
+    <InspectorSection ctx={ctx} id="generate" title="Generate">
+      <>
+        <>
           <label className="studio-field-row">
             <span className="studio-field-label">Pattern</span>
             <select
@@ -459,9 +443,9 @@ export function GeneratorControls({
               {generatorKind === "coonsPatch" ? "Start Staging" : "Generate"}
             </button>
           )}
-        </div>
-      )}
-    </section>
+        </>
+      </>
+    </InspectorSection>
   );
 }
 
@@ -585,15 +569,15 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
         <CapsulesSection ctx={ctx} />
 
         <RibbonSection ctx={ctx} />
+        <BendsAndCornersSection ctx={ctx} />
         <AppearanceSection ctx={ctx} />
         <TopologySection ctx={ctx} />
         {viewMode === "2d" && (
           <>
             <SymmetrySection ctx={ctx} />
 
-            <section className="studio-section">
-              <div className="studio-section-heading">Snapping &amp; Overlays</div>
-              <div className="studio-section-content">
+            <InspectorSection ctx={ctx} id="snapping" title="Snapping & Overlays">
+              <>
                 <label className="studio-switch-row">
                   <span>Vertex Snap</span>
                   <input
@@ -667,8 +651,8 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
                     onChange={(e) => ctx.ui.getState().setShowFabricationOutlines(e.target.checked)}
                   />
                 </label>
-              </div>
-            </section>
+              </>
+            </InspectorSection>
           </>
         )}
       </div>

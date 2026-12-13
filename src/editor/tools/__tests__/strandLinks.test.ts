@@ -16,7 +16,8 @@ function makeLinkContext(...xs: number[]) {
   }
   const ctx = createEditorContext(meshToProjectData(mesh));
   ctx.ui.getState().setActiveTool("breakline");
-  ctx.ui.getState().setBreaklineMode("link");
+  ctx.ui.getState().setActiveTool("strand");
+  ctx.ui.getState().setStrandMode("link");
   const controller = new EditorToolController(ctx);
   const links = () => ctx.doc.getState().project.links ?? [];
   const cutCount = () => ctx.doc.getState().project.edgeStates.filter((e) => e.cut).length;
@@ -131,7 +132,8 @@ test("rejoining a linked edge in Cut mode removes the link", () => {
   const { ctx, controller, links, cutCount } = makeLinkContext(0, 400);
   click(controller, LOW_LEFT);
   click(controller, LOW_RIGHT);
-  ctx.ui.getState().setBreaklineMode("cut");
+  ctx.ui.getState().setActiveTool("strand");
+  ctx.ui.getState().setStrandMode("cut");
   click(controller, LOW_LEFT);
   expect(links()).toHaveLength(0);
   expect(cutCount()).toBe(1);

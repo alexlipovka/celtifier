@@ -9,7 +9,12 @@ import {
   resolveUiCanvasColors,
 } from "../theme.ts";
 import { createCoonsDraft, createTransientStore } from "../transientStore.ts";
-import { createUiStore } from "../uiStore.ts";
+import {
+  DEFAULT_INSPECTOR_SECTIONS,
+  createUiStore,
+  getPaintTarget,
+  sanitizeInspectorSections,
+} from "../uiStore.ts";
 
 describe("theme", () => {
   test("resolveTheme resolves system, light, and dark preferences deterministically", () => {
@@ -256,6 +261,57 @@ describe("documentStore", () => {
     // Normal edits after replacement track history again
     store.getState().setRibbonParams({ ribbonWidth: 11 });
     expect(store.getState().canUndo()).toBe(true);
+  });
+});
+
+describe("getPaintTarget", () => {
+  test("follows the active tool and that tool's own mode", () => {
+    const ui = createUiStore();
+    const target = () => getPaintTarget(ui.getState());
+    expect(target()).toBeNull();
+
+    ui.getState().setActiveTool("breakline");
+    expect(target()).toBe("edgeState");
+    ui.getState().setBreaklineMode("flip");
+    expect(target()).toBe("flip");
+
+    ui.getState().setActiveTool("strand");
+    expect(target()).toBe("width");
+    ui.getState().setStrandMode("link");
+    expect(target()).toBe("link");
+
+    ui.getState().setActiveTool("shape");
+    expect(target()).toBe("edgeCorner");
+    ui.getState().setShapeMode("vertex");
+    expect(target()).toBe("vertexCorner");
+
+    ui.getState().setActiveTool("deleteFace");
+    expect(target()).toBe("face");
+  });
+});
+
+describe("inspector sections", () => {
+  test("each section opens and closes on its own and survives a preferences round trip", () => {
+    const ui = createUiStore();
+    expect(ui.getState().inspectorSections).toEqual(DEFAULT_INSPECTOR_SECTIONS);
+    ui.getState().setInspectorSectionOpen("generate", true);
+    ui.getState().setInspectorSectionOpen("topology", false);
+    const prefs = ui.getState().extractUiPreferences();
+    expect(prefs.inspectorSections).toEqual({ ...DEFAULT_INSPECTOR_SECTIONS, generate: true, topology: false });
+
+    const other = createUiStore();
+    other.getState().applyUiPreferences(prefs);
+    expect(other.getState().inspectorSections.generate).toBe(true);
+    expect(other.getState().inspectorSections.topology).toBe(false);
+  });
+
+  test("saved states are read over the defaults, ignoring unknown sections and wrong types", () => {
+    expect(sanitizeInspectorSections(null)).toBeNull();
+    expect(sanitizeInspectorSections([true])).toBeNull();
+    expect(sanitizeInspectorSections({ ribbon: false, topology: "no", gone: true })).toEqual({
+      ...DEFAULT_INSPECTOR_SECTIONS,
+      ribbon: false,
+    });
   });
 });
 
@@ -568,7 +624,7 @@ describe("transientStore", () => {
       previewError: "Need at least 3 vertices",
     });
     transient.getState().setBrushStroke({
-      kind: "breakline",
+      kind: "edgeState",
       visitedIds: new Set(["e1", "e2"]),
       latchedEdgeState: "wall",
       latchedChirality: "right",

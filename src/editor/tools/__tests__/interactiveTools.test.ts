@@ -11,7 +11,8 @@ describe("Breakline Corner brush", () => {
     click(controller, { x: 100, y: 50 }); // interior edge (100,0)-(100,100) -> wall
     const undoBefore = ctx.doc.temporal.getState().pastStates.length;
 
-    ui.setBreaklineMode("corner");
+    ui.setActiveTool("shape");
+    ui.setShapeMode("edge");
     ui.setCornerBrushStyle("pinched");
     controller.onPointerDown({ x: 50, y: 0 }); // boundary top-left
     controller.onPointerMove({ x: 100, y: 50 }); // interior wall
@@ -41,7 +42,8 @@ describe("Breakline Corner brush", () => {
     ui.setBreaklineMode("wall");
     click(controller, { x: 100, y: 50 });
 
-    ui.setBreaklineMode("corner");
+    ui.setActiveTool("shape");
+    ui.setShapeMode("edge");
     ui.setCornerBrushStyle("arc");
     // An interior wall first, then a boundary wall.
     controller.onPointerDown({ x: 100, y: 50 });
@@ -57,7 +59,8 @@ describe("Breakline Corner brush", () => {
   test("hover in corner mode targets boundary edges", () => {
     const { ctx, controller } = makeGridContext();
     ctx.ui.getState().setActiveTool("breakline");
-    ctx.ui.getState().setBreaklineMode("corner");
+    ctx.ui.getState().setActiveTool("shape");
+    ctx.ui.getState().setShapeMode("edge");
     controller.onPointerMove({ x: 50, y: 0 });
     const mesh = ctx.doc.getState().getDerived().mesh;
     expect(ctx.transient.getState().hoveredEdgeId).toBe(edgeAt(mesh, { x: 0, y: 0 }, { x: 100, y: 0 }));
@@ -71,7 +74,8 @@ describe("Vertex Corner brush", () => {
   test("paints wall->wall vertices along a stroke, skips other vertices, and undoes in 1 step", () => {
     const { ctx, controller } = makeGridContext();
     const ui = ctx.ui.getState();
-    ui.setActiveTool("vertexCorner");
+    ui.setActiveTool("shape");
+    ui.setShapeMode("vertex");
     ui.setVertexCornerBrushStyle("bevel");
     const undoBefore = ctx.doc.temporal.getState().pastStates.length;
 
@@ -101,7 +105,8 @@ describe("Vertex Corner brush", () => {
 
   test("hover targets only eligible vertices", () => {
     const { ctx, controller } = makeGridContext();
-    ctx.ui.getState().setActiveTool("vertexCorner");
+    ctx.ui.getState().setActiveTool("shape");
+    ctx.ui.getState().setShapeMode("vertex");
     controller.onPointerMove({ x: 2, y: 3 });
     expect(ctx.transient.getState().hoveredVertexId).toBe(vertexAt(ctx, { x: 0, y: 0 }));
     // The interior vertex has no walls.
@@ -133,7 +138,8 @@ describe("symmetry replication in brushes", () => {
   test("corner brush overrides the mirrored boundary edge", () => {
     const { ctx, controller } = makeMirrored();
     ctx.ui.getState().setActiveTool("breakline");
-    ctx.ui.getState().setBreaklineMode("corner");
+    ctx.ui.getState().setActiveTool("shape");
+    ctx.ui.getState().setShapeMode("edge");
     ctx.ui.getState().setCornerBrushStyle("sharp");
     click(controller, { x: -50, y: -100 });
     const mesh = ctx.doc.getState().getDerived().mesh;
@@ -143,7 +149,8 @@ describe("symmetry replication in brushes", () => {
 
   test("vertex corner brush styles the mirrored outer corner", () => {
     const { ctx, controller } = makeMirrored();
-    ctx.ui.getState().setActiveTool("vertexCorner");
+    ctx.ui.getState().setActiveTool("shape");
+    ctx.ui.getState().setShapeMode("vertex");
     ctx.ui.getState().setVertexCornerBrushStyle("pike");
     click(controller, { x: -100, y: -100 });
     const mesh = ctx.doc.getState().getDerived().mesh;
@@ -421,7 +428,8 @@ describe("Breakline Flip brush", () => {
     const { ctx, controller } = makeGridContext({ x: -100, y: -100 });
     ctx.ui.getState().setSymmetry({ mode: "d1", angleDeg: 90 });
     ctx.ui.getState().setActiveTool("breakline");
-    ctx.ui.getState().setBreaklineMode("cut");
+    ctx.ui.getState().setActiveTool("strand");
+    ctx.ui.getState().setStrandMode("cut");
 
     const mesh0 = ctx.doc.getState().getDerived().mesh;
     const westBoundary = edgeAt(mesh0, { x: -100, y: -100 }, { x: -100, y: 0 });

@@ -47,14 +47,16 @@ describe("Seam 2 E2E — Shield Knot built with the Corner and Vertex Corner too
 
     // One Arc click on the top arm's middle edge bows all four arms.
     ui.setActiveTool("breakline");
-    ui.setBreaklineMode("corner");
+    ui.setActiveTool("shape");
+    ui.setShapeMode("edge");
     ui.setCornerBrushStyle("arc");
     click(controller, { x: 150, y: 0 });
     expect(doc().project.cornerOverrides).toHaveLength(4);
     expect(doc().project.cornerOverrides.every((o) => o.cornerStyle === "arc")).toBe(true);
 
     // One Vertex Corner click bevels a corner and its three rotated images.
-    ui.setActiveTool("vertexCorner");
+    ui.setActiveTool("shape");
+    ui.setShapeMode("vertex");
     ui.setVertexCornerBrushStyle("bevel");
     click(controller, { x: 100, y: 0 });
     const mesh = doc().getDerived().mesh;
@@ -124,7 +126,8 @@ describe("Seam 2 E2E — interior breakline corners", () => {
     click(controller, { x: 150, y: 100 });
     click(controller, { x: 200, y: 150 });
 
-    ui.setActiveTool("vertexCorner");
+    ui.setActiveTool("shape");
+    ui.setShapeMode("vertex");
     ui.setVertexCornerBrushStyle("sharp");
     click(controller, { x: 200, y: 100 });
     const lCorner = vertexAt(doc().getDerived().mesh, 200, 100);

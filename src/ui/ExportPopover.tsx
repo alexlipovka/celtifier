@@ -258,7 +258,7 @@ export function ExportPopover({ ctx, onClose }: ExportPopoverProps) {
           />
 
           <Segmented
-            label="Corner Join"
+            label="Line Join"
             options={cornerJoinOptions}
             columns={3}
             value={exportOptions.cornerJoin ?? FOLLOW_PROJECT}

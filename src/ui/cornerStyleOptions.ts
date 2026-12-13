@@ -21,20 +21,22 @@ function labelled<T extends CornerStyle | VertexCornerStyle>(ids: readonly T[]):
   return ids.map((id) => ({ id, label: CORNER_STYLE_LABELS[id] }));
 }
 
-export const CORNER_STYLE_OPTIONS: readonly LabelledOption<CornerStyle>[] = labelled(CORNER_STYLES);
+// The UI calls the corner style of a wall edge a Bend and that of a vertex a Corner; the core and saved projects
+// call them `cornerStyle` and `vertexCornerStyle`.
+export const BEND_STYLE_OPTIONS: readonly LabelledOption<CornerStyle>[] = labelled(CORNER_STYLES);
 
-export const VERTEX_CORNER_STYLE_OPTIONS: readonly LabelledOption<VertexCornerSetting>[] = [
-  { id: "inherit", label: "Inherit" },
+export const CORNER_STYLE_OPTIONS: readonly LabelledOption<VertexCornerSetting>[] = [
+  { id: "inherit", label: "As Bend" },
   ...labelled(VERTEX_CORNER_STYLES),
 ];
 
-export const CORNER_BRUSH_STYLES: readonly LabelledOption<CornerBrushStyle>[] = [
-  { id: "default", label: "Default" },
+export const BEND_BRUSH_STYLES: readonly (LabelledOption<CornerBrushStyle> & { readonly title?: string })[] = [
+  { id: "default", label: "Default", title: "Clear the override (use the Inspector bend style)" },
   ...labelled(CORNER_STYLES),
 ];
 
-export const VERTEX_CORNER_BRUSH_STYLES: readonly LabelledOption<VertexCornerBrushStyle>[] = [
-  { id: "default", label: "Default" },
+export const CORNER_BRUSH_STYLES: readonly (LabelledOption<VertexCornerBrushStyle> & { readonly title?: string })[] = [
+  { id: "default", label: "Default", title: "Clear the override (use the Inspector corner style)" },
   ...labelled(VERTEX_CORNER_STYLES),
 ];
 

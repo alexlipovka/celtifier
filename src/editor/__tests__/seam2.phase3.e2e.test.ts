@@ -141,7 +141,8 @@ describe("Seam 2 Phase 3 — styling, corners and caching", () => {
     click(controller, { x: 0, y: -50 });
     const afterWall = versions(ctx);
 
-    ui.setBreaklineMode("corner");
+    ui.setActiveTool("shape");
+    ui.setShapeMode("edge");
     ui.setCornerBrushStyle("pinched");
     click(controller, { x: 0, y: -50 });
     const afterCorner = versions(ctx);
@@ -150,6 +151,7 @@ describe("Seam 2 Phase 3 — styling, corners and caching", () => {
     const mesh = ctx.doc.getState().getDerived().mesh;
     expect(mesh.getEdgeCornerStyle(edgeAt(mesh, { x: 0, y: -100 }, { x: 0, y: 0 }))).toBe("pinched");
 
+    ui.setActiveTool("breakline");
     ui.setBreaklineMode("cross");
     click(controller, { x: 0, y: -50 });
     expect(ctx.doc.getState().project.cornerOverrides).toEqual([]);
@@ -161,7 +163,8 @@ describe("Seam 2 Phase 3 — styling, corners and caching", () => {
     const { ctx, controller } = makeGridContext({ x: -100, y: -100 });
     ctx.ui.getState().setSymmetry({ mode: "d2" });
     ctx.ui.getState().setActiveTool("breakline");
-    ctx.ui.getState().setBreaklineMode("corner");
+    ctx.ui.getState().setActiveTool("shape");
+    ctx.ui.getState().setShapeMode("edge");
     ctx.ui.getState().setCornerBrushStyle("sharp");
     click(controller, { x: -50, y: -100 }); // D2: four boundary edges at once
     expect(ctx.doc.getState().project.cornerOverrides).toHaveLength(4);
@@ -203,7 +206,8 @@ describe("Seam 2 Phase 3 — single-strand solver", () => {
     ui.setActiveTool("breakline");
     ui.setBreaklineMode("wall");
     for (const p of [{ x: -50, y: 0 }, { x: 50, y: 0 }, { x: 0, y: -50 }, { x: 0, y: 50 }]) click(controller, p);
-    ui.setBreaklineMode("corner");
+    ui.setActiveTool("shape");
+    ui.setShapeMode("edge");
     ui.setCornerBrushStyle("pike");
     click(controller, { x: -50, y: 0 });
     const before = ctx.doc.getState().getDerived().topology.loopCount;
@@ -350,7 +354,8 @@ describe("Seam 2 Phase 3 — Coons Patch staging and subdivision", () => {
     ui.setActiveTool("breakline");
     ui.setBreaklineMode("wall");
     click(controller, { x: 0, y: -50 });
-    ui.setBreaklineMode("corner");
+    ui.setActiveTool("shape");
+    ui.setShapeMode("edge");
     ui.setCornerBrushStyle("pinched");
     click(controller, { x: 0, y: -50 });
 
