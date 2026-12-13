@@ -84,12 +84,42 @@ describe("vertex merge on drag", () => {
     expect(ctx.doc.getState().project.vertices.find((v) => v.id === "a1")).toEqual({ id: "a1", x: 148, y: 2 });
   });
 
-  test("does not merge into a vertex of the same face", () => {
+  test("dropping a vertex onto the other end of an edge collapses the edge", () => {
     const { ctx, controller } = makeSquaresContext({ a: { x: 0, y: 0 } });
 
-    controller.onPointerMove({ x: 100, y: 0 });
     controller.onPointerDown({ x: 100, y: 0 });
     controller.onPointerMove({ x: 100, y: 95 });
+    expect(ctx.transient.getState().vertexDrag?.mergeTargetId).toBe("a2");
+    controller.onPointerUp({ x: 100, y: 95 });
+
+    expect(faceVertexIds(ctx, "a")).toEqual(["a0", "a2", "a3"]);
+    expect(ctx.doc.getState().project.vertices).toHaveLength(3);
+    expect(ctx.doc.temporal.getState().pastStates).toHaveLength(1);
+  });
+
+  test("collapsing an edge of a triangle removes the triangle", () => {
+    const mesh = new HalfEdgeMesh();
+    const ids = [
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+      { x: 100, y: 100 },
+      { x: 0, y: 100 },
+    ].map((p, i) => mesh.addVertex(p, 0, `v${i}`).id);
+    mesh.addFace([ids[0]!, ids[1]!, ids[2]!], "lower");
+    mesh.addFace([ids[0]!, ids[2]!, ids[3]!], "upper");
+    const ctx = createEditorContext(meshToProjectData(mesh, DEFAULT_RIBBON_PARAMS));
+
+    drag(new EditorToolController(ctx), { x: 100, y: 0 }, { x: 100, y: 97 });
+
+    expect(ctx.doc.getState().project.faces).toEqual([{ id: "upper", vertexIds: ["v0", "v2", "v3"] }]);
+    expect(ctx.doc.getState().project.vertices).toHaveLength(3);
+  });
+
+  test("does not merge into the opposite corner of the same face", () => {
+    const { ctx, controller } = makeSquaresContext({ a: { x: 0, y: 0 } });
+
+    controller.onPointerDown({ x: 100, y: 0 });
+    controller.onPointerMove({ x: 3, y: 97 });
 
     expect(ctx.transient.getState().vertexDrag?.mergeTargetId).toBeNull();
     expect(ctx.doc.getState().project.vertices).toHaveLength(4);
@@ -141,22 +171,23 @@ describe("vertex merge on drag", () => {
     expect(project.vertices.find((v) => v.id === "s00")).toEqual({ id: "s00", x: 0, y: 0 });
   });
 
-  test("mirrored partners in the same face do not merge", () => {
+  test("mirrored partners at the ends of an edge collapse it on the axis", () => {
     const { ctx, controller } = makeSquaresContext({ a: { x: 0, y: -50 } });
     ctx.ui.getState().setSymmetry({ mode: "d1", origin: { x: 0, y: 0 }, angleDeg: 0 });
 
     drag(controller, { x: 0, y: 50 }, { x: 0, y: 3 });
 
-    expect(ctx.doc.getState().project.vertices).toHaveLength(4);
+    expect(ctx.doc.getState().project.vertices).toHaveLength(3);
+    expect(ctx.doc.getState().project.vertices.find((v) => v.id === "a3")).toEqual({ id: "a3", x: 0, y: 0 });
   });
 });
 
 describe("withMergedVertices", () => {
-  test("keeps the edge state of a zipped edge and throws when a face collapses", () => {
+  test("keeps the edge state of a zipped edge and throws when a face folds onto itself", () => {
     const { ctx } = makeSquaresContext({ a: { x: 0, y: 0 }, b: { x: 150, y: 0 } });
     const project = ctx.doc.getState().project;
 
-    expect(() => withMergedVertices(project, new Map([["a1", "a2"]]))).toThrow(/collapses face/);
+    expect(() => withMergedVertices(project, new Map([["a0", "a2"]]))).toThrow(/folds face/);
 
     const zipped = withMergedVertices(
       project,

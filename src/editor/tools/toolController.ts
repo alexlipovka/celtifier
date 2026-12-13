@@ -70,7 +70,7 @@ import {
 } from "./symmetry.ts";
 import type { SymmetryConfig } from "./symmetry.ts";
 import { validateCandidateFace } from "./validateFace.ts";
-import { faceNeighborIds, findCoincidentMerges, findVertexMerges, withMergedVertices } from "./vertexMerge.ts";
+import { faceDiagonalIds, findCoincidentMerges, findVertexMerges, withMergedVertices } from "./vertexMerge.ts";
 
 const VERTEX_PICK_RADIUS_PX = 12;
 const EDGE_PICK_RADIUS_PX = 12;
@@ -946,8 +946,8 @@ export class EditorToolController {
       const symmetry = this.getSymmetry();
       const tolerance = this.getSymmetryTolerance();
 
-      // Partners and face neighbours cannot be merge targets: merging into either collapses an edge.
-      const excludeVertexIds = faceNeighborIds(startMesh, drag.vertexId);
+      // Partners merge only where they meet; a face's other corners would fold it. Edge neighbours collapse the edge.
+      const excludeVertexIds = faceDiagonalIds(startMesh, drag.vertexId);
       for (const id of findSymmetricVertices(startMesh, drag.vertexId, symmetry, tolerance)) {
         excludeVertexIds.add(id);
       }
@@ -1075,6 +1075,10 @@ export class EditorToolController {
       this.dragStartMesh = null;
       this.dragBaseProject = null;
       transient.setVertexDrag(null);
+      const { originalPos, lastValidPos } = drag;
+      if (lastValidPos.x === originalPos.x && lastValidPos.y === originalPos.y && drag.invalidGhostPos === null) {
+        transient.setSelectedVertexIds([drag.vertexId]);
+      }
       if (this.dragSkippedPartners > 0) {
         ui.setWarningMessage(formatSkippedPartners(this.dragSkippedPartners));
       } else if (drag.invalidGhostPos === null) {
