@@ -48,7 +48,7 @@ describe("HalfEdgeMesh: moved turns", () => {
 
     mesh.setTurnPosition(left.id, undefined);
     expect(mesh.getTurnPosition(right.id)).toEqual({ along: -0.3, inward: 0.4 });
-    mesh.clearEdgeTurnPositions(left.edge);
+    mesh.setTurnPosition(right.id, undefined);
     expect(mesh.getTurnPosition(right.id)).toBeUndefined();
   });
 

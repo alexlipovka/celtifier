@@ -370,7 +370,7 @@ describe("fitRibbonWidth with moved turns", () => {
 
     const turn = getTurns(mesh, solveKnot(mesh)).find((t) => mesh.getEdgeEndpoints(t.edgeId).some((v) => v.id === inner.id))!;
     const away = mesh.getHalfEdgeDest(turn.halfEdgeId).id === inner.id ? -1 : 1;
-    mesh.setTurnPosition(turn.halfEdgeId, { along: 0.1 * away, inward: turn.restPosition.inward });
+    mesh.setTurnPosition(turn.halfEdgeId, { along: 0.1 * away, inward: turn.position.inward });
     // The strand now runs along the edge for longer before it bends away from the vertex.
     const moved = fit(mesh);
     expect(moved.ribbonWidth).toBeLessThan(atRest.ribbonWidth!);

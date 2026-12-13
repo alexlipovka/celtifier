@@ -51,6 +51,8 @@ const MIN_ARC_HALF_COS_SQ = 0.25;
 const CORNER_STANDOFF_RATIO = 0.02;
 /** Tangent of 22.5 degrees: outside its face, a moved turn keeps an arc to a corner tip within 135 degrees. */
 const MAX_ARC_RUN_RATIO = Math.SQRT2 - 1;
+/** In edge lengths: far beyond any allowed point, and small enough that distances from it do not overflow. */
+const MAX_TURN_POSITION_REACH = 1e6;
 /** Neither smoothing nor automatic angles may make two strands cross at a shallower angle than this. */
 const MIN_CROSSING_ANGLE_RAD = Math.PI / 6;
 
@@ -626,15 +628,13 @@ function buildVertexCorner(
 
   const tip = cornerTip(style, frame, onVertex);
   if (style === "sharp") {
-    const corner = tip;
     return [
-      a1Bowed ? makeCircularArc(a1, corner, wallForward1, true) : makeBevel(a1, wallForward1, corner, null),
-      a2Bowed ? makeCircularArc(corner, a2, wallForward2, false) : makeBevel(corner, null, a2, wallForward2),
+      a1Bowed ? makeCircularArc(a1, tip, wallForward1, true) : makeBevel(a1, wallForward1, tip, null),
+      a2Bowed ? makeCircularArc(tip, a2, wallForward2, false) : makeBevel(tip, null, a2, wallForward2),
     ];
   }
 
   const bisectorIn = inwardBisector(frame);
-  const cusp = tip;
   const tipOut = neg(bisectorIn);
   let tIn = tipOut;
   let tOut = bisectorIn;
@@ -646,8 +646,8 @@ function buildVertexCorner(
     tipScale = PIKE_HANDLE_SCALE;
   }
   return [
-    a1Bowed ? makeCircularArc(a1, cusp, wallForward1, true) : makeCubic(a1, wallForward1, 1, cusp, tIn, tipScale, tension),
-    a2Bowed ? makeCircularArc(cusp, a2, wallForward2, false) : makeCubic(cusp, tOut, tipScale, a2, wallForward2, 1, tension),
+    a1Bowed ? makeCircularArc(a1, tip, wallForward1, true) : makeCubic(a1, wallForward1, 1, tip, tIn, tipScale, tension),
+    a2Bowed ? makeCircularArc(tip, a2, wallForward2, false) : makeCubic(tip, tOut, tipScale, a2, wallForward2, 1, tension),
   ];
 }
 
@@ -794,17 +794,21 @@ function computeRestAnchors(mesh: HalfEdgeMesh, strand: Strand, params: RibbonPa
   return { walls, insetAnchors, anchors, restAnchors: anchors, stepEnds, bowed, shaped, widths, scales };
 }
 
+function endAnchorIndex({ steps, closed }: Strand, stepIndex: number): number {
+  return closed ? (stepIndex + 1) % steps.length : stepIndex + 1;
+}
+
 function cornerFrameAt(
   mesh: HalfEdgeMesh,
-  { steps, closed }: Strand,
+  strand: Strand,
   { insetAnchors, scales }: StrandAnchors,
   cornerStep: number,
   wallForward1: Vec2,
   wallForward2: Vec2,
   params: RibbonParams,
 ): CornerFrame {
-  const step = steps[cornerStep]!;
-  const nextIdx = closed ? (cornerStep + 1) % steps.length : cornerStep + 1;
+  const step = strand.steps[cornerStep]!;
+  const nextIdx = endAnchorIndex(strand, cornerStep);
   return {
     vertex: sharedCornerVertex(mesh, step),
     u1: insetAnchors[cornerStep]!,
@@ -846,11 +850,11 @@ function turnCornerLimits(
   wallStep: number,
   params: RibbonParams,
 ): HalfPlane[] {
-  const { steps, closed } = strand;
+  const { steps } = strand;
   const n = steps.length;
   const { walls, restAnchors } = rest;
   const step = steps[wallStep]!;
-  const nextIdx = closed ? (wallStep + 1) % n : wallStep + 1;
+  const nextIdx = endAnchorIndex(strand, wallStep);
   const { edgeDir, outNormal, edgeLen } = getEdgeFrame(mesh, step.targetHalfEdgeId);
   const wallForward = scale(edgeDir, step.dir);
   const forwardAt = (wall: StrandStep): Vec2 => scale(getEdgeFrame(mesh, wall.targetHalfEdgeId).edgeDir, wall.dir);
@@ -881,6 +885,12 @@ function turnCornerLimits(
   return limits.filter((limit) => isInHalfPlane(restAnchor, limit));
 }
 
+/** Where `position` lies, pulled in to the bound: a stored position may be any finite size, a point must not overflow. */
+function requestedTurnPoint(mesh: HalfEdgeMesh, halfEdgeId: string, { along, inward }: TurnPosition): Vec2 {
+  const bounded = (distance: number): number => clamp(distance, -MAX_TURN_POSITION_REACH, MAX_TURN_POSITION_REACH);
+  return turnPositionToPoint(mesh, halfEdgeId, { along: bounded(along), inward: bounded(inward) });
+}
+
 /** The allowed point nearest `point` for the turn that ends `wallStep`. */
 function allowedTurnPoint(
   mesh: HalfEdgeMesh,
@@ -890,8 +900,7 @@ function allowedTurnPoint(
   point: Vec2,
   params: RibbonParams,
 ): Vec2 {
-  const { steps, closed } = strand;
-  const step = steps[wallStep]!;
+  const step = strand.steps[wallStep]!;
   const allowed = nearestAllowedTurnPoint(
     turnFrame(mesh, step.targetHalfEdgeId),
     mesh.getFaceVertices(step.faceId),
@@ -899,7 +908,7 @@ function allowedTurnPoint(
     turnCornerLimits(mesh, strand, rest, wallStep, params),
     point,
   );
-  return allowed ?? rest.restAnchors[closed ? (wallStep + 1) % steps.length : wallStep + 1]!;
+  return allowed ?? rest.restAnchors[endAnchorIndex(strand, wallStep)]!;
 }
 
 function wallSteps({ steps, closed }: Strand, { isWall }: StrandWalls): number[] {
@@ -909,8 +918,8 @@ function wallSteps({ steps, closed }: Strand, { isWall }: StrandWalls): number[]
 
 function computeStrandAnchors(mesh: HalfEdgeMesh, strand: Strand, params: RibbonParams): StrandAnchors {
   const rest = computeRestAnchors(mesh, strand, params);
-  const { steps, closed } = strand;
-  const nextOf = (i: number): number => (closed ? (i + 1) % steps.length : i + 1);
+  const { steps } = strand;
+  const nextOf = (i: number): number => endAnchorIndex(strand, i);
   const moved = wallSteps(strand, rest.walls).filter((i) => mesh.getTurnPosition(steps[i]!.targetHalfEdgeId) !== undefined);
   if (moved.length === 0) {
     return rest;
@@ -918,7 +927,7 @@ function computeStrandAnchors(mesh: HalfEdgeMesh, strand: Strand, params: Ribbon
   const anchors = [...rest.restAnchors];
   for (const i of moved) {
     const { targetHalfEdgeId } = steps[i]!;
-    const requested = turnPositionToPoint(mesh, targetHalfEdgeId, mesh.getTurnPosition(targetHalfEdgeId)!);
+    const requested = requestedTurnPoint(mesh, targetHalfEdgeId, mesh.getTurnPosition(targetHalfEdgeId)!);
     anchors[nextOf(i)] = allowedTurnPoint(mesh, strand, rest, i, requested, params);
   }
   const stepEnds = rest.stepEnds.map((end, i) => (steps[i]!.linkedHalfEdgeId !== undefined ? end : anchors[nextOf(i)]!));
@@ -934,14 +943,14 @@ export function getApproachedVertices(
   strand: Strand,
   params?: Partial<RibbonParams>,
 ): (readonly Vertex[])[] {
-  const { steps, closed } = strand;
+  const { steps } = strand;
   const approached: Vertex[][] = steps.map(() => []);
   if (steps.every((step) => step.transition !== "wall" || mesh.getTurnPosition(step.targetHalfEdgeId) === undefined)) {
     return approached;
   }
   const { walls, anchors, restAnchors } = computeStrandAnchors(mesh, strand, resolveRibbonParams(params));
   for (const i of wallSteps(strand, walls)) {
-    const anchor = closed ? (i + 1) % steps.length : i + 1;
+    const anchor = endAnchorIndex(strand, i);
     if (anchors[anchor] === restAnchors[anchor]) {
       continue;
     }
@@ -964,29 +973,24 @@ export interface Turn {
   /** The step of that strand which ends at the turn. */
   readonly stepIndex: number;
   readonly bendStyle: CornerStyle;
-  /** Beside a wall corner the strand passes smoothly through the turn, whatever its Bend style. */
-  readonly inWallCorner: boolean;
   readonly isMoved: boolean;
   /** Where the strand turns, with the limits applied. */
   readonly point: Vec2;
   readonly position: TurnPosition;
   readonly restPoint: Vec2;
-  readonly restPosition: TurnPosition;
 }
 
 /** Every turn of the knot, where it is drawn and where it would be at rest. */
 export function getTurns(mesh: HalfEdgeMesh, topology: KnotTopology, params?: Partial<RibbonParams>): Turn[] {
   const resolved = resolveRibbonParams(params);
   return topology.strands.flatMap((strand) => {
-    const { steps, closed } = strand;
+    const { steps } = strand;
     const { walls, anchors, restAnchors } = computeStrandAnchors(mesh, strand, resolved);
     return wallSteps(strand, walls).map((stepIndex): Turn => {
       const { targetHalfEdgeId: halfEdgeId, targetEdgeId: edgeId } = steps[stepIndex]!;
-      const anchor = closed ? (stepIndex + 1) % steps.length : stepIndex + 1;
+      const anchor = endAnchorIndex(strand, stepIndex);
       const stored = mesh.getTurnPosition(halfEdgeId);
       const point = anchors[anchor]!;
-      const restPoint = restAnchors[anchor]!;
-      const restPosition = pointToTurnPosition(mesh, halfEdgeId, restPoint);
       const isAsStored = stored !== undefined && dist(point, turnPositionToPoint(mesh, halfEdgeId, stored)) === 0;
       return {
         halfEdgeId,
@@ -994,12 +998,10 @@ export function getTurns(mesh: HalfEdgeMesh, topology: KnotTopology, params?: Pa
         strandId: strand.id,
         stepIndex,
         bendStyle: resolveWallCornerStyle(mesh, edgeId, resolved),
-        inWallCorner: walls.isWall(stepIndex - 1) || walls.isWall(stepIndex + 1),
         isMoved: stored !== undefined,
         point,
-        position: stored === undefined ? restPosition : isAsStored ? stored : pointToTurnPosition(mesh, halfEdgeId, point),
-        restPoint,
-        restPosition,
+        position: isAsStored ? stored : pointToTurnPosition(mesh, halfEdgeId, point),
+        restPoint: restAnchors[anchor]!,
       };
     });
   });
@@ -1027,7 +1029,7 @@ export function getAllowedTurnPosition(
     if (wallStep === undefined) {
       continue;
     }
-    const point = turnPositionToPoint(mesh, halfEdgeId, requested);
+    const point = requestedTurnPoint(mesh, halfEdgeId, requested);
     const allowed = allowedTurnPoint(mesh, strand, rest, wallStep, point, resolved);
     return allowed === point ? requested : pointToTurnPosition(mesh, halfEdgeId, allowed);
   }

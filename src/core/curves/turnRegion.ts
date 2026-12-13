@@ -20,7 +20,7 @@ export function isInHalfPlane(point: Vec2, { normal, limit }: HalfPlane): boolea
 }
 
 /** A boundary turn may sit this far outside its face, in edge lengths from the edge. */
-export const MAX_OUTWARD_TURN_REACH = 1;
+const MAX_OUTWARD_TURN_REACH = 1;
 
 const MIN_REGION_AREA_RATIO = 1e-12;
 

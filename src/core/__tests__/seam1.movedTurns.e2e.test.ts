@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   ARC_SAGITTA_RATIO,
   CORNER_STYLES,
+  buildKnotGeometry,
   RIBBON_STYLES,
   cross,
   dist,
@@ -283,20 +284,18 @@ describe("Seam 1 — where turns are and where they may go", () => {
     // 14 boundary edges, and two sides of the interior wall.
     expect(turns).toHaveLength(16);
     expect(new Set(turns.map((t) => t.halfEdgeId)).size).toBe(16);
-    expect(turns.filter((t) => t.inWallCorner)).toHaveLength(8);
     for (const turn of turns) {
       expect(turn.isMoved).toBe(false);
       expect(turn.point).toEqual(turn.restPoint);
-      expect(turn.position).toEqual(turn.restPosition);
-      expect(turn.restPosition.along).toBeCloseTo(0, 9);
-      expect(turn.restPosition.inward).toBeCloseTo(0.07, 9);
+      expect(turn.position.along).toBeCloseTo(0, 9);
+      expect(turn.position.inward).toBeCloseTo(0.07, 9);
       expect(turn.bendStyle).toBe("round");
       const strand = topology.strands.find((s) => s.id === turn.strandId)!;
       expect(strand.steps[turn.stepIndex]!.targetHalfEdgeId).toBe(turn.halfEdgeId);
     }
 
     const restInward = (halfEdgeId: string, ribbon: Partial<RibbonParams>): number =>
-      getTurns(mesh, topology, ribbon).find((t) => t.halfEdgeId === halfEdgeId)!.restPosition.inward;
+      getTurns(mesh, topology, ribbon).find((t) => t.halfEdgeId === halfEdgeId)!.position.inward;
     expect(restInward(boundary, { cornerStyle: "sharp" })).toBeCloseTo(0, 9);
     expect(restInward(left, { cornerStyle: "sharp" })).toBeCloseTo(0.07, 9);
     expect(restInward(boundary, { cornerStyle: "arc" })).toBeCloseTo(0.07 - ARC_SAGITTA_RATIO, 9);
@@ -315,7 +314,7 @@ describe("Seam 1 — where turns are and where they may go", () => {
     expect(moved.isMoved).toBe(true);
     expect(moved.position).toEqual({ along: 0.1, inward: 0.3 });
     expect(dist(moved.point, pointOf(mesh, left, { along: 0.1, inward: 0.3 }))).toBeLessThan(1e-9);
-    expect(moved.restPosition.inward).toBeCloseTo(0.07, 9);
+    expect(pointToTurnPosition(mesh, left, moved.restPoint).inward).toBeCloseTo(0.07, 9);
     expect(dist(turnPositionToPoint(mesh, left, moved.position), moved.point)).toBeLessThan(1e-9);
     expect(pointToTurnPosition(mesh, left, moved.point).along).toBeCloseTo(0.1, 9);
     expect(pointToTurnPosition(mesh, left, moved.point).inward).toBeCloseTo(0.3, 9);
@@ -367,5 +366,29 @@ describe("Seam 1 — where turns are and where they may go", () => {
     expect(turn.position.along).toBeCloseTo(0.2, 9);
     expect(turn.position.inward).toBeCloseTo(-1, 9);
     expect(mesh.getTurnPosition(boundary)).toEqual({ along: 0.2, inward: -5 });
+  });
+  test("a stored position of any finite size is drawn at the limit nearest to it", () => {
+    const cases = [
+      [{ along: 1e307, inward: -1e307 }, { along: 0.5, inward: -1 }],
+      [{ along: 0.2, inward: -1e200 }, { along: 0.2, inward: -1 }],
+      [{ along: -Number.MAX_VALUE, inward: 0.3 }, { along: -0.5, inward: 0.3 }],
+      [{ along: 1e9, inward: 1e9 }, { along: 0.5, inward: 1 }],
+    ] as const;
+    for (const [stored, drawn] of cases) {
+      const mesh = walledMatrix();
+      const { boundary } = singleTurns(mesh);
+      mesh.setTurnPosition(boundary, stored);
+      const topology = solveKnot(mesh);
+      const turn = getTurns(mesh, topology).find((t) => t.halfEdgeId === boundary)!;
+      expect(dist(turn.point, pointOf(mesh, boundary, drawn))).toBeLessThan(1e-6);
+      expect(turn.position.along).toBeCloseTo(drawn.along, 9);
+      expect(turn.position.inward).toBeCloseTo(drawn.inward, 9);
+      const allowed = getAllowedTurnPosition(mesh, topology, boundary, stored);
+      expect(allowed.along).toBeCloseTo(drawn.along, 9);
+      expect(allowed.inward).toBeCloseTo(drawn.inward, 9);
+      // At these limits the turn overlaps other strands, so only the centerline is checked.
+      expect(distanceToTurn(buildKnotGeometry(mesh, topology), pointOf(mesh, boundary, drawn))).toBeLessThan(1e-6);
+      expect(mesh.getTurnPosition(boundary)).toEqual(stored);
+    }
   });
 });
