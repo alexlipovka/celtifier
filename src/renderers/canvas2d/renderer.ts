@@ -464,7 +464,7 @@ function drawTurnHandles(
       continue;
     }
     // A tether to the middle of the edge shows which wall a far-off handle belongs to.
-    ctx2d.globalAlpha = marker.snap === "center" ? 1 : 0.55;
+    ctx2d.globalAlpha = marker.snap === "middle" ? 1 : 0.55;
     ctx2d.lineWidth = 1.5 / zoom;
     ctx2d.setLineDash([4 / zoom, 3 / zoom]);
     strokeSegment(ctx2d, marker.edgeMid, marker.point);

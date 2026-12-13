@@ -11,6 +11,7 @@ import {
   getPassWidthScale,
   getStrandPasses,
   getTurns,
+  isSameTurnPosition,
   meshToProjectData,
   pointToSegmentDistance,
   projectDataToMesh,
@@ -421,9 +422,7 @@ function resolveDesiredTurns(mesh: HalfEdgeMesh, entries: readonly ProjectTurnPo
 
 function turnsNeedUpdate(mesh: HalfEdgeMesh, desired: TurnPositions): boolean {
   return mesh.getHalfEdges().some((he) => {
-    const current = mesh.getTurnPosition(he.id);
-    const next = desired.get(he.id);
-    return current?.along !== next?.along || current?.inward !== next?.inward;
+    return !isSameTurnPosition(mesh.getTurnPosition(he.id), desired.get(he.id));
   });
 }
 
@@ -803,14 +802,14 @@ export function getPassSpots(derived: DerivedKnotState): readonly StrandPassSpot
   return spots;
 }
 
-const turnHandleCache = new WeakMap<DerivedKnotState, readonly Turn[]>();
+const turnCache = new WeakMap<DerivedKnotState, readonly Turn[]>();
 
 /** Every turn of the knot as it is drawn: the handles of the Shape tool's Adjust mode. */
-export function getTurnHandles(derived: DerivedKnotState): readonly Turn[] {
-  let turns = turnHandleCache.get(derived);
+export function getDerivedTurns(derived: DerivedKnotState): readonly Turn[] {
+  let turns = turnCache.get(derived);
   if (!turns) {
     turns = getTurns(derived.mesh, derived.topology, derived.project.ribbon);
-    turnHandleCache.set(derived, turns);
+    turnCache.set(derived, turns);
   }
   return turns;
 }

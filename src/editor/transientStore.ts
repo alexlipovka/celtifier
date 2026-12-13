@@ -37,9 +37,11 @@ export interface VertexDragState {
 /** A turn being dragged in the Shape tool's Adjust mode, by the half-edge on its side. */
 export interface TurnDragState {
   readonly halfEdgeId: string;
-  /** What the handle is snapped to: the turn's rest position, or the line straight out from the middle of its edge. */
-  readonly snap: "rest" | "center" | null;
+  readonly snap: TurnSnap | null;
 }
+
+/** What a dragged turn handle is snapped to: the turn's rest position, or the line straight out from the middle of its edge. */
+export type TurnSnap = "rest" | "middle";
 
 export interface DrawDraftPoint {
   readonly position: Vec2;
@@ -139,9 +141,18 @@ export interface HoverState {
   readonly hoveredStrandId: string | null;
   /** The strand pass a click of the Width brush would paint. */
   readonly hoveredPassId: string | null;
-  /** The turn whose handle a press in Adjust mode would grab, by the half-edge on its side. */
-  readonly hoveredTurnId: string | null;
+  /** The half-edge on the side of the turn whose handle a press in Adjust mode would grab. */
+  readonly hoveredTurnHalfEdgeId: string | null;
 }
+
+export const NO_HOVER: HoverState = {
+  hoveredVertexId: null,
+  hoveredEdgeId: null,
+  hoveredFaceId: null,
+  hoveredStrandId: null,
+  hoveredPassId: null,
+  hoveredTurnHalfEdgeId: null,
+};
 
 export type PointerKind = "mouse" | "touch" | "pen";
 
@@ -297,12 +308,7 @@ export function createTransientStore() {
     fingerDrawing: false,
     pointerScreen: null,
     pointerWorld: null,
-    hoveredVertexId: null,
-    hoveredEdgeId: null,
-    hoveredFaceId: null,
-    hoveredStrandId: null,
-    hoveredPassId: null,
-    hoveredTurnId: null,
+    ...NO_HOVER,
     vertexDrag: null,
     turnDrag: null,
     drawDraft: createEmptyDrawDraft(),
@@ -326,15 +332,7 @@ export function createTransientStore() {
     notePenPress: () => set((state) => (state.penUsed ? state : { penUsed: true })),
     setFingerDrawing: (fingerDrawing) => set({ fingerDrawing }),
     setHover: (patch) => set(patch),
-    clearHover: () =>
-      set({
-        hoveredVertexId: null,
-        hoveredEdgeId: null,
-        hoveredFaceId: null,
-        hoveredStrandId: null,
-        hoveredPassId: null,
-        hoveredTurnId: null,
-      }),
+    clearHover: () => set(NO_HOVER),
     setVertexDrag: (vertexDrag) => set({ vertexDrag }),
     setTurnDrag: (turnDrag) => set({ turnDrag }),
     setDrawDraft: (drawDraft) => set({ drawDraft }),
@@ -352,12 +350,7 @@ export function createTransientStore() {
     setReferenceImage: (referenceImage) => set({ referenceImage }),
     resetTransientInteractions: () =>
       set({
-        hoveredVertexId: null,
-        hoveredEdgeId: null,
-        hoveredFaceId: null,
-        hoveredStrandId: null,
-        hoveredPassId: null,
-        hoveredTurnId: null,
+        ...NO_HOVER,
         vertexDrag: null,
         turnDrag: null,
         drawDraft: createEmptyDrawDraft(),

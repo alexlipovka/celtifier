@@ -5,7 +5,7 @@ import { distanceToCenterline } from "../../core/__tests__/movedTurnHelpers.ts";
 import { sideAt, turnAt } from "../../core/__tests__/turnPositionFixtures.ts";
 import { countShapeOverrides } from "../../ui/inspectorActions.ts";
 import type { EditorContext } from "../index.ts";
-import { getTurnHandles } from "../pipeline.ts";
+import { getDerivedTurns } from "../pipeline.ts";
 import { withProjectEdgeState } from "../projectEdits.ts";
 import { click } from "../tools/__tests__/toolTestFixtures.ts";
 import { EditorToolController } from "../tools/toolController.ts";
@@ -30,7 +30,7 @@ function makeAdjustContext(rows = 2, cols = 2) {
 function handleAt(ctx: EditorContext, edgeMid: Vec2, towards: Vec2): Turn {
   const derived = ctx.doc.getState().getDerived();
   const side = sideAt(derived.mesh, edgeMid, towards);
-  return getTurnHandles(derived).find((turn) => turn.halfEdgeId === side.id)!;
+  return getDerivedTurns(derived).find((turn) => turn.halfEdgeId === side.id)!;
 }
 
 function drag(controller: EditorToolController, from: Vec2, to: Vec2, modifiers: PointerModifiers = {}): void {
@@ -255,7 +255,7 @@ describe("Shape tool, Adjust mode: picking", () => {
   test("the handle under the pointer is highlighted, and a finger reaches further than a mouse or pen", () => {
     const { ctx, controller } = makeAdjustContext();
     const turn = handleAt(ctx, TOP, TOP_FACE);
-    const hovered = () => ctx.transient.getState().hoveredTurnId;
+    const hovered = () => ctx.transient.getState().hoveredTurnHalfEdgeId;
     controller.onPointerMove({ x: turn.point.x + 5, y: turn.point.y });
     expect(hovered()).toBe(turn.halfEdgeId);
     controller.onPointerMove({ x: turn.point.x + 20, y: turn.point.y });
@@ -366,7 +366,7 @@ describe("Shape tool, Adjust mode: symmetry", () => {
 
     expect(doc().project.turnPositions).toHaveLength(4);
     const images = [{ x: 62, y: -30 }, { x: 230, y: 62 }, { x: 138, y: 230 }, { x: -30, y: 138 }];
-    const moved = getTurnHandles(doc().getDerived()).filter((turn) => turn.isMoved);
+    const moved = getDerivedTurns(doc().getDerived()).filter((turn) => turn.isMoved);
     for (const image of images) {
       expect(Math.min(...moved.map((turn) => dist(turn.point, image)))).toBeLessThan(1e-9);
     }
@@ -385,7 +385,7 @@ describe("Shape tool, Adjust mode: symmetry", () => {
     const { ctx, controller } = makeAdjustContext();
     ctx.ui.getState().setSymmetry({ mode: "d1", origin: { x: 100, y: 100 }, angleDeg: 90 });
     drag(controller, handleAt(ctx, TOP, TOP_FACE).point, { x: 62, y: -30 }, shift);
-    const moved = getTurnHandles(ctx.doc.getState().getDerived()).filter((turn) => turn.isMoved);
+    const moved = getDerivedTurns(ctx.doc.getState().getDerived()).filter((turn) => turn.isMoved);
     expect(moved).toHaveLength(2);
     expect(Math.min(...moved.map((turn) => dist(turn.point, { x: 138, y: -30 })))).toBeLessThan(1e-9);
   });
