@@ -9,3 +9,4 @@ export * from "./symmetryGizmo.ts";
 export * from "./coonsStaging.ts";
 export * from "./stampStaging.ts";
 export * from "./groupMove.ts";
+export * from "./selection.ts";

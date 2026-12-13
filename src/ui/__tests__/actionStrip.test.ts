@@ -107,6 +107,21 @@ describe("action strip", () => {
     expect(ctx.ui.getState().pinnedStrandId).toBeNull();
   });
 
+  test("selected vertices in the select tool can be deleted or deselected", () => {
+    const { ctx, controller } = makeGridContext();
+    const { project } = ctx.doc.getState();
+    ctx.ui.getState().setPinnedStrandId("s1");
+    ctx.transient.getState().setSelectedVertexIds(project.faces[0]!.vertexIds);
+    expect(stripFor(ctx).map((a) => a.id)).toEqual(["deleteSelection", "deselect"]);
+
+    runActionStripAction("deleteSelection", controller);
+    expect(ctx.doc.getState().project.faces).toHaveLength(project.faces.length - 1);
+
+    ctx.transient.getState().setSelectedVertexIds([project.vertices[0]!.id]);
+    runActionStripAction("deselect", controller);
+    expect(ctx.transient.getState().selectedVertexIds).toEqual([]);
+  });
+
   test("shows nothing in the 3D view", () => {
     const { ctx } = makeGridContext();
     ctx.ui.getState().setPinnedStrandId("s1");

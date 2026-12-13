@@ -3,6 +3,7 @@ import type { ChangeEvent, FormEvent } from "react";
 import { useStore } from "zustand";
 import { boundaryOutline, projectDataToMesh } from "../core/index.ts";
 import type { ProjectData } from "../core/index.ts";
+import { findSelectedFaceIds } from "../editor/index.ts";
 import type { Capsule, EditorContext } from "../editor/index.ts";
 import { InspectorSection } from "./inspectorControls.tsx";
 import { addCapsuleFromFile, deleteCapsule, renameCapsule, saveDesignAsCapsule, stampCapsule } from "./capsuleActions.ts";
@@ -130,6 +131,9 @@ interface CapsulesSectionProps {
 export function CapsulesSection({ ctx }: CapsulesSectionProps) {
   const capsules = useStore(ctx.capsules, (s) => s.capsules);
   const hasDesign = useStore(ctx.doc, (s) => s.project.faces.length > 0);
+  const selectedVertexIds = useStore(ctx.transient, (s) => s.selectedVertexIds);
+  const savesSelection = useStore(ctx.doc, (s) => findSelectedFaceIds(s.project, selectedVertexIds).length > 0);
+  const subject = savesSelection ? "selection" : "design";
   const [name, setName] = useState("");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -154,8 +158,8 @@ export function CapsulesSection({ ctx }: CapsulesSectionProps) {
             <input
               type="text"
               className="studio-input studio-capsule-input"
-              aria-label="Name for the current design"
-              placeholder="Name this design"
+              aria-label={`Name for the current ${subject}`}
+              placeholder={`Name this ${subject}`}
               value={name}
               disabled={!hasDesign}
               onChange={(e) => setName(e.target.value)}
@@ -163,7 +167,8 @@ export function CapsulesSection({ ctx }: CapsulesSectionProps) {
             <button
               type="submit"
               className="studio-btn studio-btn-primary"
-              aria-label="Save current design as a capsule"
+              aria-label={`Save current ${subject} as a capsule`}
+              title={savesSelection ? "Saves only the selected faces" : undefined}
               disabled={!hasDesign || name.trim() === ""}
             >
               Save
