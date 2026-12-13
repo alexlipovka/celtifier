@@ -159,8 +159,8 @@ function toolHintWording(ctx: ToolHintContext): Wording {
       return ctx.sketchMode === "erase"
         ? { mouse: "Click or brush strokes to erase them", touch: "Tap or brush strokes to erase them" }
         : {
-            mouse: "Drag to draw a stroke; each one is a crossing · Esc cancels",
-            touch: "Drag to draw a stroke; each one is a crossing",
+            mouse: "Drag to draw a stroke; each one crosses, and again at every bend · Esc cancels",
+            touch: "Drag to draw a stroke; each one crosses, and again at every bend",
           };
     case "breakline":
     case "strand":

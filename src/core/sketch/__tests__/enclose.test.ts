@@ -161,6 +161,17 @@ describe("encloseSketch: strokes that need helper cells", () => {
     expect(topology.crossings).toHaveLength(4);
   });
 
+  test("a bent stroke also crosses at its helper cells", () => {
+    const rad = (12 * Math.PI) / 180;
+    const { mesh } = encloseSketch([
+      line([0, 0], [300, 0], [300, -150]),
+      line([0, 0], [170 * Math.cos(rad), 170 * Math.sin(rad)]),
+    ]);
+    expect(mesh.getFaces()).toHaveLength(5);
+    expect(mesh.getEdges().filter((e) => e.state === "straight")).toHaveLength(0);
+    expect(solveKnot(mesh).crossings).toHaveLength(4);
+  });
+
   test("unequal strokes meeting at a sharp angle are enclosed", () => {
     const rad = (12 * Math.PI) / 180;
     const { mesh } = encloseSketch([line([0, 0], [300, 0]), line([0, 0], [170 * Math.cos(rad), 170 * Math.sin(rad)])]);

@@ -78,12 +78,12 @@ Coons Patch opens a staging step where you drag the boundary curves before apply
 
 ### 2. Sketch a graph
 
-The **Sketch** tool (`S`) works the other way round. You draw the *graph* and each straight run of a stroke becomes one crossing. This is how Celtic knots are taught on paper: three strokes in a triangle make a trefoil.
+The **Sketch** tool (`S`) works the other way round. You draw the *graph* and each straight stroke becomes one crossing. This is how Celtic knots are taught on paper: three strokes in a triangle make a trefoil.
 
 ![A triangle sketched with three Line strokes becomes a trefoil](./images/sketch-trefoil.png)
 
 - **Freehand** follows your stroke, **Line** draws straight strokes, **Erase** removes them.
-- A freehand stroke that bends gets a crossing on every segment between bends.
+- A freehand stroke that bends gets a crossing at every cell it passes through, so nothing on it starts out as Straight.
 - Strokes split where they cross. Ends join nearby junctions, and small overshoots are dropped.
 - The knot updates after every stroke. Celtifier builds the surrounding mesh for you.
 - Breakline, Strand width and Flip edits on sketched edges are kept as you draw more.
