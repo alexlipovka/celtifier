@@ -19,11 +19,13 @@ export function findStrandIndex(
   return index < 0 ? null : index;
 }
 
-/** Edge plus vertex corner overrides: what "Reset all corners" clears. */
-export function countCornerOverrides(
-  project: Pick<ProjectData, "cornerOverrides" | "vertexCornerOverrides">,
+/** Painted Bend and Corner styles plus moved turns: what "Reset shapes" clears. */
+export function countShapeOverrides(
+  project: Pick<ProjectData, "cornerOverrides" | "vertexCornerOverrides" | "turnPositions">,
 ): number {
-  return project.cornerOverrides.length + (project.vertexCornerOverrides?.length ?? 0);
+  return (
+    project.cornerOverrides.length + (project.vertexCornerOverrides?.length ?? 0) + (project.turnPositions?.length ?? 0)
+  );
 }
 
 export function hasCatsEars({ ribbon, vertexCornerOverrides = [] }: ProjectData): boolean {

@@ -10,6 +10,7 @@ import {
   generateMatrixMesh,
   getPassWidthScale,
   getStrandPasses,
+  getTurns,
   meshToProjectData,
   pointToSegmentDistance,
   projectDataToMesh,
@@ -38,6 +39,7 @@ import type {
   ProjectVertexCornerOverride,
   StrandCurve,
   StrandPass,
+  Turn,
   TurnPosition,
   Vec2,
   VertexCornerStyle,
@@ -799,6 +801,18 @@ export function getPassSpots(derived: DerivedKnotState): readonly StrandPassSpot
     passSpotCache.set(derived, spots);
   }
   return spots;
+}
+
+const turnHandleCache = new WeakMap<DerivedKnotState, readonly Turn[]>();
+
+/** Every turn of the knot as it is drawn: the handles of the Shape tool's Adjust mode. */
+export function getTurnHandles(derived: DerivedKnotState): readonly Turn[] {
+  let turns = turnHandleCache.get(derived);
+  if (!turns) {
+    turns = getTurns(derived.mesh, derived.topology, derived.project.ribbon);
+    turnHandleCache.set(derived, turns);
+  }
+  return turns;
 }
 
 function distanceToPass({ centerline }: StrandPassSpot, point: Vec2): number {

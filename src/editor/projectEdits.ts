@@ -1,4 +1,5 @@
 import {
+  findTurnHalfEdge,
   isCrossingChirality,
   meshToProjectData,
   projectDataToMesh,
@@ -13,6 +14,7 @@ import type {
   PassQuarter,
   ProjectData,
   StrandPass,
+  TurnPosition,
   VertexCornerStyle,
   VertexPair,
 } from "../core/index.ts";
@@ -275,6 +277,28 @@ export function withoutProjectTurnPositions(project: ProjectData, pairs?: readon
     return project;
   }
   return kept.length > 0 ? { ...rest, turnPositions: kept } : rest;
+}
+
+/** `project` with the turn on the side of `halfEdgeId` moved to `position`, or back at rest when it is null. */
+export function withProjectTurnPosition(
+  project: ProjectData,
+  mesh: HalfEdgeMesh,
+  halfEdgeId: string,
+  position: TurnPosition | null,
+): ProjectData {
+  const current = project.turnPositions ?? [];
+  const others = current.filter((entry) => findTurnHalfEdge(mesh, entry)?.id !== halfEdgeId);
+  if (position === null) {
+    if (others.length === current.length) {
+      return project;
+    }
+    const { turnPositions: _dropped, ...rest } = project;
+    return others.length > 0 ? { ...rest, turnPositions: others } : rest;
+  }
+  const from = mesh.requireHalfEdge(halfEdgeId).origin;
+  const to = mesh.getHalfEdgeDest(halfEdgeId).id;
+  const entry = { vertices: [from, to] as const, side: "left" as const, along: position.along, inward: position.inward };
+  return { ...project, turnPositions: [...others, entry] };
 }
 
 /** `project` rebuilt from an edited `mesh`, keeping its ribbon, generator and appearance. */

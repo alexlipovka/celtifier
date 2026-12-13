@@ -34,6 +34,13 @@ export interface VertexDragState {
   readonly mergeTargetId: string | null;
 }
 
+/** A turn being dragged in the Shape tool's Adjust mode, by the half-edge on its side. */
+export interface TurnDragState {
+  readonly halfEdgeId: string;
+  /** What the handle is snapped to: the turn's rest position, or the line straight out from the middle of its edge. */
+  readonly snap: "rest" | "center" | null;
+}
+
 export interface DrawDraftPoint {
   readonly position: Vec2;
   readonly snappedVertexId: string | null;
@@ -132,6 +139,8 @@ export interface HoverState {
   readonly hoveredStrandId: string | null;
   /** The strand pass a click of the Width brush would paint. */
   readonly hoveredPassId: string | null;
+  /** The turn whose handle a press in Adjust mode would grab, by the half-edge on its side. */
+  readonly hoveredTurnId: string | null;
 }
 
 export type PointerKind = "mouse" | "touch" | "pen";
@@ -183,6 +192,7 @@ export interface TransientStoreState extends HoverState {
   readonly pointerScreen: Vec2 | null;
   readonly pointerWorld: Vec2 | null;
   readonly vertexDrag: VertexDragState | null;
+  readonly turnDrag: TurnDragState | null;
   readonly drawDraft: DrawDraftState;
   readonly sketchDraft: SketchDraftState | null;
   readonly brushStroke: BrushStrokeState | null;
@@ -206,6 +216,7 @@ export interface TransientStoreState extends HoverState {
   setHover: (patch: Partial<HoverState>) => void;
   clearHover: () => void;
   setVertexDrag: (vertexDrag: VertexDragState | null) => void;
+  setTurnDrag: (turnDrag: TurnDragState | null) => void;
   setDrawDraft: (drawDraft: DrawDraftState) => void;
   resetDrawDraft: () => void;
   setSketchDraft: (sketchDraft: SketchDraftState | null) => void;
@@ -291,7 +302,9 @@ export function createTransientStore() {
     hoveredFaceId: null,
     hoveredStrandId: null,
     hoveredPassId: null,
+    hoveredTurnId: null,
     vertexDrag: null,
+    turnDrag: null,
     drawDraft: createEmptyDrawDraft(),
     sketchDraft: null,
     brushStroke: null,
@@ -320,8 +333,10 @@ export function createTransientStore() {
         hoveredFaceId: null,
         hoveredStrandId: null,
         hoveredPassId: null,
+        hoveredTurnId: null,
       }),
     setVertexDrag: (vertexDrag) => set({ vertexDrag }),
+    setTurnDrag: (turnDrag) => set({ turnDrag }),
     setDrawDraft: (drawDraft) => set({ drawDraft }),
     resetDrawDraft: () => set({ drawDraft: createEmptyDrawDraft() }),
     setSketchDraft: (sketchDraft) => set({ sketchDraft }),
@@ -342,7 +357,9 @@ export function createTransientStore() {
         hoveredFaceId: null,
         hoveredStrandId: null,
         hoveredPassId: null,
+        hoveredTurnId: null,
         vertexDrag: null,
+        turnDrag: null,
         drawDraft: createEmptyDrawDraft(),
         sketchDraft: null,
         brushStroke: null,
