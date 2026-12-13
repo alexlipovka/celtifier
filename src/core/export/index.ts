@@ -7,6 +7,7 @@ export type {
 export {
   PROJECT_SCHEMA_VERSION,
   deserializeProject,
+  findTurnHalfEdge,
   meshToProjectData,
   projectDataToMesh,
   sameVertexPair,
@@ -21,6 +22,7 @@ export type {
   ProjectFace,
   ProjectGeneratorMetadata,
   ProjectLink,
+  ProjectTurnPosition,
   ProjectVertex,
   ProjectVertexCornerOverride,
   ProjectWidthOverride,
