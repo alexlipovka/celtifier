@@ -118,6 +118,15 @@ describe("document topology actions", () => {
     expect(store.getState().project.cornerOverrides).toHaveLength(2);
   });
 
+  test("resetAllShapeOverrides adds no undo step to a project with nothing to clear", () => {
+    const store = createDocumentStore(createInitialProject());
+    const before = store.getState().project;
+
+    store.getState().resetAllShapeOverrides();
+    expect(store.getState().project).toBe(before);
+    expect(store.getState().canUndo()).toBe(false);
+  });
+
   test("resetAllShapeOverrides also clears vertex overrides, alone or with edge overrides, in one step", () => {
     const initial = createInitialProject();
     const corner = initial.faces[0]!.vertexIds[0]!;

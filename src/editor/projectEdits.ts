@@ -13,6 +13,7 @@ import type {
   HalfEdgeMesh,
   PassQuarter,
   ProjectData,
+  ProjectTurnPosition,
   StrandPass,
   TurnPosition,
   VertexCornerStyle,
@@ -268,15 +269,17 @@ export function withoutWidthOverrides(project: ProjectData): ProjectData {
 
 /** `project` without the moved turns on the edges `pairs` (all of them when omitted), on both sides. */
 export function withoutProjectTurnPositions(project: ProjectData, pairs?: readonly VertexPair[]): ProjectData {
-  const { turnPositions, ...rest } = project;
+  const { turnPositions } = project;
   if (turnPositions === undefined) {
     return project;
   }
   const kept = pairs ? turnPositions.filter((t) => !pairs.some((pair) => sameVertexPair(t.vertices, pair))) : [];
-  if (kept.length === turnPositions.length) {
-    return project;
-  }
-  return kept.length > 0 ? { ...rest, turnPositions: kept } : rest;
+  return kept.length === turnPositions.length ? project : withTurnPositionEntries(project, kept);
+}
+
+function withTurnPositionEntries(project: ProjectData, entries: readonly ProjectTurnPosition[]): ProjectData {
+  const { turnPositions: _replaced, ...rest } = project;
+  return entries.length > 0 ? { ...rest, turnPositions: entries } : rest;
 }
 
 /** `project` with the turn on the side of `halfEdgeId` moved to `position`, or back at rest when it is null. */
@@ -289,11 +292,7 @@ export function withProjectTurnPosition(
   const current = project.turnPositions ?? [];
   const others = current.filter((entry) => findTurnHalfEdge(mesh, entry)?.id !== halfEdgeId);
   if (position === null) {
-    if (others.length === current.length) {
-      return project;
-    }
-    const { turnPositions: _dropped, ...rest } = project;
-    return others.length > 0 ? { ...rest, turnPositions: others } : rest;
+    return others.length === current.length ? project : withTurnPositionEntries(project, others);
   }
   const from = mesh.requireHalfEdge(halfEdgeId).origin;
   const to = mesh.getHalfEdgeDest(halfEdgeId).id;

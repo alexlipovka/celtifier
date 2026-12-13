@@ -11,7 +11,6 @@ export {
   turnPositionToPoint,
 } from "./buildStrandCurves.ts";
 export type { Turn } from "./buildStrandCurves.ts";
-export { MAX_OUTWARD_TURN_REACH } from "./turnRegion.ts";
 export {
   CORNER_STYLES,
   CROSSING_ANGLE_MODES,

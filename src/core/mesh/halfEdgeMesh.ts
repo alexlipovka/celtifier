@@ -923,10 +923,6 @@ export class HalfEdgeMesh {
     this.writeTurnPosition(he, { along: position.along, inward: position.inward });
   }
 
-  clearEdgeTurnPositions(edgeId: string): void {
-    delete this.requireEdge(edgeId).turnPositions;
-  }
-
   private turnSideOf(he: HalfEdge): TurnSide {
     return this.requireEdge(he.edge).halfEdge === he.id ? "left" : "right";
   }

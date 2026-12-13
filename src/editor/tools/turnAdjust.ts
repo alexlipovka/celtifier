@@ -1,10 +1,19 @@
-import { add, dist, getAllowedTurnPosition, pointToTurnPosition, sub, turnPositionToPoint } from "../../core/index.ts";
+import {
+  add,
+  dist,
+  getAllowedTurnPosition,
+  isSameTurnPosition,
+  pointToTurnPosition,
+  sub,
+  turnPositionToPoint,
+} from "../../core/index.ts";
 import type { Turn, TurnPosition, Vec2 } from "../../core/index.ts";
 import type { EditorContext } from "../index.ts";
-import { getTurnHandles } from "../pipeline.ts";
+import { getDerivedTurns } from "../pipeline.ts";
 import type { DerivedKnotState } from "../pipeline.ts";
 import { withProjectTurnPosition } from "../projectEdits.ts";
-import { normalizeZero } from "../transientStore.ts";
+import { NO_HOVER, normalizeZero } from "../transientStore.ts";
+import type { TurnSnap } from "../transientStore.ts";
 import { findSymmetricTurns } from "./symmetry.ts";
 import type { SymmetryConfig } from "./symmetry.ts";
 
@@ -33,8 +42,8 @@ interface TurnPress {
 }
 
 /** The turn whose handle is nearest `worldPt` within `maxDistance`, or null. */
-export function findTurnHandleAt(derived: DerivedKnotState, worldPt: Vec2, maxDistance: number, tie: number): Turn | null {
-  const near = getTurnHandles(derived)
+function findTurnHandleAt(derived: DerivedKnotState, worldPt: Vec2, maxDistance: number, tie: number): Turn | null {
+  const near = getDerivedTurns(derived)
     .map((turn) => ({ turn, distance: dist(turn.point, worldPt) }))
     .filter(({ distance }) => distance <= maxDistance)
     .sort((a, b) => a.distance - b.distance);
@@ -47,10 +56,6 @@ export function findTurnHandleAt(derived: DerivedKnotState, worldPt: Vec2, maxDi
     ({ turn, distance }) => turn !== best.turn && turn.edgeId === best.turn.edgeId && distance - best.distance <= tie,
   );
   return rival !== undefined && !isOnOwnSide(best.turn) && isOnOwnSide(rival.turn) ? rival.turn : best.turn;
-}
-
-function isSamePosition(a: TurnPosition | undefined, b: TurnPosition | undefined): boolean {
-  return a?.along === b?.along && a?.inward === b?.inward;
 }
 
 /** The Shape tool's Adjust mode: drag the handle of a turn to move it, press it twice to put it back. */
@@ -72,13 +77,7 @@ export class TurnAdjustTool {
   }
 
   private hover(turn: Turn | null): void {
-    this.ctx.transient.getState().setHover({
-      hoveredVertexId: null,
-      hoveredEdgeId: null,
-      hoveredFaceId: null,
-      hoveredStrandId: null,
-      hoveredTurnId: turn?.halfEdgeId ?? null,
-    });
+    this.ctx.transient.getState().setHover({ ...NO_HOVER, hoveredTurnHalfEdgeId: turn?.halfEdgeId ?? null });
   }
 
   down(screenPt: Vec2, worldPt: Vec2, options: TurnPointerOptions): void {
@@ -128,13 +127,13 @@ export class TurnAdjustTool {
     const derived = doc.getDerived();
     const { mesh, topology } = derived;
     const { halfEdgeId } = press;
-    const handles = getTurnHandles(derived);
-    const turn = handles.find((handle) => handle.halfEdgeId === halfEdgeId);
+    const turns = getDerivedTurns(derived);
+    const turn = turns.find((candidate) => candidate.halfEdgeId === halfEdgeId);
     if (turn === undefined) {
       return;
     }
     const symmetric = findSymmetricTurns(mesh, halfEdgeId, options.symmetry, options.symmetryTolerance);
-    const partners = symmetric.turns.filter((partner) => handles.some((handle) => handle.halfEdgeId === partner.halfEdgeId));
+    const partners = symmetric.turns.filter((partner) => turns.some((candidate) => candidate.halfEdgeId === partner.halfEdgeId));
 
     if (press.startPositions === null) {
       if (dist(screenPt, press.startScreen) <= options.dragThresholdPx) {
@@ -145,20 +144,18 @@ export class TurnAdjustTool {
       doc.beginTransaction();
     }
 
-    let requested = pointToTurnPosition(mesh, halfEdgeId, add(worldPt, press.grabOffset));
-    if (symmetric.isOnAxis) {
-      requested = { along: 0, inward: requested.inward };
-    }
-    let snap: "rest" | "center" | null = null;
+    const free = pointToTurnPosition(mesh, halfEdgeId, add(worldPt, press.grabOffset));
+    const inMiddle = { along: 0, inward: free.inward };
+    let requested = symmetric.isOnAxis ? inMiddle : free;
+    let snap: TurnSnap | null = null;
     if (options.isSnapping) {
       const reach = TURN_SNAP_RADIUS_PX / transient.camera.zoom;
       const point = turnPositionToPoint(mesh, halfEdgeId, requested);
-      const centered = { along: 0, inward: requested.inward };
       if (dist(point, turn.restPoint) <= reach) {
         snap = "rest";
-      } else if (!symmetric.isOnAxis && dist(point, turnPositionToPoint(mesh, halfEdgeId, centered)) <= reach) {
-        snap = "center";
-        requested = centered;
+      } else if (!symmetric.isOnAxis && dist(point, turnPositionToPoint(mesh, halfEdgeId, inMiddle)) <= reach) {
+        snap = "middle";
+        requested = inMiddle;
       }
     }
     // Snapped to rest the turn is stored as unmoved, so it follows the ribbon width again.
@@ -189,7 +186,7 @@ export class TurnAdjustTool {
     const doc = this.ctx.doc.getState();
     const { mesh } = doc.getDerived();
     const isUnchanged = [...press.startPositions].every(([halfEdgeId, start]) =>
-      isSamePosition(mesh.getTurnPosition(halfEdgeId), start),
+      isSameTurnPosition(mesh.getTurnPosition(halfEdgeId), start),
     );
     if (isUnchanged) {
       doc.cancelTransaction();

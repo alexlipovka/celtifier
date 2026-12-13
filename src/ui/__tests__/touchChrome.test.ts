@@ -125,7 +125,7 @@ describe("status hints in the Shape tool's Adjust mode", () => {
     expect(getToolHint(base)).toBe(
       "Drag a turn's handle · Shift: no snapping · Double-click resets · Esc cancels",
     );
-    expect(getToolHint({ ...base, input: "touch" })).toBe("Drag a turn's handle · Double-tap resets");
+    expect(getToolHint({ ...base, input: "touch" })).toBe("Drag a turn's handle · Second finger: no snapping · Double-tap resets");
     expect(getToolHint({ ...base, shapeMode: "edge" })).toBe("Click or brush wall edges to paint bend styles");
   });
 

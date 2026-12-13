@@ -4,6 +4,7 @@ export {
   MIN_WIDTH_SCALE,
   isCrossingChirality,
   isEdgeWidthScales,
+  isSameTurnPosition,
   isTurnPosition,
   isTurnSide,
   isWidthScale,

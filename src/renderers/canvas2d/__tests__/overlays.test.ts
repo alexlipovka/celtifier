@@ -360,12 +360,12 @@ describe("turn handles", () => {
     ctx.ui.getState().setActiveTool("shape");
     ctx.ui.getState().setShapeMode("adjust");
     const [first, second] = markers(ctx);
-    ctx.transient.getState().setHover({ hoveredTurnId: first!.halfEdgeId });
+    ctx.transient.getState().setHover({ hoveredTurnHalfEdgeId: first!.halfEdgeId });
     expect(markers(ctx).filter((m) => m.isActive).map((m) => m.halfEdgeId)).toEqual([first!.halfEdgeId]);
 
-    ctx.transient.getState().setTurnDrag({ halfEdgeId: second!.halfEdgeId, snap: "center" });
+    ctx.transient.getState().setTurnDrag({ halfEdgeId: second!.halfEdgeId, snap: "middle" });
     const active = markers(ctx).filter((m) => m.isActive);
     expect(active.map((m) => m.halfEdgeId)).toEqual([second!.halfEdgeId]);
-    expect(active[0]!.snap).toBe("center");
+    expect(active[0]!.snap).toBe("middle");
   });
 });

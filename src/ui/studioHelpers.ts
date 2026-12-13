@@ -165,7 +165,7 @@ function toolHintWording(ctx: ToolHintContext): Wording {
       if (ctx.activeTool === "shape" && ctx.shapeMode === "adjust") {
         return {
           mouse: "Drag a turn's handle · Shift: no snapping · Double-click resets · Esc cancels",
-          touch: "Drag a turn's handle · Double-tap resets",
+          touch: "Drag a turn's handle · Second finger: no snapping · Double-tap resets",
         };
       }
       const target = getPaintTarget({ ...ctx, strandMode: ctx.strandMode ?? "width", shapeMode: ctx.shapeMode ?? "edge" })!;

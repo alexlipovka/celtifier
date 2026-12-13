@@ -506,14 +506,7 @@ export class EditorToolController {
   }
 
   private clearToolHover(): void {
-    this.ctx.transient.getState().setHover({
-      hoveredVertexId: null,
-      hoveredEdgeId: null,
-      hoveredFaceId: null,
-      hoveredStrandId: null,
-      hoveredPassId: null,
-      hoveredTurnId: null,
-    });
+    this.ctx.transient.getState().clearHover();
   }
 
   private turnOptions(modifiers: PointerModifiers): TurnPointerOptions {

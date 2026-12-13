@@ -85,6 +85,10 @@ export function oppositeTurnSide(side: TurnSide): TurnSide {
   return side === "left" ? "right" : "left";
 }
 
+export function isSameTurnPosition(a: TurnPosition | undefined, b: TurnPosition | undefined): boolean {
+  return a?.along === b?.along && a?.inward === b?.inward;
+}
+
 export function isTurnPosition(value: unknown): value is TurnPosition {
   if (typeof value !== "object" || value === null) {
     return false;
