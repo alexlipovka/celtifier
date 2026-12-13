@@ -98,7 +98,7 @@ describe("document style actions", () => {
 });
 
 describe("document topology actions", () => {
-  test("resetAllCornerOverrides clears every override in one step and is a no-op when none exist", () => {
+  test("resetAllShapeOverrides clears every override in one step and is a no-op when none exist", () => {
     const initial = createInitialProject();
     const crossPair = initial.edgeStates.find((e) => e.state === "cross")!.vertices;
     const boundary: [string, string] = [initial.faces[0]!.vertexIds[0]!, initial.faces[0]!.vertexIds[1]!];
@@ -107,24 +107,33 @@ describe("document topology actions", () => {
     project = withProjectCornerOverride(project, boundary, "pinched");
     const store = createDocumentStore(project);
 
-    store.getState().resetAllCornerOverrides();
+    store.getState().resetAllShapeOverrides();
     expect(store.getState().project.cornerOverrides).toEqual([]);
     expect(store.temporal.getState().pastStates).toHaveLength(1);
 
-    store.getState().resetAllCornerOverrides();
+    store.getState().resetAllShapeOverrides();
     expect(store.temporal.getState().pastStates).toHaveLength(1);
 
     store.getState().undo();
     expect(store.getState().project.cornerOverrides).toHaveLength(2);
   });
 
-  test("resetAllCornerOverrides also clears vertex overrides, alone or with edge overrides, in one step", () => {
+  test("resetAllShapeOverrides adds no undo step to a project with nothing to clear", () => {
+    const store = createDocumentStore(createInitialProject());
+    const before = store.getState().project;
+
+    store.getState().resetAllShapeOverrides();
+    expect(store.getState().project).toBe(before);
+    expect(store.getState().canUndo()).toBe(false);
+  });
+
+  test("resetAllShapeOverrides also clears vertex overrides, alone or with edge overrides, in one step", () => {
     const initial = createInitialProject();
     const corner = initial.faces[0]!.vertexIds[0]!;
     const boundary: [string, string] = [corner, initial.faces[0]!.vertexIds[1]!];
     const vertexOnly = createDocumentStore(withProjectVertexCornerOverride(initial, corner, "bevel"));
 
-    vertexOnly.getState().resetAllCornerOverrides();
+    vertexOnly.getState().resetAllShapeOverrides();
     expect(vertexOnly.getState().project.vertexCornerOverrides).toEqual([]);
     expect(vertexOnly.getState().getDerived().mesh.getVertexCornerStyle(corner)).toBeUndefined();
     expect(vertexOnly.temporal.getState().pastStates).toHaveLength(1);
@@ -132,7 +141,7 @@ describe("document topology actions", () => {
     const both = createDocumentStore(
       withProjectCornerOverride(withProjectVertexCornerOverride(initial, corner, "sharp"), boundary, "round"),
     );
-    both.getState().resetAllCornerOverrides();
+    both.getState().resetAllShapeOverrides();
     expect(both.getState().project.cornerOverrides).toEqual([]);
     expect(both.getState().project.vertexCornerOverrides).toEqual([]);
     expect(both.temporal.getState().pastStates).toHaveLength(1);

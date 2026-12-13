@@ -53,6 +53,9 @@ Terms as the app uses them, with the name used in the code and in the papers whe
 | **Strand style** | Curved, or Straight (Mercat's "Arabic" treatment) |
 | **Bend** | How a strand turns back along one wall edge. `cornerStyle` in code and saved projects |
 | **Corner** | How a strand turns at a vertex where two walls meet. `vertexCornerStyle` in code and saved projects |
+| **Turn** | Where a strand bounces off an uncut wall, on one side of it. An interior wall can have two, a boundary edge has one |
+| **Rest position** | Where a turn is when nobody has moved it, given its Bend style and the ribbon width |
+| **Moved turn** | A turn whose position was set by hand with the Shape tool's Adjust mode. `turnPositions` in saved projects |
 | **Cat's ear** | A corner whose outer outline is pointed while the inner one stays round. Mercat's *oreille de chat* |
 | **Ribbon style** | Solid, Outlined, Double or Interlaced |
 | **Interlaced** | Ribbon style where each edge of the ribbon weaves as its own thread |

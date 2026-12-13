@@ -27,7 +27,14 @@ import { getSymmetryGizmoHandles } from "../../editor/tools/symmetryGizmo.ts";
 import type { SymmetryConfig } from "../../editor/tools/symmetry.ts";
 import { getStampError, getStampFrame, getStampGhost, getStampSeams } from "../../editor/tools/stampStaging.ts";
 import { getVisibleWidthPinch, isStaging } from "../../editor/transientStore.ts";
-import type { CameraState, CoonsDraftState, MarqueeState, StampDraftState, TransientStoreState } from "../../editor/transientStore.ts";
+import type {
+  CameraState,
+  CoonsDraftState,
+  MarqueeState,
+  PointerKind,
+  StampDraftState,
+  TransientStoreState,
+} from "../../editor/transientStore.ts";
 import { getPaintTarget } from "../../editor/uiStore.ts";
 import type { UiStoreState } from "../../editor/uiStore.ts";
 import {
@@ -40,11 +47,12 @@ import {
   getSnapMarkerSize,
   getSymmetryOverlayLines,
   getTaitGraphOverlayModel,
+  getTurnHandleMarkers,
   getVertexCornerOverrideMarkers,
   getViewWorldBounds,
   shouldShowCornerIndicators,
 } from "./overlays.ts";
-import type { SketchOverlayModel } from "./overlays.ts";
+import type { SketchOverlayModel, TurnHandleMarker } from "./overlays.ts";
 import { Canvas2DPathCache, buildInterlacedKnotPaths, buildKnotPaths } from "./pathCache.ts";
 import type { CachedKnotPaths, InterlacedKnotPaths } from "./pathCache.ts";
 import { planKnotRibbonStrokes } from "./ribbonPlan.ts";
@@ -365,17 +373,16 @@ function traceCornerGlyph(
   CORNER_GLYPHS[style](ctx2d, c, r);
 }
 
+/** `withGlyphs` is off in Adjust mode, where each turn's handle carries the symbol of its Bend style. */
 function drawCornerIndicators(
   ctx2d: CanvasRenderingContext2D,
   mesh: HalfEdgeMesh,
   zoom: number,
   palette: MeshOverlayPalette,
   backgroundColor: string,
+  withGlyphs: boolean,
 ): void {
   const markers = getCornerOverrideMarkers(mesh);
-  if (markers.length === 0) {
-    return;
-  }
   ctx2d.setLineDash([]);
   ctx2d.lineCap = "round";
   ctx2d.lineJoin = "round";
@@ -384,7 +391,9 @@ function drawCornerIndicators(
     ctx2d.lineWidth = 4 / zoom;
     ctx2d.strokeStyle = palette.cornerOverride;
     strokeSegment(ctx2d, marker.a, marker.b);
-    fillCornerGlyph(ctx2d, marker.cornerStyle, marker.mid, zoom, palette, backgroundColor);
+    if (withGlyphs) {
+      fillCornerGlyph(ctx2d, marker.cornerStyle, marker.mid, zoom, palette, backgroundColor);
+    }
   }
 }
 
@@ -442,6 +451,48 @@ function drawVertexCornerHover(
   ctx2d.beginPath();
   ctx2d.arc(v.x, v.y, 9 / zoom, 0, Math.PI * 2);
   ctx2d.stroke();
+}
+
+/** Handles of Adjust mode: hollow at rest, filled once moved, ringed when a press would grab them. */
+function drawTurnHandles(
+  ctx2d: CanvasRenderingContext2D,
+  markers: readonly TurnHandleMarker[],
+  zoom: number,
+  pointerType: PointerKind,
+  palette: MeshOverlayPalette,
+  backgroundColor: string,
+): void {
+  const radius = (pointerType === "touch" ? 8 : 6) / zoom;
+  ctx2d.lineCap = "round";
+  ctx2d.lineJoin = "round";
+  ctx2d.strokeStyle = palette.cornerOverride;
+  for (const marker of markers) {
+    if (!marker.isMoved && marker.snap === null) {
+      continue;
+    }
+    // A tether to the middle of the edge shows which wall a far-off handle belongs to.
+    ctx2d.globalAlpha = marker.snap === "middle" ? 1 : 0.55;
+    ctx2d.lineWidth = 1.5 / zoom;
+    ctx2d.setLineDash([4 / zoom, 3 / zoom]);
+    strokeSegment(ctx2d, marker.edgeMid, marker.point);
+  }
+  ctx2d.setLineDash([]);
+  ctx2d.globalAlpha = 1;
+  for (const marker of markers) {
+    traceCornerGlyph(ctx2d, marker.bendStyle, marker.point, radius);
+    ctx2d.fillStyle = marker.isMoved ? palette.cornerOverride : backgroundColor;
+    ctx2d.fill();
+    ctx2d.lineWidth = (marker.isMoved ? 1.5 : 2) / zoom;
+    ctx2d.strokeStyle = marker.isMoved ? backgroundColor : palette.cornerOverride;
+    ctx2d.stroke();
+    if (marker.isActive) {
+      ctx2d.lineWidth = 2.5 / zoom;
+      ctx2d.strokeStyle = palette.cornerOverride;
+      ctx2d.beginPath();
+      ctx2d.arc(marker.point.x, marker.point.y, radius + 5 / zoom, 0, Math.PI * 2);
+      ctx2d.stroke();
+    }
+  }
 }
 
 /** Trace the stretch of strand that a click of the Width brush would change. */
@@ -1415,10 +1466,13 @@ export class Canvas2DRenderer {
     if (ui.showMeshOverlay) {
       drawMeshOverlay(ctx2d, derived.mesh, camera.zoom, transient, overlayPalette);
     }
+    const turnHandles = getTurnHandleMarkers(derived, ui, transient);
     if (shouldShowCornerIndicators(ui)) {
-      drawCornerIndicators(ctx2d, derived.mesh, camera.zoom, overlayPalette, colors.backgroundColor);
+      const withGlyphs = turnHandles.length === 0;
+      drawCornerIndicators(ctx2d, derived.mesh, camera.zoom, overlayPalette, colors.backgroundColor, withGlyphs);
       drawVertexCornerIndicators(ctx2d, derived.mesh, camera.zoom, overlayPalette, colors.backgroundColor);
     }
+    drawTurnHandles(ctx2d, turnHandles, camera.zoom, transient.lastPointerType, overlayPalette, colors.backgroundColor);
     drawVertexCornerHover(ctx2d, derived.mesh, camera.zoom, ui, transient, overlayPalette);
     drawPassHover(ctx2d, derived, camera.zoom, ui, transient, overlayPalette);
 

@@ -17,11 +17,23 @@ import type { CornerStyle, VertexCornerStyle } from "../curves/types.ts";
 import {
   isCrossingChirality,
   isEdgeWidthScales,
+  isTurnPosition,
   MAX_WIDTH_SCALE,
   MIN_WIDTH_SCALE,
   reverseEdgeWidthScales,
 } from "./types.ts";
-import type { CrossingChirality, Edge, EdgeQuarter, EdgeState, EdgeWidthScales, Face, HalfEdge, Vertex } from "./types.ts";
+import type {
+  CrossingChirality,
+  Edge,
+  EdgeQuarter,
+  EdgeState,
+  EdgeWidthScales,
+  Face,
+  HalfEdge,
+  TurnPosition,
+  TurnSide,
+  Vertex,
+} from "./types.ts";
 
 const ANGLE_EPS = 1e-9;
 const TWO_PI = 2 * Math.PI;
@@ -346,6 +358,9 @@ export class HalfEdgeMesh {
         if (edge.state !== "wall" || edge.cornerStyle === "arc") {
           delete edge.cornerStyle;
         }
+        if (edge.state !== "wall") {
+          delete edge.turnPositions;
+        }
         this.unlinkEdge(edge.id);
         delete edge.cut;
       } else {
@@ -552,6 +567,7 @@ export class HalfEdgeMesh {
         this.unregisterDirectedHalfEdge(twin.origin, he.origin);
       } else {
         delete this.requireEdge(he.edge).seam;
+        this.writeTurnPosition(he, undefined);
       }
     }
 
@@ -688,6 +704,7 @@ export class HalfEdgeMesh {
     }
     if (state !== "wall") {
       delete edge.cornerStyle;
+      delete edge.turnPositions;
       const [a, b] = this.getEdgeEndpoints(edgeId);
       this.pruneInvalidVertexCornerStyles([a.id, b.id]);
     }
@@ -748,6 +765,7 @@ export class HalfEdgeMesh {
     }
     edge.cut = true;
     delete edge.cornerStyle;
+    delete edge.turnPositions;
     const [a, b] = this.getEdgeEndpoints(edgeId);
     this.pruneInvalidVertexCornerStyles([a.id, b.id]);
   }
@@ -877,6 +895,48 @@ export class HalfEdgeMesh {
     }
   }
 
+  /** The moved turn on the side of `halfEdgeId`, or `undefined` when it is at its rest position. */
+  getTurnPosition(halfEdgeId: string): TurnPosition | undefined {
+    const he = this.requireHalfEdge(halfEdgeId);
+    return this.requireEdge(he.edge).turnPositions?.[this.turnSideOf(he)];
+  }
+
+  /** Move the turn on the side of `halfEdgeId`, or reset it with `undefined`; throws unless that side is an uncut wall with a face. */
+  setTurnPosition(halfEdgeId: string, position: TurnPosition | undefined): void {
+    const he = this.requireHalfEdge(halfEdgeId);
+    if (position === undefined) {
+      this.writeTurnPosition(he, undefined);
+      return;
+    }
+    if (!isTurnPosition(position)) {
+      throw new Error(`A turn position needs finite "along" and "inward" numbers, received ${JSON.stringify(position)}`);
+    }
+    if (he.face === null) {
+      throw new Error(`A turn position requires a side with a face; half-edge "${halfEdgeId}" has none`);
+    }
+    if (this.getEffectiveEdgeState(he.edge) !== "wall") {
+      throw new Error(`Turn positions require a wall edge; edge "${he.edge}" is "${this.requireEdge(he.edge).state}"`);
+    }
+    if (this.isEdgeCut(he.edge)) {
+      throw new Error(`Turn positions cannot be set on cut boundary edge "${he.edge}"`);
+    }
+    this.writeTurnPosition(he, { along: position.along, inward: position.inward });
+  }
+
+  private turnSideOf(he: HalfEdge): TurnSide {
+    return this.requireEdge(he.edge).halfEdge === he.id ? "left" : "right";
+  }
+
+  private writeTurnPosition(he: HalfEdge, position: TurnPosition | undefined): void {
+    const edge = this.requireEdge(he.edge);
+    const next = { ...edge.turnPositions, [this.turnSideOf(he)]: position };
+    if (next.left === undefined && next.right === undefined) {
+      delete edge.turnPositions;
+    } else {
+      edge.turnPositions = next;
+    }
+  }
+
   /** The quarter of its edge on the side of `halfEdgeId`, near its destination (`dir` 1) or its origin (-1). */
   getEdgeQuarter(halfEdgeId: string, dir: 1 | -1): EdgeQuarter {
     const he = this.requireHalfEdge(halfEdgeId);
@@ -924,6 +984,10 @@ export class HalfEdgeMesh {
 
   clearVertexCornerStyle(vertexId: string): void {
     delete this.requireVertex(vertexId).cornerStyle;
+  }
+
+  findHalfEdgeBetween(fromVertexId: string, toVertexId: string): HalfEdge | null {
+    return this.findDirectedHalfEdge(fromVertexId, toVertexId) ?? null;
   }
 
   findEdgeBetween(v0: string, v1: string): Edge | null {

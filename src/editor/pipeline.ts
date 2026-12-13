@@ -6,9 +6,12 @@ import {
   dist,
   evalCubicBezier,
   findLinkOverlaps,
+  findTurnHalfEdge,
   generateMatrixMesh,
   getPassWidthScale,
   getStrandPasses,
+  getTurns,
+  isSameTurnPosition,
   meshToProjectData,
   pointToSegmentDistance,
   projectDataToMesh,
@@ -31,11 +34,14 @@ import type {
   ProjectData,
   ProjectEdgeState,
   ProjectLink,
+  ProjectTurnPosition,
   ProjectVertex,
   RibbonParams,
   ProjectVertexCornerOverride,
   StrandCurve,
   StrandPass,
+  Turn,
+  TurnPosition,
   Vec2,
   VertexCornerStyle,
   VertexPair,
@@ -395,6 +401,48 @@ function applyDesiredVertexCorners(mesh: HalfEdgeMesh, desired: ReadonlyMap<stri
   );
 }
 
+/** Moved turns by the id of the half-edge on their side. */
+type TurnPositions = ReadonlyMap<string, TurnPosition>;
+
+function resolveDesiredTurns(mesh: HalfEdgeMesh, entries: readonly ProjectTurnPosition[]): TurnPositions {
+  const desired = new Map<string, TurnPosition>();
+  for (const entry of entries) {
+    const [vA, vB] = entry.vertices;
+    const halfEdge = findTurnHalfEdge(mesh, entry);
+    if (!halfEdge) {
+      throw new Error(`turnPositions entry references non-existent mesh edge [${vA}, ${vB}]`);
+    }
+    if (desired.has(halfEdge.id)) {
+      throw new Error(`Duplicate turnPositions entry for the ${entry.side} side of vertex pair [${vA}, ${vB}]`);
+    }
+    desired.set(halfEdge.id, entry);
+  }
+  return desired;
+}
+
+function turnsNeedUpdate(mesh: HalfEdgeMesh, desired: TurnPositions): boolean {
+  return mesh.getHalfEdges().some((he) => {
+    return !isSameTurnPosition(mesh.getTurnPosition(he.id), desired.get(he.id));
+  });
+}
+
+function snapshotTurns(mesh: HalfEdgeMesh): TurnPositions {
+  const turns = new Map<string, TurnPosition>();
+  for (const he of mesh.getHalfEdges()) {
+    const position = mesh.getTurnPosition(he.id);
+    if (position) {
+      turns.set(he.id, position);
+    }
+  }
+  return turns;
+}
+
+function writeTurns(mesh: HalfEdgeMesh, turns: TurnPositions): void {
+  for (const he of mesh.getHalfEdges()) {
+    mesh.setTurnPosition(he.id, turns.get(he.id));
+  }
+}
+
 type EdgeLinks = ReadonlyArray<readonly [string, string]>;
 
 function resolveDesiredLinks(mesh: HalfEdgeMesh, links: readonly ProjectLink[]): EdgeLinks {
@@ -572,6 +620,13 @@ export class KnotPipeline {
       widthsChanged = needsUpdate(prev.mesh, WIDTH_ATTRIBUTE, desiredWidths);
     }
 
+    let desiredTurns: TurnPositions | null = null;
+    let turnsChanged = false;
+    if (project.turnPositions !== prev.project.turnPositions || edgeStatesPruneOverrides) {
+      desiredTurns = resolveDesiredTurns(prev.mesh, project.turnPositions ?? []);
+      turnsChanged = edgeStatesPruneOverrides || turnsNeedUpdate(prev.mesh, desiredTurns);
+    }
+
     const ribbonChanged = !hasSameRibbon(prev.project.ribbon, project.ribbon);
 
     if (
@@ -583,6 +638,7 @@ export class KnotPipeline {
       !cornersChanged &&
       !vertexCornersChanged &&
       !widthsChanged &&
+      !turnsChanged &&
       !ribbonChanged
     ) {
       if (desiredSeams !== null) {
@@ -602,6 +658,7 @@ export class KnotPipeline {
     const prevChiralities = chiralityChanged ? snapshot(prev.mesh, CHIRALITY_ATTRIBUTE) : [];
     const prevCorners = cornersChanged ? snapshot(prev.mesh, CORNER_ATTRIBUTE) : [];
     const prevWidths = widthsChanged ? snapshot(prev.mesh, WIDTH_ATTRIBUTE) : [];
+    const prevTurns = turnsChanged ? snapshotTurns(prev.mesh) : null;
     const prevVertexCorners = vertexCornersChanged ? snapshotVertexCorners(prev.mesh) : [];
     try {
       for (const u of coordUpdates) {
@@ -632,6 +689,10 @@ export class KnotPipeline {
 
       if (widthsChanged && desiredWidths !== null) {
         applyDesired(prev.mesh, WIDTH_ATTRIBUTE, desiredWidths);
+      }
+
+      if (turnsChanged && desiredTurns !== null) {
+        writeTurns(prev.mesh, desiredTurns);
       }
 
       if (vertexCornersChanged && desiredVertexCorners !== null) {
@@ -692,6 +753,9 @@ export class KnotPipeline {
       restore(prev.mesh, CHIRALITY_ATTRIBUTE, prevChiralities);
       restore(prev.mesh, CORNER_ATTRIBUTE, prevCorners);
       restore(prev.mesh, WIDTH_ATTRIBUTE, prevWidths);
+      if (prevTurns !== null) {
+        writeTurns(prev.mesh, prevTurns);
+      }
       writeVertexCorners(
         prev.mesh,
         prevVertexCorners.map(({ id, value }) => [id, value] as const),
@@ -736,6 +800,18 @@ export function getPassSpots(derived: DerivedKnotState): readonly StrandPassSpot
     passSpotCache.set(derived, spots);
   }
   return spots;
+}
+
+const turnCache = new WeakMap<DerivedKnotState, readonly Turn[]>();
+
+/** Every turn of the knot as it is drawn: the handles of the Shape tool's Adjust mode. */
+export function getDerivedTurns(derived: DerivedKnotState): readonly Turn[] {
+  let turns = turnCache.get(derived);
+  if (!turns) {
+    turns = getTurns(derived.mesh, derived.topology, derived.project.ribbon);
+    turnCache.set(derived, turns);
+  }
+  return turns;
 }
 
 function distanceToPass({ centerline }: StrandPassSpot, point: Vec2): number {

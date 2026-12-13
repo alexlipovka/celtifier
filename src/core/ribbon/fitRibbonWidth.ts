@@ -1,4 +1,11 @@
-import { MAX_RIBBON_WIDTH, MIN_RIBBON_WIDTH, buildStrandCurves, getReachedVertices, resolveRibbonParams } from "../curves/index.ts";
+import {
+  MAX_RIBBON_WIDTH,
+  MIN_RIBBON_WIDTH,
+  buildStrandCurves,
+  getApproachedVertices,
+  getReachedVertices,
+  resolveRibbonParams,
+} from "../curves/index.ts";
 import type { RibbonParams } from "../curves/index.ts";
 import type { KnotTopology } from "../knot/index.ts";
 import { closestPointOnSegment, dist, intersectionFraction, midpoint, nearestFraction } from "../math/index.ts";
@@ -49,6 +56,8 @@ interface Centerlines {
   readonly spans: FlatCenterlines["spans"];
   readonly grid: PieceGrid;
   readonly maxScale: number;
+  /** By strand and step, the vertices a moved turn there has come nearer to; null when there are none. */
+  readonly approached: readonly (readonly (readonly Vertex[])[])[] | null;
 }
 
 /** What to measure: a whole knot, or a crop of it with the vertices nearby. */
@@ -70,13 +79,20 @@ function scaleAlong({ widthScale, next }: FlatCenterlines, i: number, along: num
 }
 
 /** The vertex that leaves the least room, if less than for a ribbon `below` wide. */
-function limitByVertices({ lines, grid, maxScale }: Centerlines, vertices: readonly Vertex[], below: number): WidthLimit | null {
+function limitByVertices(
+  { lines, grid, maxScale, approached }: Centerlines,
+  vertices: readonly Vertex[],
+  below: number,
+): WidthLimit | null {
   let best: WidthLimit | null = null;
   let room = below;
   for (const vertex of vertices) {
     const reach = (room / 2) * maxScale;
     grid.forEachIn(vertex.x - reach, vertex.y - reach, vertex.x + reach, vertex.y + reach, (i) => {
-      if (lines.reachedVertex[i]?.id === vertex.id) {
+      if (
+        lines.reachedVertex[i]?.id === vertex.id ||
+        approached?.[lines.strand[i]!]![lines.step[i]!]!.some(({ id }) => id === vertex.id)
+      ) {
         return;
       }
       const start = pointAt(lines, i);
@@ -421,12 +437,14 @@ function buildCenterlines(mesh: HalfEdgeMesh, subject: Subject, params: RibbonPa
   const isMeasured = (i: number): boolean =>
     exactSteps === null || exactSteps[lines.strand[i]!]!.has(lines.step[i]!);
   const pieces = [...lines.x.keys()].filter((i) => lines.next[i]! >= 0 && isMeasured(i));
+  const approached = topology.strands.map((strand) => getApproachedVertices(mesh, strand, params));
   return {
     lines,
     pieces,
     spans: lines.spans.filter((span) => span.every(isMeasured)),
     grid: buildPieceGrid(lines, pieces),
     maxScale: lines.widthScale.reduce((max, scale) => Math.max(max, scale), 0),
+    approached: approached.some((steps) => steps.some((vertices) => vertices.length > 0)) ? approached : null,
   };
 }
 
@@ -463,7 +481,7 @@ function cropAroundLimit(
 /**
  * Find the widest global width at which all strands, at their own scales of it, clear mesh vertices and each other,
  * judging each candidate on curves rebuilt at that width. Corners styled to reach for a vertex may touch it, and each
- * other there.
+ * other there; a moved turn may touch an end of its edge that it was moved towards.
  */
 export function fitRibbonWidth(
   mesh: HalfEdgeMesh,

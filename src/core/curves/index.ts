@@ -1,4 +1,16 @@
-export { ARC_SAGITTA_RATIO, buildLinkThread, buildStrandCurves, getReachedVertices, trimStrandCurveEnds } from "./buildStrandCurves.ts";
+export {
+  ARC_SAGITTA_RATIO,
+  buildLinkThread,
+  buildStrandCurves,
+  getAllowedTurnPosition,
+  getApproachedVertices,
+  getReachedVertices,
+  getTurns,
+  pointToTurnPosition,
+  trimStrandCurveEnds,
+  turnPositionToPoint,
+} from "./buildStrandCurves.ts";
+export type { Turn } from "./buildStrandCurves.ts";
 export {
   CORNER_STYLES,
   CROSSING_ANGLE_MODES,

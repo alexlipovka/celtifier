@@ -8,6 +8,9 @@ import {
   validateCoonsPatch,
 } from "../../../core/index.ts";
 import type { Vec2 } from "../../../core/index.ts";
+import { createEditorContext } from "../../../editor/index.ts";
+import { createInitialProject } from "../../../editor/pipeline.ts";
+import { withProjectCornerOverride } from "../../../editor/projectEdits.ts";
 import { withProjectSketch } from "../../../editor/sketchProject.ts";
 import { resolveSymmetryConfig } from "../../../editor/tools/symmetry.ts";
 import type { ExtrudeDraftState } from "../../../editor/transientStore.ts";
@@ -21,6 +24,7 @@ import {
   getSnapMarkerSize,
   getSymmetryOverlayLines,
   getTaitGraphOverlayModel,
+  getTurnHandleMarkers,
   getVertexCornerOverrideMarkers,
   getViewWorldBounds,
   shouldShowCornerIndicators,
@@ -317,5 +321,52 @@ describe("sketch overlay", () => {
     const ui = { sketchMode: "erase", symmetry } as const;
     expect([...getSketchOverlayModel(project, ui, transient).erased].sort()).toEqual([0, 1]);
     expect(getSketchOverlayModel(project, ui, { ...transient, lastPointerType: "touch" }).erased.size).toBe(0);
+  });
+});
+
+describe("turn handles", () => {
+  function markers(ctx: ReturnType<typeof createEditorContext>) {
+    return getTurnHandleMarkers(ctx.doc.getState().getDerived(), ctx.ui.getState(), ctx.transient.getState());
+  }
+
+  test("every turn has one in Adjust mode only, with its Bend style, hollow until moved", () => {
+    const initial = createInitialProject();
+    const [a, b] = initial.faces[0]!.vertexIds;
+    const ctx = createEditorContext(withProjectCornerOverride(initial, [a!, b!], "pike"));
+    const ui = ctx.ui.getState();
+    expect(markers(ctx)).toEqual([]);
+    ui.setActiveTool("shape");
+    expect(markers(ctx)).toEqual([]);
+    ui.setShapeMode("adjust");
+
+    const { mesh, topology } = ctx.doc.getState().getDerived();
+    const turnCount = topology.strands.flatMap((s) => s.steps).filter((step) => step.transition === "wall").length;
+    const atRest = markers(ctx);
+    expect(atRest).toHaveLength(turnCount);
+    expect(atRest.every((m) => !m.isMoved && !m.isActive && m.snap === null)).toBe(true);
+    const styled = mesh.findHalfEdgeBetween(a!, b!)!.id;
+    expect(atRest.filter((m) => m.bendStyle === "pike").map((m) => m.halfEdgeId)).toEqual([styled]);
+
+    const doc = ctx.doc.getState();
+    doc.setProject({ ...doc.project, turnPositions: [{ vertices: [a!, b!], side: "left", along: 0.2, inward: 0.3 }] });
+    const moved = markers(ctx).filter((m) => m.isMoved);
+    expect(moved.map((m) => m.halfEdgeId)).toEqual([styled]);
+    const [from, to] = [mesh.requireVertex(a!), mesh.requireVertex(b!)];
+    expect(round(moved[0]!.edgeMid)).toEqual(round({ x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }));
+    expect(moved[0]!.point).not.toEqual(atRest.find((m) => m.halfEdgeId === styled)!.point);
+  });
+
+  test("the hovered handle is active; during a drag only the dragged one is, and it reports its snap", () => {
+    const ctx = createEditorContext(createInitialProject());
+    ctx.ui.getState().setActiveTool("shape");
+    ctx.ui.getState().setShapeMode("adjust");
+    const [first, second] = markers(ctx);
+    ctx.transient.getState().setHover({ hoveredTurnHalfEdgeId: first!.halfEdgeId });
+    expect(markers(ctx).filter((m) => m.isActive).map((m) => m.halfEdgeId)).toEqual([first!.halfEdgeId]);
+
+    ctx.transient.getState().setTurnDrag({ halfEdgeId: second!.halfEdgeId, snap: "middle" });
+    const active = markers(ctx).filter((m) => m.isActive);
+    expect(active.map((m) => m.halfEdgeId)).toEqual([second!.halfEdgeId]);
+    expect(active[0]!.snap).toBe("middle");
   });
 });

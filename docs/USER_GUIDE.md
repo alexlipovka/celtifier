@@ -104,7 +104,7 @@ The **Draw** tool (`D`) adds faces one at a time, as **Quad** or free **Polygon*
 | Sketch | `S` | Freehand, Line, Erase | Draw a graph whose strokes become crossings |
 | Breakline | `B` | Toggle, Wall, Cross, Straight, Flip | Set edge states, or flip which strand goes over |
 | Strand | `T` | Width, Cut, Link | Paint strand widths; cut a strand at the boundary; link two boundary edges |
-| Shape | `C` | Bend, Corner | Paint how strands turn back at a wall edge or at a vertex |
+| Shape | `C` | Bend, Corner, Adjust | Paint how strands turn back at a wall edge or at a vertex, or drag the point where they turn |
 | Delete Face | `X` | | Remove faces |
 | Extrude | `E` | Lock to normal | Pull new faces out of a boundary edge |
 | Pan | `H` | | Move the view |
@@ -130,13 +130,23 @@ A strand turns back in two kinds of place, and each has its own style:
 - A **Bend** is the turn along a single wall edge.
 - A **Corner** is the turn at a vertex where two walls meet.
 
-Set either for the whole project in **Bends & Corners**, or paint individual ones with the Shape tool. The **Default** brush clears a painted override.
+Set either for the whole project in **Bends & Corners**, or paint individual ones with the Shape tool. The **Default** brush clears a painted override. **Reset shapes** in that section clears every painted style and puts every moved turn back; it is there whenever there is something to clear.
 
 ![Bend styles](./images/bend-styles.png)
 
 ![Corner styles](./images/corner-styles.png)
 
 **Cat's Ear** sharpens only the outer outline of the ribbon. **Ear Reach** sets how far its tip reaches toward the vertex.
+
+**Adjust** moves where a strand turns. It puts a handle on every turn at an uncut wall or boundary edge: an interior wall has one on each side, a boundary edge has one. The handle is the point the strand passes through, the top of a Round or Arc turn or the tip of a Sharp, Pike or Pinched one, and it carries the symbol of its Bend style. It is hollow while the turn is at its rest position and filled once you have moved it.
+
+- Drag a handle to move its turn. The ribbon follows, and the Bend style still shapes the turn around the handle. The mesh and the over/under weave do not change.
+- A turn stays inside its own face. On a boundary edge it can also go outward, by up to one edge length. At the limit the handle stops and follows the pointer along it. Nothing stops a turn from overlapping other strands; that is up to you.
+- The handle snaps to the line straight out from the middle of the edge, and to the turn's rest position. Hold `Shift`, or put a second finger down, to turn snapping off. A drag that ends on the rest position puts the turn back.
+- `Esc` cancels a drag. Double-click or double-tap a handle to put its turn back.
+- With symmetry on, matching turns move and reset together, and a turn that mirrors onto itself stays on the axis.
+
+A moved turn stays where you put it when you change the ribbon width or its Bend style, and it follows its edge when the mesh is moved, rotated or scaled. Painting **Default** clears the style but not the position. A moved turn is cleared when its wall becomes a crossing or straight, when its edge is cut, when the mesh is subdivided, and by the next Sketch stroke. Stamping, welding, capsules and vertex merges keep it.
 
 ## The inspector
 
@@ -150,7 +160,7 @@ Set either for the whole project in **Bends & Corners**, or paint individual one
 | Control | Effect |
 | --- | --- |
 | Width | Ribbon width |
-| Fit Width | Sets the widest ribbon that clears mesh vertices and neighbouring strands, and rings the spot that limits it |
+| Fit Width | Sets the widest ribbon that clears mesh vertices and neighbouring strands, and rings the spot that limits it. It ignores an end vertex of a moved turn's edge only when the turn moved nearer to it |
 | Gap | The break in the under strand at each crossing |
 | Weave Angle | The angle at which strands cross an edge |
 | Tension | How tight the curves are between crossings |

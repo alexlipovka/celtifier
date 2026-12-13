@@ -165,6 +165,12 @@ function toolHintWording(ctx: ToolHintContext): Wording {
     case "breakline":
     case "strand":
     case "shape": {
+      if (ctx.activeTool === "shape" && ctx.shapeMode === "adjust") {
+        return {
+          mouse: "Drag a turn's handle · Shift: no snapping · Double-click resets · Esc cancels",
+          touch: "Drag a turn's handle · Second finger: no snapping · Double-tap resets",
+        };
+      }
       const target = getPaintTarget({ ...ctx, strandMode: ctx.strandMode ?? "width", shapeMode: ctx.shapeMode ?? "edge" })!;
       if (target === "link" && ctx.linkPicked) {
         return {
@@ -219,8 +225,12 @@ export function isTouchToolDrag(toolDrag: TransientStoreState["toolDrag"]): bool
 /** What a second finger (Shift) does in the current drag, or null when the drag ignores Shift. */
 export function getModifierFingerHint(
   ui: Pick<UiStoreState, "snapAngle" | "lockToNormal">,
-  transient: Pick<TransientStoreState, "extrudeDraft" | "symmetryGizmoDrag" | "stampDraft">,
+  transient: Pick<TransientStoreState, "extrudeDraft" | "symmetryGizmoDrag" | "stampDraft"> &
+    Partial<Pick<TransientStoreState, "turnDrag">>,
 ): string | null {
+  if (transient.turnDrag != null) {
+    return "+ finger: no snapping";
+  }
   if (transient.stampDraft?.drag?.kind === "rotate") {
     return "+ finger: snap angle";
   }
@@ -255,7 +265,7 @@ export function resolveStatusReadout(
     | "extrudeDraft"
     | "symmetryGizmoDrag"
   > &
-    Partial<Pick<TransientStoreState, "linkStart">>,
+    Partial<Pick<TransientStoreState, "linkStart" | "turnDrag">>,
   touchToolDrag = false,
   project: ProjectData | null = null,
 ): StatusReadout {

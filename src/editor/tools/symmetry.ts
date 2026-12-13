@@ -282,16 +282,38 @@ export function addSymmetricFaces(
   return { ok: true, faceIds: newFaces.map((f) => f.id) };
 }
 
+/** The vertices at the images of `from` and `to`, in that order; null unless there are two different ones. */
+function findEndImages(
+  mesh: HalfEdgeMesh,
+  from: Vec2,
+  to: Vec2,
+  transform: SymmetryTransform,
+  tolerance: number,
+): readonly [Vertex, Vertex] | null {
+  const a = findVertexNear(mesh, transform.apply(from), tolerance);
+  const b = findVertexNear(mesh, transform.apply(to), tolerance);
+  return a === null || b === null || a.id === b.id ? null : [a, b];
+}
+
+/** The edge at the image of `edgeId`, and whether its ends are the other way round there. */
+function findOrientedEdgeImage(
+  mesh: HalfEdgeMesh,
+  edgeId: string,
+  transform: SymmetryTransform,
+  tolerance: number,
+): { readonly edgeId: string; readonly isTurned: boolean } | null {
+  const ends = findEndImages(mesh, ...mesh.getEdgeEndpoints(edgeId), transform, tolerance);
+  const image = ends && mesh.findEdgeBetween(ends[0].id, ends[1].id);
+  return image ? { edgeId: image.id, isTurned: ends![0].id !== mesh.getEdgeEndpoints(image.id)[0].id } : null;
+}
+
 function findEdgeImage(
   mesh: HalfEdgeMesh,
   edgeId: string,
   transform: SymmetryTransform,
   tolerance: number,
 ): string | null {
-  const [a, b] = mesh.getEdgeEndpoints(edgeId);
-  const va = findVertexNear(mesh, transform.apply(a), tolerance);
-  const vb = findVertexNear(mesh, transform.apply(b), tolerance);
-  return va === null || vb === null || va.id === vb.id ? null : (mesh.findEdgeBetween(va.id, vb.id)?.id ?? null);
+  return findOrientedEdgeImage(mesh, edgeId, transform, tolerance)?.edgeId ?? null;
 }
 
 /** `edgeId` followed by the distinct edges at its symmetric images; images without a matching edge are skipped. */
@@ -335,15 +357,13 @@ function findQuarterImage(
   transform: SymmetryTransform,
   tolerance: number,
 ): PassQuarter | null {
-  const image = findEdgeImage(mesh, edgeId, transform, tolerance);
+  const image = findOrientedEdgeImage(mesh, edgeId, transform, tolerance);
   if (image === null) {
     return null;
   }
-  const [a] = mesh.getEdgeEndpoints(edgeId);
-  const isTurned = findVertexNear(mesh, transform.apply(a), tolerance)!.id !== mesh.getEdgeEndpoints(image)[0].id;
   // Turning an edge round swaps both its ends and its sides (0-3, 1-2); a reflection swaps the sides alone (0-2, 1-3).
-  const swaps = (isTurned ? 3 : 0) ^ (transform.kind === "reflection" ? 2 : 0);
-  return { edgeId: image, quarter: (quarter ^ swaps) as EdgeQuarter };
+  const swaps = (image.isTurned ? 3 : 0) ^ (transform.kind === "reflection" ? 2 : 0);
+  return { edgeId: image.edgeId, quarter: (quarter ^ swaps) as EdgeQuarter };
 }
 
 /** `pass` and the matching strand's pass under every symmetry; those missing an edge are skipped. */
@@ -357,6 +377,44 @@ export function findSymmetricPasses(
     const image = pass.map((part) => findQuarterImage(mesh, part, transform, tolerance));
     return image.every((part) => part !== null) ? [image] : [];
   });
+}
+
+/** A turn matching another under a symmetry; a mirrored one has its distance along the edge negated. */
+export interface SymmetricTurn {
+  readonly halfEdgeId: string;
+  readonly isMirrored: boolean;
+}
+
+/** The turn on the side of `halfEdgeId`, then its distinct symmetric images; `isOnAxis` when it mirrors onto itself. */
+export function findSymmetricTurns(
+  mesh: HalfEdgeMesh,
+  halfEdgeId: string,
+  config: SymmetryConfig,
+  tolerance: number,
+): { readonly turns: readonly SymmetricTurn[]; readonly isOnAxis: boolean } {
+  const from = mesh.requireVertex(mesh.requireHalfEdge(halfEdgeId).origin);
+  const to = mesh.getHalfEdgeDest(halfEdgeId);
+  const turns: SymmetricTurn[] = [{ halfEdgeId, isMirrored: false }];
+  let isOnAxis = false;
+  for (const transform of getSymmetryTransforms(config)) {
+    const ends = findEndImages(mesh, from, to, transform, tolerance);
+    if (ends === null) {
+      continue;
+    }
+    // A reflection turns the face over, so the image of the turn is on the half-edge running the other way.
+    const isMirrored = transform.kind === "reflection";
+    const [a, b] = isMirrored ? [ends[1], ends[0]] : ends;
+    const image = mesh.findHalfEdgeBetween(a.id, b.id);
+    if (image === null || image.face === null) {
+      continue;
+    }
+    if (image.id === halfEdgeId) {
+      isOnAxis ||= isMirrored;
+    } else if (!turns.some((turn) => turn.halfEdgeId === image.id)) {
+      turns.push({ halfEdgeId: image.id, isMirrored });
+    }
+  }
+  return { turns, isOnAxis };
 }
 
 /**

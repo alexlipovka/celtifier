@@ -119,6 +119,24 @@ describe("input-aware status hints", () => {
   });
 });
 
+describe("status hints in the Shape tool's Adjust mode", () => {
+  test("explain dragging, Shift and resetting for a mouse, and dragging and double-tap for touch", () => {
+    const base = { activeTool: "shape", shapeMode: "adjust", drawMode: "quad", breaklineMode: "toggle", pinnedStrandId: null } as const;
+    expect(getToolHint(base)).toBe(
+      "Drag a turn's handle · Shift: no snapping · Double-click resets · Esc cancels",
+    );
+    expect(getToolHint({ ...base, input: "touch" })).toBe("Drag a turn's handle · Second finger: no snapping · Double-tap resets");
+    expect(getToolHint({ ...base, shapeMode: "edge" })).toBe("Click or brush wall edges to paint bend styles");
+  });
+
+  test("a second finger turns snapping off while a turn is dragged", () => {
+    const ctx = createEditorContext(createInitialProject());
+    expect(getModifierFingerHint(ctx.ui.getState(), ctx.transient.getState())).toBeNull();
+    ctx.transient.getState().setTurnDrag({ halfEdgeId: "h0", snap: null });
+    expect(getModifierFingerHint(ctx.ui.getState(), ctx.transient.getState())).toBe("+ finger: no snapping");
+  });
+});
+
 describe("modifier-finger hint with toggles on", () => {
   test("names the inverse of an enabled toggle", () => {
     const ctx = createEditorContext(createInitialProject());

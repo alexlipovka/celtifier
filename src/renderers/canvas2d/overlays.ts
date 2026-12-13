@@ -23,8 +23,11 @@ import type {
   ExtrudeDraftState,
   PointerKind,
   TransientStoreState,
+  TurnSnap,
 } from "../../editor/transientStore.ts";
-import { isDirectInput } from "../../editor/transientStore.ts";
+import { isDirectInput, isStaging } from "../../editor/transientStore.ts";
+import { getDerivedTurns } from "../../editor/pipeline.ts";
+import type { DerivedKnotState } from "../../editor/pipeline.ts";
 import type { UiStoreState } from "../../editor/uiStore.ts";
 import { getExtrudeQuad } from "../../editor/tools/extrude.ts";
 import { readProjectSketch } from "../../editor/sketchProject.ts";
@@ -89,6 +92,39 @@ export function getCornerOverrideMarkers(mesh: HalfEdgeMesh): CornerOverrideMark
     });
   }
   return markers;
+}
+
+export interface TurnHandleMarker {
+  readonly halfEdgeId: string;
+  readonly bendStyle: CornerStyle;
+  readonly point: Vec2;
+  readonly edgeMid: Vec2;
+  readonly isMoved: boolean;
+  /** Hovered or being dragged. */
+  readonly isActive: boolean;
+  readonly snap: TurnSnap | null;
+}
+
+/** The handles of the Shape tool's Adjust mode, one per turn; none in any other mode or while staging. */
+export function getTurnHandleMarkers(
+  derived: DerivedKnotState,
+  ui: Pick<UiStoreState, "activeTool" | "shapeMode">,
+  transient: Pick<TransientStoreState, "hoveredTurnHalfEdgeId" | "turnDrag" | "coonsDraft" | "stampDraft">,
+): TurnHandleMarker[] {
+  if (ui.activeTool !== "shape" || ui.shapeMode !== "adjust" || isStaging(transient)) {
+    return [];
+  }
+  const { turnDrag } = transient;
+  const activeId = turnDrag?.halfEdgeId ?? transient.hoveredTurnHalfEdgeId;
+  return getDerivedTurns(derived).map(({ halfEdgeId, edgeId, bendStyle, point, isMoved }) => ({
+    halfEdgeId,
+    bendStyle,
+    point,
+    edgeMid: derived.mesh.getEdgeMidpoint(edgeId),
+    isMoved,
+    isActive: halfEdgeId === activeId,
+    snap: turnDrag?.halfEdgeId === halfEdgeId ? turnDrag.snap : null,
+  }));
 }
 
 /** The world rectangle visible in a `cssWidth x cssHeight` viewport. */

@@ -34,6 +34,15 @@ export interface VertexDragState {
   readonly mergeTargetId: string | null;
 }
 
+/** A turn being dragged in the Shape tool's Adjust mode, by the half-edge on its side. */
+export interface TurnDragState {
+  readonly halfEdgeId: string;
+  readonly snap: TurnSnap | null;
+}
+
+/** What a dragged turn handle is snapped to: the turn's rest position, or the line straight out from the middle of its edge. */
+export type TurnSnap = "rest" | "middle";
+
 /** The selection rectangle being dragged with Select, in world coordinates. */
 export interface MarqueeState {
   readonly start: Vec2;
@@ -138,7 +147,18 @@ export interface HoverState {
   readonly hoveredStrandId: string | null;
   /** The strand pass a click of the Width brush would paint. */
   readonly hoveredPassId: string | null;
+  /** The half-edge on the side of the turn whose handle a press in Adjust mode would grab. */
+  readonly hoveredTurnHalfEdgeId: string | null;
 }
+
+export const NO_HOVER: HoverState = {
+  hoveredVertexId: null,
+  hoveredEdgeId: null,
+  hoveredFaceId: null,
+  hoveredStrandId: null,
+  hoveredPassId: null,
+  hoveredTurnHalfEdgeId: null,
+};
 
 export type PointerKind = "mouse" | "touch" | "pen";
 
@@ -189,6 +209,7 @@ export interface TransientStoreState extends HoverState {
   readonly pointerScreen: Vec2 | null;
   readonly pointerWorld: Vec2 | null;
   readonly vertexDrag: VertexDragState | null;
+  readonly turnDrag: TurnDragState | null;
   /** Vertices picked with Select, which drag together; ids may be stale after an undo. */
   readonly selectedVertexIds: readonly string[];
   readonly marquee: MarqueeState | null;
@@ -215,6 +236,7 @@ export interface TransientStoreState extends HoverState {
   setHover: (patch: Partial<HoverState>) => void;
   clearHover: () => void;
   setVertexDrag: (vertexDrag: VertexDragState | null) => void;
+  setTurnDrag: (turnDrag: TurnDragState | null) => void;
   setSelectedVertexIds: (selectedVertexIds: readonly string[]) => void;
   setMarquee: (marquee: MarqueeState | null) => void;
   setDrawDraft: (drawDraft: DrawDraftState) => void;
@@ -297,12 +319,9 @@ export function createTransientStore() {
     fingerDrawing: false,
     pointerScreen: null,
     pointerWorld: null,
-    hoveredVertexId: null,
-    hoveredEdgeId: null,
-    hoveredFaceId: null,
-    hoveredStrandId: null,
-    hoveredPassId: null,
+    ...NO_HOVER,
     vertexDrag: null,
+    turnDrag: null,
     selectedVertexIds: [],
     marquee: null,
     drawDraft: createEmptyDrawDraft(),
@@ -326,15 +345,9 @@ export function createTransientStore() {
     notePenPress: () => set((state) => (state.penUsed ? state : { penUsed: true })),
     setFingerDrawing: (fingerDrawing) => set({ fingerDrawing }),
     setHover: (patch) => set(patch),
-    clearHover: () =>
-      set({
-        hoveredVertexId: null,
-        hoveredEdgeId: null,
-        hoveredFaceId: null,
-        hoveredStrandId: null,
-        hoveredPassId: null,
-      }),
+    clearHover: () => set(NO_HOVER),
     setVertexDrag: (vertexDrag) => set({ vertexDrag }),
+    setTurnDrag: (turnDrag) => set({ turnDrag }),
     setSelectedVertexIds: (selectedVertexIds) => set({ selectedVertexIds }),
     setMarquee: (marquee) => set({ marquee }),
     setDrawDraft: (drawDraft) => set({ drawDraft }),
@@ -352,12 +365,9 @@ export function createTransientStore() {
     setReferenceImage: (referenceImage) => set({ referenceImage }),
     resetTransientInteractions: () =>
       set({
-        hoveredVertexId: null,
-        hoveredEdgeId: null,
-        hoveredFaceId: null,
-        hoveredStrandId: null,
-        hoveredPassId: null,
+        ...NO_HOVER,
         vertexDrag: null,
+        turnDrag: null,
         selectedVertexIds: [],
         marquee: null,
         drawDraft: createEmptyDrawDraft(),

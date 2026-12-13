@@ -29,8 +29,8 @@ export type SketchMode = "freehand" | "line" | "erase";
 export type BreaklineMode = "toggle" | "wall" | "cross" | "straight" | "flip";
 /** `"width"` paints strand widths, `"cut"` cuts boundary edges, `"link"` joins two cuts. */
 export type StrandMode = "width" | "cut" | "link";
-/** `"edge"` paints the corner style of a wall edge (a Bend in the UI), `"vertex"` that of a wall corner (a Corner). */
-export type ShapeMode = "edge" | "vertex";
+/** `"edge"` paints the style of a wall edge (a Bend), `"vertex"` that of a wall corner (a Corner), `"adjust"` drags turns. */
+export type ShapeMode = "edge" | "vertex" | "adjust";
 /** What the active tool changes when it is pressed on the canvas. */
 export type PaintTarget = "edgeState" | "flip" | "width" | "cut" | "link" | "edgeCorner" | "vertexCorner" | "face";
 /** Bend (edge corner) brush style; `"default"` clears the override so the edge follows the global corner style. */
@@ -295,7 +295,7 @@ export function getPaintTarget(
     case "strand":
       return ui.strandMode;
     case "shape":
-      return ui.shapeMode === "edge" ? "edgeCorner" : "vertexCorner";
+      return ui.shapeMode === "adjust" ? null : ui.shapeMode === "edge" ? "edgeCorner" : "vertexCorner";
     case "deleteFace":
       return "face";
     default:
