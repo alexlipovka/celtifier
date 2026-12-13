@@ -229,10 +229,13 @@ function weld(target: ProjectData, stamp: ProjectData, placement: StampPlacement
   const links = [...(target.links ?? []), ...(placed.links ?? []).map(remapLink)].filter(({ edges }) =>
     edges.every((pair) => !seamKeys.has(vertexPairKey(pair))),
   );
-  const { links: _targetLinks, ...targetRest } = target;
+  // No two entries collide: on a seam the two pieces are on opposite sides.
+  const turnPositions = [...(target.turnPositions ?? []), ...(placed.turnPositions ?? []).map(remapEntry)];
+  const { links: _targetLinks, turnPositions: _targetTurns, ...targetRest } = target;
   const project: ProjectData = {
     ...targetRest,
     ...(widthOverrides.length > 0 ? { widthOverrides } : {}),
+    ...(turnPositions.length > 0 ? { turnPositions } : {}),
     vertices,
     faces: [...target.faces, ...stampFaces],
     edgeStates: [

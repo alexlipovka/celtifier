@@ -1,7 +1,7 @@
 import type { ProjectData } from "../export/index.ts";
 import { cosSinDeg } from "../math/index.ts";
 import type { Vec2 } from "../math/index.ts";
-import { mirrorEdgeWidthScales } from "../mesh/index.ts";
+import { mirrorEdgeWidthScales, oppositeTurnSide } from "../mesh/index.ts";
 
 /** Similarity about the stamp's bounding-box centre: mirror x, then scale and rotate, then move. */
 export interface StampPlacement {
@@ -63,6 +63,12 @@ export function placeStamp(stamp: ProjectData, placement: StampPlacement): Proje
       : stamp.faces,
     ...(placement.mirrored && stamp.widthOverrides
       ? { widthOverrides: stamp.widthOverrides.map((o) => ({ ...o, scales: mirrorEdgeWidthScales(o.scales) })) }
+      : {}),
+    ...(placement.mirrored && stamp.turnPositions
+      ? {
+          // Reversing a face reverses its half-edges, so the turn changes side and its `along` changes sign.
+          turnPositions: stamp.turnPositions.map((t) => ({ ...t, side: oppositeTurnSide(t.side), along: -t.along })),
+        }
       : {}),
   };
 }

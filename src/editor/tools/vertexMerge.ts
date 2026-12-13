@@ -1,4 +1,11 @@
-import { dist, mergeEdgeWidthScales, projectDataToMesh, reverseEdgeWidthScales, vertexPairKey } from "../../core/index.ts";
+import {
+  dist,
+  findTurnHalfEdge,
+  mergeEdgeWidthScales,
+  projectDataToMesh,
+  reverseEdgeWidthScales,
+  vertexPairKey,
+} from "../../core/index.ts";
 import type { HalfEdgeMesh, ProjectData, Vec2, VertexPair } from "../../core/index.ts";
 import { withMesh } from "../projectEdits.ts";
 
@@ -120,6 +127,7 @@ export function withMergedVertices(project: ProjectData, merges: ReadonlyMap<str
     cornerOverrides: [],
     vertexCornerOverrides: [],
     widthOverrides: [],
+    turnPositions: [],
     links: [],
   });
 
@@ -182,6 +190,18 @@ export function withMergedVertices(project: ProjectData, merges: ReadonlyMap<str
     const oriented = mesh.getEdgeEndpoints(edge.id)[0].id === a ? scales : reverseEdgeWidthScales(scales);
     const own = mesh.getEdgeWidthScales(edge.id);
     mesh.setEdgeWidthScales(edge.id, own ? mergeEdgeWidthScales(own, oriented) : oriented);
+  }
+
+  for (const entry of keptFirst(project.turnPositions ?? [], touchesMerged)) {
+    const halfEdge = findTurnHalfEdge(mesh, { vertices: remapPair(entry.vertices, merges), side: entry.side });
+    const isTurn =
+      halfEdge !== null &&
+      halfEdge.face !== null &&
+      mesh.getEffectiveEdgeState(halfEdge.edge) === "wall" &&
+      !mesh.isEdgeCut(halfEdge.edge);
+    if (isTurn && mesh.getTurnPosition(halfEdge.id) === undefined) {
+      mesh.setTurnPosition(halfEdge.id, entry);
+    }
   }
 
   const seenVertices = new Set<string>();
