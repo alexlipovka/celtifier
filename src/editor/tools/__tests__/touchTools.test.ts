@@ -40,6 +40,25 @@ describe("draw on touch", () => {
     ]);
   });
 
+  test("a finger snaps to a vertex from twice as far as a pen", () => {
+    for (const [pointerType, snaps] of [["touch", true], ["pen", false]] as const) {
+      const { ctx, controller } = makeDrawContext();
+      controller.onPointerDown({ x: 220, y: 0 }, { pointerType });
+      expect(ctx.transient.getState().drawDraft.snapTargetVertexId !== null).toBe(snaps);
+    }
+  });
+
+  test("a finger closes a polygon from twice as far from its start", () => {
+    const { ctx, controller } = makeDrawContext();
+    ctx.ui.getState().setDrawMode("polygon");
+    const faceCount = ctx.doc.getState().project.faces.length;
+    for (const corner of [{ x: 500, y: 500 }, { x: 600, y: 500 }, { x: 600, y: 600 }, { x: 520, y: 500 }]) {
+      touchDrag(controller, corner, corner);
+    }
+    expect(ctx.doc.getState().project.faces).toHaveLength(faceCount + 1);
+    expect(ctx.transient.getState().drawDraft.points).toHaveLength(0);
+  });
+
   test("lifting a finger or pen clears the snap preview but keeps placed corners", () => {
     for (const pointerType of ["touch", "pen"] as const) {
       const { ctx, controller } = makeDrawContext();

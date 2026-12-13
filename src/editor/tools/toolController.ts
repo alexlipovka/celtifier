@@ -36,6 +36,7 @@ import {
 import { findVerticesInRect, withTranslatedVertices } from "./groupMove.ts";
 import { deleteSelection } from "./selection.ts";
 import { resolveSnap, snapToGrid } from "./snap.ts";
+import type { SnapUiSettings } from "./snap.ts";
 import {
   applyStampStaging,
   cancelStampStaging,
@@ -111,6 +112,16 @@ function pickRadiusPx(basePx: number, modifiers: PointerModifiers): number {
 }
 
 /** A press on empty space with Select: a strand click until it moves, then a selection rectangle. */
+/** Snap settings whose vertex radius is widened for a finger, to match the larger snap ring drawn for it. */
+function snapSettingsFor(ui: UiStoreState, modifiers: PointerModifiers): SnapUiSettings {
+  return {
+    vertexSnapEnabled: ui.vertexSnapEnabled,
+    vertexSnapRadiusPx: pickRadiusPx(ui.vertexSnapRadiusPx, modifiers),
+    gridSnapEnabled: ui.gridSnapEnabled,
+    gridSpacing: ui.gridSpacing,
+  };
+}
+
 interface PendingStrandClick {
   readonly startScreen: Vec2;
   readonly startWorld: Vec2;
@@ -445,15 +456,15 @@ export class EditorToolController {
         return {
           down: (screenPt, worldPt, modifiers) =>
             isDirectInput(modifiers.pointerType)
-              ? this.handleDrawMove(screenPt, worldPt)
-              : this.handleDrawDown(screenPt, worldPt),
-          move: (screenPt, worldPt) => {
+              ? this.handleDrawMove(screenPt, worldPt, modifiers)
+              : this.handleDrawDown(screenPt, worldPt, modifiers),
+          move: (screenPt, worldPt, modifiers) => {
             this.clearToolHover();
-            this.handleDrawMove(screenPt, worldPt);
+            this.handleDrawMove(screenPt, worldPt, modifiers);
           },
           up: (screenPt, worldPt, modifiers) => {
             if (isDirectInput(modifiers.pointerType)) {
-              this.handleDrawDown(screenPt, worldPt);
+              this.handleDrawDown(screenPt, worldPt, modifiers);
               this.clearDrawPreview();
             }
           },
@@ -640,7 +651,9 @@ export class EditorToolController {
     this.ctx.ui.getState().clearWarning();
     const previewShown = transient.drawDraft.cursorPos !== null;
     if (previewShown && transient.pointerScreen !== null && transient.pointerWorld !== null) {
-      this.updateDrawPreview(transient.pointerScreen, transient.pointerWorld, nextPoints);
+      this.updateDrawPreview(transient.pointerScreen, transient.pointerWorld, nextPoints, {
+        pointerType: transient.lastPointerType,
+      });
     } else {
       transient.setDrawDraft({
         ...transient.drawDraft,
@@ -686,14 +699,18 @@ export class EditorToolController {
     transient.setSymmetryGizmoDrag(null);
   }
 
-  private isClosingPolygonAtStart(screenPt: Vec2, points: readonly DrawDraftPoint[]): boolean {
+  private isClosingPolygonAtStart(
+    screenPt: Vec2,
+    points: readonly DrawDraftPoint[],
+    modifiers: PointerModifiers,
+  ): boolean {
     const ui = this.ctx.ui.getState();
     const camera = this.ctx.transient.getState().camera;
     if (ui.drawMode !== "polygon" || points.length < 3) {
       return false;
     }
     const firstPt = points[0]!;
-    return dist(worldToScreen(firstPt.position, camera), screenPt) <= ui.vertexSnapRadiusPx;
+    return dist(worldToScreen(firstPt.position, camera), screenPt) <= pickRadiusPx(ui.vertexSnapRadiusPx, modifiers);
   }
 
   private updateDrawPreview(
@@ -706,12 +723,13 @@ export class EditorToolController {
     const transient = this.ctx.transient.getState();
     const derived = doc.getDerived();
 
-    const snap = resolveSnap(worldPt, derived.mesh, transient.camera, ui);
-    const closingOnStart = this.isClosingPolygonAtStart(screenPt, points);
+    const snap = resolveSnap(worldPt, derived.mesh, transient.camera, snapSettingsFor(ui, modifiers));
+    const closingOnStart = this.isClosingPolygonAtStart(screenPt, points, modifiers);
 
     const previewPoints = closingOnStart
       ? points
       : [...points, { position: snap.position, snappedVertexId: snap.snappedVertexId }];
+    modifiers: PointerModifiers,
 
     let previewValid = false;
     let previewError: string | null = null;
@@ -731,19 +749,19 @@ export class EditorToolController {
     });
   }
 
-  private handleDrawDown(screenPt: Vec2, worldPt: Vec2): void {
+  private handleDrawDown(screenPt: Vec2, worldPt: Vec2, modifiers: PointerModifiers): void {
     const doc = this.ctx.doc.getState();
     const ui = this.ctx.ui.getState();
     const transient = this.ctx.transient.getState();
     const derived = doc.getDerived();
     const currentPoints = transient.drawDraft.points;
 
-    if (this.isClosingPolygonAtStart(screenPt, currentPoints)) {
+    if (this.isClosingPolygonAtStart(screenPt, currentPoints, modifiers)) {
       commitDrawFace(this.ctx, currentPoints);
       return;
     }
 
-    const snap = resolveSnap(worldPt, derived.mesh, transient.camera, ui);
+    const snap = resolveSnap(worldPt, derived.mesh, transient.camera, snapSettingsFor(ui, modifiers));
     const nextPoint: DrawDraftPoint = {
       position: snap.position,
       snappedVertexId: snap.snappedVertexId,
@@ -756,7 +774,7 @@ export class EditorToolController {
 
     const nextPoints = [...currentPoints, nextPoint];
     ui.clearWarning();
-    this.updateDrawPreview(screenPt, worldPt, nextPoints);
+    this.updateDrawPreview(screenPt, worldPt, nextPoints, modifiers);
   }
 
   /** Drop the rubber band and snap marker, keeping placed corners; fingers and pens have no hover to drive it. */
@@ -772,9 +790,9 @@ export class EditorToolController {
     });
   }
 
-  private handleDrawMove(screenPt: Vec2, worldPt: Vec2): void {
+  private handleDrawMove(screenPt: Vec2, worldPt: Vec2, modifiers: PointerModifiers): void {
     const points = this.ctx.transient.getState().drawDraft.points;
-    this.updateDrawPreview(screenPt, worldPt, points);
+    this.updateDrawPreview(screenPt, worldPt, points, modifiers);
   }
 
   private pickStrandAt(worldPt: Vec2, modifiers: PointerModifiers): string | null {
