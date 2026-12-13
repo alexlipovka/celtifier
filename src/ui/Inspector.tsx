@@ -24,7 +24,7 @@ import type {
   GeneratorOptionsMap,
 } from "../editor/index.ts";
 import { ChevronRightIcon, InspectorToggleIcon } from "./Icons.tsx";
-import { CapsulesSection } from "./CapsulesSection.tsx";
+import { MotifsSection } from "./MotifsSection.tsx";
 import { ImageGeneratorControls } from "./ImageGeneratorControls.tsx";
 import { canMakeSingleStrand, closeSeamDoors, hasSeams, makeSingleStrand, openSeamDoors } from "./inspectorActions.ts";
 import { InspectorSection, NumberField, Segmented } from "./inspectorControls.tsx";
@@ -588,7 +588,7 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
 
         <StampSection ctx={ctx} />
         <GeneratorControls ctx={ctx} fitToView={fitToView} />
-        <CapsulesSection ctx={ctx} />
+        <MotifsSection ctx={ctx} />
 
         <RibbonSection ctx={ctx} />
         <BendsAndCornersSection ctx={ctx} />

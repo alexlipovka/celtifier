@@ -46,7 +46,7 @@ Other shortcuts: `F` fit to view, `M` toggle mesh overlay, `G` toggle grid, `Ctr
 
 **Stamping**: *Stamp from file* places a saved project on the canvas as a ghost. Drag it to move, or use its handles to rotate (`Shift` for 15° steps) and scale; it snaps to matching boundary edges. `R` rotates by 90°, `F` flips, `Enter` welds it in with walls along the shared edges and `Esc` cancels.
 
-**Capsules**: *Capsules* in the inspector keeps motifs in the browser. Save the current design under a name or add a project file, then stamp, rename or delete it from the list. The library is separate from the project, so undo, loading and reset leave it alone.
+**Motifs**: *Motifs* in the inspector keeps saved designs in the browser. Save the current design under a name or add a project file, then stamp, rename or delete it from the list. The library is separate from the project, so undo, loading and reset leave it alone.
 
 **Symmetry**: D1, D2, Cn and Dn modes. Edits are mirrored across the mesh.
 
@@ -70,7 +70,7 @@ Every inspector section collapses, and remembers whether it was open. Works with
 
 **Install and offline use**: The published site can be installed as an app, and works fully offline after the first visit, 3D view and exports included.
 - *iPad*: in Safari, Share → Add to Home Screen. *Chrome or Edge*: the install button in the address bar.
-- On iPad the installed app keeps its own storage, apart from Safari's. To bring a project over, save it as Project JSON in Safari and load it in the app. Capsules do not carry over: save each one's design as a project file and add it to *Capsules* in the app.
+- On iPad the installed app keeps its own storage, apart from Safari's. To bring a project over, save it as Project JSON in Safari and load it in the app. Motifs do not carry over: save each one's design as a project file and add it to *Motifs* in the app.
 - A new version downloads in the background and offers a *Reload*. Reloading keeps the project but clears the undo history. Otherwise the new version starts once every Celtifier window is closed.
 
 ## Layout
@@ -89,7 +89,7 @@ src/
     sketch/      planar graphs from strokes, and the mesh that encloses them
     stamp/       placing, snapping and welding one project into another
     export/      SVG, fabrication SVG, STL, JSON (schema v2)
-  editor/      stores (document / UI / transient / capsules), derived pipeline, tools, persistence
+  editor/      stores (document / UI / transient / motifs), derived pipeline, tools, persistence
   pwa/         offline worker and update detection
   renderers/   canvas2d (2D studio), three3d (3D viewport and GLB export)
   ui/          React studio chrome: tool rail, inspector, action bar, export popover

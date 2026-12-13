@@ -13,7 +13,7 @@ import { handleEditorKeyDown } from "../../ui/useKeyboardShortcuts.ts";
 import { EditorToolController, createEditorContext, getStampFrame } from "../index.ts";
 
 /** A one-strand 2x3 grid of 100-unit cells with one crossing flipped. */
-function capsule(): ProjectData {
+function motif(): ProjectData {
   const mesh = generateMatrixMesh({ rows: 2, cols: 3, width: 300, height: 200 });
   mesh.setEdgeChirality(mesh.findNearestEdge({ x: 50, y: 100 }, 1)!.edge.id, "right");
   return meshToProjectData(mesh);
@@ -56,13 +56,13 @@ function edgesAwayFromSeam(mesh: HalfEdgeMesh): Record<string, string> {
   );
 }
 
-describe("stamping a capsule from a file", () => {
+describe("stamping a motif from a file", () => {
   test("drag beside a grid, apply, open doors: one strand, edges off the seam unchanged", async () => {
-    const { ctx, send, press } = openEditor(capsule());
+    const { ctx, send, press } = openEditor(motif());
     const project = () => ctx.doc.getState().project;
     expect(strandCount(project())).toBe(1);
 
-    await stageStampFile(ctx, new File([serializeProject(capsule())], "capsule.json"));
+    await stageStampFile(ctx, new File([serializeProject(motif())], "motif.json"));
     send("pointerdown", { x: 400, y: 300 });
     send("pointermove", { x: 420, y: 200 });
     send("pointermove", { x: 455, y: 104 });
@@ -87,8 +87,8 @@ describe("stamping a capsule from a file", () => {
   });
 
   test("on touch a second finger snaps the rotation, and two fingers pinch when no drag runs", async () => {
-    const { ctx, send } = openEditor(capsule());
-    await stageStampFile(ctx, new File([serializeProject(capsule())], "capsule.json"));
+    const { ctx, send } = openEditor(motif());
+    await stageStampFile(ctx, new File([serializeProject(motif())], "motif.json"));
     const draft = () => ctx.transient.getState().stampDraft!;
     const { rotateHandle } = getStampFrame(draft(), ctx.transient.getState().camera);
 

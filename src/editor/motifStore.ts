@@ -5,16 +5,17 @@ import type { ActionResult } from "./actionResult.ts";
 import type { StorageAdapter } from "./persistence.ts";
 
 /** A motif saved in the browser to be stamped again. */
-export interface Capsule {
+export interface Motif {
   readonly id: string;
   readonly name: string;
   readonly project: ProjectData;
 }
 
-export const CAPSULES_STORAGE_KEY = "celtifier:v2:capsules";
+/** Not renamed with the rest: a new key would orphan the libraries browsers already hold. */
+export const MOTIFS_STORAGE_KEY = "celtifier:v2:capsules";
 
-export interface CapsuleStoreState {
-  readonly capsules: readonly Capsule[];
+export interface MotifStoreState {
+  readonly motifs: readonly Motif[];
   /** Load the library kept in `storage` and keep later edits there; returns a warning when some of it is unreadable. */
   open: (storage: StorageAdapter | null) => string | null;
   save: (name: string, project: ProjectData) => ActionResult;
@@ -29,7 +30,7 @@ function errorMessage(err: unknown): string {
 function parseEntries(raw: string | null): unknown[] {
   const parsed: unknown = raw === null ? [] : JSON.parse(raw);
   if (!Array.isArray(parsed)) {
-    throw new Error("expected a list of capsules");
+    throw new Error("expected a list of motifs");
   }
   return parsed;
 }
@@ -47,8 +48,8 @@ function hasId(entry: unknown, id: string): entry is Record<string, unknown> {
   return typeof entry === "object" && entry !== null && "id" in entry && entry.id === id;
 }
 
-/** The readable capsules among `entries`. A capsule's project never changes, so `known` ones are not parsed again. */
-function readCapsules(entries: readonly unknown[], known: readonly Capsule[] = []): Capsule[] {
+/** The readable motifs among `entries`. A motif's project never changes, so `known` ones are not parsed again. */
+function readMotifs(entries: readonly unknown[], known: readonly Motif[] = []): Motif[] {
   const projects = new Map(known.map((c) => [c.id, c.project]));
   return entries.flatMap((entry) => {
     const { id, name, project } = (entry ?? {}) as Record<string, unknown>;
@@ -66,55 +67,55 @@ function readCapsules(entries: readonly unknown[], known: readonly Capsule[] = [
 function requireName(name: string): string {
   const trimmed = name.trim();
   if (trimmed === "") {
-    throw new Error("a capsule needs a name");
+    throw new Error("a motif needs a name");
   }
   return trimmed;
 }
 
 /** Not `crypto.randomUUID`, which is missing on plain-HTTP pages such as a dev server opened from a tablet. */
-function createCapsuleId(): string {
+function createMotifId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-/** Create the saved capsule library: apart from the document, so undo, import and reset leave it alone. */
-export function createCapsuleStore() {
-  return createStore<CapsuleStoreState>()((set, get) => {
+/** Create the saved motif library: apart from the document, so undo, import and reset leave it alone. */
+export function createMotifStore() {
+  return createStore<MotifStoreState>()((set, get) => {
     let storage: StorageAdapter | null = null;
 
-    /** Edits what storage holds now, not the loaded list, so another tab's capsules and unreadable entries survive. */
+    /** Edits what storage holds now, not the loaded list, so another tab's motifs and unreadable entries survive. */
     const edit = (change: (entries: readonly unknown[]) => readonly unknown[]): ActionResult => {
       try {
         if (storage === null) {
           throw new Error("browser storage is unavailable");
         }
-        const entries = change(entriesToEdit(storage.getItem(CAPSULES_STORAGE_KEY)));
-        storage.setItem(CAPSULES_STORAGE_KEY, JSON.stringify(entries));
-        set({ capsules: readCapsules(entries, get().capsules) });
+        const entries = change(entriesToEdit(storage.getItem(MOTIFS_STORAGE_KEY)));
+        storage.setItem(MOTIFS_STORAGE_KEY, JSON.stringify(entries));
+        set({ motifs: readMotifs(entries, get().motifs) });
         return { ok: true };
       } catch (err) {
-        return { ok: false, error: `Could not update saved capsules: ${errorMessage(err)}` };
+        return { ok: false, error: `Could not update saved motifs: ${errorMessage(err)}` };
       }
     };
 
     return {
-      capsules: [],
+      motifs: [],
 
       open: (nextStorage) => {
         storage = nextStorage;
         try {
-          const entries = parseEntries(storage?.getItem(CAPSULES_STORAGE_KEY) ?? null);
-          const capsules = readCapsules(entries);
-          set({ capsules });
-          const skipped = entries.length - capsules.length;
+          const entries = parseEntries(storage?.getItem(MOTIFS_STORAGE_KEY) ?? null);
+          const motifs = readMotifs(entries);
+          set({ motifs });
+          const skipped = entries.length - motifs.length;
           if (skipped === 0) {
             return null;
           }
           return skipped === 1
-            ? "1 saved capsule could not be read and was skipped."
-            : `${skipped} saved capsules could not be read and were skipped.`;
+            ? "1 saved motif could not be read and was skipped."
+            : `${skipped} saved motifs could not be read and were skipped.`;
         } catch (err) {
-          set({ capsules: [] });
-          return `Saved capsules could not be read (${errorMessage(err)}).`;
+          set({ motifs: [] });
+          return `Saved motifs could not be read (${errorMessage(err)}).`;
         }
       },
 
@@ -123,13 +124,13 @@ export function createCapsuleStore() {
           if (project.faces.length === 0) {
             throw new Error("the design has no faces");
           }
-          return [...entries, { id: createCapsuleId(), name: requireName(name), project: deserializeProject(project) }];
+          return [...entries, { id: createMotifId(), name: requireName(name), project: deserializeProject(project) }];
         }),
 
       rename: (id, name) =>
         edit((entries) => {
           if (!entries.some((entry) => hasId(entry, id))) {
-            throw new Error("this capsule is no longer saved");
+            throw new Error("this motif is no longer saved");
           }
           const nextName = requireName(name);
           return entries.map((entry) => (hasId(entry, id) ? { ...entry, name: nextName } : entry));
@@ -140,6 +141,6 @@ export function createCapsuleStore() {
   });
 }
 
-export type CapsuleStore = ReturnType<typeof createCapsuleStore>;
+export type MotifStore = ReturnType<typeof createMotifStore>;
 
-export const useCapsuleStore = createCapsuleStore();
+export const useMotifStore = createMotifStore();
