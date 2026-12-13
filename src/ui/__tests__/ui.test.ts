@@ -769,7 +769,7 @@ describe("ToolRail", () => {
   test("offers the Strand and Shape tools with their T and C shortcuts", () => {
     const html = renderToolRail(createEditorContext(createInitialProject()));
     expect(html).toContain('title="Strand: Strand widths, cuts and links [T]"');
-    expect(html).toContain('title="Shape: Bend and corner styles [C]"');
+    expect(html).toContain('title="Shape: Bend and corner styles, moving turns [C]"');
     expect(html).not.toContain("Vertex Corner");
   });
 
@@ -786,6 +786,22 @@ describe("ToolRail", () => {
     expect(pill).toMatch(/aria-pressed="true"[^>]*>Width</);
     expect(pill).toContain(">Cut</button>");
     expect(pill).toContain(">Link</button>");
+  });
+
+  test("the Shape tool offers Bend, Corner and Adjust, and Adjust has no brush styles", () => {
+    const ctx = createEditorContext(createInitialProject());
+    ctx.ui.getState().setActiveTool("shape");
+    const painting = renderToolRail(ctx);
+    const pill = painting.slice(painting.indexOf('aria-label="Shape mode"'));
+    expect(pill).toMatch(/aria-pressed="true"[^>]*>Bend</);
+    expect(pill).toContain(">Corner</button>");
+    expect(pill).toContain(">Adjust</button>");
+    expect(painting).toContain('aria-label="Bend brush style"');
+
+    ctx.ui.getState().setShapeMode("adjust");
+    const adjusting = renderToolRail(ctx);
+    expect(adjusting).toMatch(/aria-pressed="true"[^>]*>Adjust</);
+    expect(adjusting).not.toContain("brush style");
   });
 
   test("offers Finger drawing only after a pen has been used", () => {
@@ -975,22 +991,34 @@ describe("Inspector Ribbon, Bends & Corners and Appearance sections", () => {
     expect(interlacedHtml).toContain('value="0.35"');
   });
 
-  test("Reset painted shapes counts edge and vertex overrides", () => {
+  test("Reset shapes counts edge and vertex overrides", () => {
     const initial = createInitialProject();
     const corner = initial.vertices.find((v) => v.x === -200 && v.y === -150)!.id;
     const boundary: [string, string] = [initial.faces[0]!.vertexIds[0]!, initial.faces[0]!.vertexIds[1]!];
 
     const vertexOnly = createEditorContext(withProjectVertexCornerOverride(initial, corner, "bevel"));
     expect(renderWithLiveState(vertexOnly, createElement(BendsAndCornersSection, { ctx: vertexOnly }))).toContain(
-      "Reset painted shapes (1)",
+      "Reset shapes (1)",
     );
 
     const both = createEditorContext(
       withProjectCornerOverride(withProjectVertexCornerOverride(initial, corner, "sharp"), boundary, "round"),
     );
     expect(renderWithLiveState(both, createElement(BendsAndCornersSection, { ctx: both }))).toContain(
-      "Reset painted shapes (2)",
+      "Reset shapes (2)",
     );
+  });
+
+  test("Reset shapes is offered when moved turns are all there is to clear", () => {
+    const initial = createInitialProject();
+    const [a, b] = initial.faces[0]!.vertexIds;
+    const moved = createEditorContext({
+      ...initial,
+      turnPositions: [{ vertices: [a!, b!], side: "left", along: 0.1, inward: 0.2 }],
+    });
+    expect(renderWithLiveState(moved, createElement(BendsAndCornersSection, { ctx: moved }))).toContain("Reset shapes (1)");
+    const plain = createEditorContext(initial);
+    expect(renderWithLiveState(plain, createElement(BendsAndCornersSection, { ctx: plain }))).not.toContain("Reset shapes");
   });
 });
 

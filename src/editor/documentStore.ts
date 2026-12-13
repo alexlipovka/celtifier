@@ -23,7 +23,7 @@ import type {
 } from "../core/index.ts";
 import { FabricationOutlineCache } from "./fabricationCache.ts";
 import type { FabricationCacheOptions } from "./fabricationCache.ts";
-import { withMesh, withoutWidthOverrides } from "./projectEdits.ts";
+import { withMesh, withoutProjectTurnPositions, withoutWidthOverrides } from "./projectEdits.ts";
 import { KnotPipeline, createInitialProject } from "./pipeline.ts";
 import type { DerivedKnotState } from "./pipeline.ts";
 
@@ -45,7 +45,8 @@ export interface DocumentStoreState {
   setProjectStyle: (patch: Partial<ProjectStyle>) => void;
   setStrandColorOverride: (strandIndex: number, color: string | null) => void;
   setRibbonStroke: (patch: Partial<RibbonStrokeStyle>) => void;
-  resetAllCornerOverrides: () => void;
+  /** Clear every painted Bend and Corner style and put every moved turn back at rest. */
+  resetAllShapeOverrides: () => void;
   resetAllWidthOverrides: () => void;
   /** Flip edges so each mesh component carries one strand; returns the solver report (no step if no flips). */
   applySingleStrandSolver: () => SingleStrandResult;
@@ -160,11 +161,10 @@ export function createDocumentStore(initialProject?: ProjectData): DocumentStore
           resetAllWidthOverrides: (): void => {
             get().setProject(withoutWidthOverrides(get().project));
           },
-          resetAllCornerOverrides: (): void => {
-            const project = get().project;
-            if (project.cornerOverrides.length > 0 || (project.vertexCornerOverrides?.length ?? 0) > 0) {
-              get().setProject({ ...project, cornerOverrides: [], vertexCornerOverrides: [] });
-            }
+          resetAllShapeOverrides: (): void => {
+            const project = withoutProjectTurnPositions(get().project);
+            const hasStyles = project.cornerOverrides.length > 0 || (project.vertexCornerOverrides?.length ?? 0) > 0;
+            get().setProject(hasStyles ? { ...project, cornerOverrides: [], vertexCornerOverrides: [] } : project);
           },
           applySingleStrandSolver: (): SingleStrandResult => joinStrands(() => undefined),
           openSeamDoors: (): SingleStrandResult =>

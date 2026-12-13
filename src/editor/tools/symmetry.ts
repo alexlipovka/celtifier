@@ -359,6 +359,44 @@ export function findSymmetricPasses(
   });
 }
 
+/** A turn matching another under a symmetry; a mirrored one has its distance along the edge negated. */
+export interface SymmetricTurn {
+  readonly halfEdgeId: string;
+  readonly isMirrored: boolean;
+}
+
+/** The turn on the side of `halfEdgeId`, then its distinct symmetric images; `isOnAxis` when it mirrors onto itself. */
+export function findSymmetricTurns(
+  mesh: HalfEdgeMesh,
+  halfEdgeId: string,
+  config: SymmetryConfig,
+  tolerance: number,
+): { readonly turns: readonly SymmetricTurn[]; readonly isOnAxis: boolean } {
+  const from = mesh.requireVertex(mesh.requireHalfEdge(halfEdgeId).origin);
+  const to = mesh.getHalfEdgeDest(halfEdgeId);
+  const turns: SymmetricTurn[] = [{ halfEdgeId, isMirrored: false }];
+  let isOnAxis = false;
+  for (const transform of getSymmetryTransforms(config)) {
+    const a = findVertexNear(mesh, transform.apply(from), tolerance);
+    const b = findVertexNear(mesh, transform.apply(to), tolerance);
+    if (a === null || b === null || a.id === b.id) {
+      continue;
+    }
+    // A reflection turns the face over, so the image of the turn is on the half-edge running the other way.
+    const isMirrored = transform.kind === "reflection";
+    const image = isMirrored ? mesh.findHalfEdgeBetween(b.id, a.id) : mesh.findHalfEdgeBetween(a.id, b.id);
+    if (image === null || image.face === null) {
+      continue;
+    }
+    if (image.id === halfEdgeId) {
+      isOnAxis ||= isMirrored;
+    } else if (!turns.some((turn) => turn.halfEdgeId === image.id)) {
+      turns.push({ halfEdgeId: image.id, isMirrored });
+    }
+  }
+  return { turns, isOnAxis };
+}
+
 /**
  * Symmetric interior `"cross"` partners of `edgeId` across all transforms in `config`.
  * Crossing chirality is preserved across all symmetry partners (both rotations and reflections)

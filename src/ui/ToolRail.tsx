@@ -45,7 +45,7 @@ const TOOL_ITEMS: readonly ToolItem[] = [
   { id: "sketch", label: "Sketch", shortcut: "S", hint: "Draw strokes that become crossings", Icon: SketchIcon },
   { id: "breakline", label: "Breakline", shortcut: "B", hint: "Set where strands cross or turn back", Icon: BreaklineIcon },
   { id: "strand", label: "Strand", shortcut: "T", hint: "Strand widths, cuts and links", Icon: StrandIcon },
-  { id: "shape", label: "Shape", shortcut: "C", hint: "Bend and corner styles", Icon: ShapeIcon },
+  { id: "shape", label: "Shape", shortcut: "C", hint: "Bend and corner styles, moving turns", Icon: ShapeIcon },
   { id: "deleteFace", label: "Delete Face", shortcut: "X", hint: "Remove faces from the mesh", Icon: DeleteFaceIcon },
   { id: "extrude", label: "Extrude", shortcut: "E", hint: "Pull new faces out of a boundary edge", Icon: ExtrudeIcon },
   { id: "pan", label: "Pan", shortcut: "H", hint: "Move the view", Icon: PanIcon },
@@ -85,6 +85,7 @@ const STRAND_MODES: readonly ModeOption<StrandMode>[] = [
 const SHAPE_MODES: readonly ModeOption<ShapeMode>[] = [
   { id: "edge", label: "Bend", title: "How a strand turns back along a wall edge" },
   { id: "vertex", label: "Corner", title: "How a strand turns where two walls meet at a vertex" },
+  { id: "adjust", label: "Adjust", title: "Drag the handle of a turn to move where the strand turns" },
 ];
 
 interface ModePillProps<T extends string> {

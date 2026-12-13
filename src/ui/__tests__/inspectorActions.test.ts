@@ -6,7 +6,7 @@ import {
   canMakeSingleStrand,
   centerSymmetryOnMesh,
   closeSeamDoors,
-  countCornerOverrides,
+  countShapeOverrides,
   findStrandIndex,
   fitRibbonWidthToMesh,
   hasSeams,
@@ -88,9 +88,9 @@ describe("inspector actions", () => {
     expect(origin.y).toBeCloseTo(50, 6);
   });
 
-  test("countCornerOverrides counts edge and vertex corner overrides together", () => {
+  test("countShapeOverrides counts edge and vertex corner overrides together", () => {
     const project = createInitialProject();
-    expect(countCornerOverrides(project)).toBe(0);
+    expect(countShapeOverrides(project)).toBe(0);
     const [a, b, c] = project.vertices;
     const styled = {
       ...project,
@@ -100,8 +100,8 @@ describe("inspector actions", () => {
         { vertexId: c!.id, cornerStyle: "pike" as const },
       ],
     };
-    expect(countCornerOverrides(styled)).toBe(3);
-    expect(countCornerOverrides({ ...styled, vertexCornerOverrides: undefined })).toBe(1);
+    expect(countShapeOverrides(styled)).toBe(3);
+    expect(countShapeOverrides({ ...styled, vertexCornerOverrides: undefined })).toBe(1);
   });
 });
 

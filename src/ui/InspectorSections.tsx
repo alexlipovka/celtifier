@@ -48,7 +48,7 @@ import {
 } from "./cornerStyleOptions.ts";
 import {
   centerSymmetryOnMesh,
-  countCornerOverrides,
+  countShapeOverrides,
   findStrandIndex,
   fitRibbonWidthToMesh,
   hasCatsEars,
@@ -181,7 +181,7 @@ export function RibbonSection({ ctx }: SectionProps) {
 /** Project-wide styles for where a strand turns back: along a wall edge (Bend) and at a wall vertex (Corner). */
 export function BendsAndCornersSection({ ctx }: SectionProps) {
   const ribbon = useStore(ctx.doc, (s) => s.project.ribbon);
-  const overrideCount = useStore(ctx.doc, (s) => countCornerOverrides(s.project));
+  const overrideCount = useStore(ctx.doc, (s) => countShapeOverrides(s.project));
   const hasEars = useStore(ctx.doc, (s) => hasCatsEars(s.project));
   const tx = useSliderTransaction(ctx);
 
@@ -227,10 +227,10 @@ export function BendsAndCornersSection({ ctx }: SectionProps) {
         <button
           type="button"
           className="studio-btn studio-btn-subtle studio-btn-block"
-          title="Clear every bend and corner painted with the Shape tool"
-          onClick={() => ctx.doc.getState().resetAllCornerOverrides()}
+          title="Clear every bend and corner painted with the Shape tool, and put every moved turn back"
+          onClick={() => ctx.doc.getState().resetAllShapeOverrides()}
         >
-          Reset painted shapes ({overrideCount})
+          Reset shapes ({overrideCount})
         </button>
       )}
     </InspectorSection>

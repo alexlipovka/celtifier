@@ -169,7 +169,7 @@ describe("Seam 2 Phase 3 — styling, corners and caching", () => {
     click(controller, { x: -50, y: -100 }); // D2: four boundary edges at once
     expect(ctx.doc.getState().project.cornerOverrides).toHaveLength(4);
     const depth = undoDepth(ctx);
-    ctx.doc.getState().resetAllCornerOverrides();
+    ctx.doc.getState().resetAllShapeOverrides();
     expect(ctx.doc.getState().project.cornerOverrides).toEqual([]);
     expect(undoDepth(ctx)).toBe(depth + 1);
   });

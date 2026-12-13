@@ -106,7 +106,7 @@ describe("Seam 2 E2E — Shield Knot built with the Corner and Vertex Corner too
     doc().undo();
     expect(doc().project.vertexCornerOverrides).toHaveLength(4);
 
-    doc().resetAllCornerOverrides();
+    doc().resetAllShapeOverrides();
     expect(doc().project.cornerOverrides).toHaveLength(0);
     expect(doc().project.vertexCornerOverrides).toHaveLength(0);
     expect(splitCorners(ctx)).toBe(8);

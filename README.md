@@ -31,7 +31,7 @@ bun start    # serve in production mode
 | Sketch | `S` | Draw a planar graph with freehand or straight strokes, or erase them; each stroke is one crossing |
 | Breakline | `B` | Paint edge states (toggle, wall, cross, straight) and flip which strand of a crossing goes over |
 | Strand | `T` | Paint the width of a strand, cut it at a boundary edge, or link two boundary edges |
-| Shape | `C` | Paint how strands turn back: a *Bend* style on a wall edge, or a *Corner* style at a vertex |
+| Shape | `C` | Paint how strands turn back: a *Bend* style on a wall edge, or a *Corner* style at a vertex. *Adjust* drags the point where a strand turns |
 | Delete Face | `X` | Remove faces |
 | Extrude | `E` | Pull new faces out of boundary edges, optionally locked to the edge normal |
 | Pan | `H` | Pan the canvas (or hold `Space`) |
@@ -53,10 +53,12 @@ Other shortcuts: `F` fit to view, `M` toggle mesh overlay, `G` toggle grid, `Ctr
 **Knot styling**
 - Ribbon width, gap and tension, with per-strand widths at each crossing; Solid, Outlined, Double or Interlaced ribbons.
 - Bend styles for wall edges (Round, Sharp, Pike, Pinched, Arc) and Corner styles for wall vertices (Round, Sharp, Pike, Pinched, Bevel, Cat's Ear), each set project-wide or painted with the Shape tool, plus a line join for outlines. *Cat's Ear*, for corners between two walls, sharpens only the outer outline of the ribbon; **Ear Reach** sets how far its tip reaches toward the vertex.
+- Moved turns: the Shape tool's *Adjust* mode puts a handle on every turn at an uncut wall or boundary edge. Drag it to move where the strand turns, inside its own face or, on a boundary edge, up to one edge length outside it. The Bend style still shapes the turn around the handle, and the mesh and the weave do not change. The handle snaps to the line straight out from the middle of the edge and to the turn's rest position; `Shift` turns snapping off, `Esc` cancels the drag and a double-click puts the turn back. With symmetry on, matching turns move together.
+- **Reset shapes** button: clears every painted Bend and Corner style and puts every moved turn back.
 - Strand palettes, per-strand colors, ink and background colors, and a Theme menu: match the device, light or dark.
 - **Make Single Strand** button: flips edges until the knot is one continuous strand.
 - **Open doors** / **Close doors** buttons, on projects with welded seams: join the pieces through their seams only, or wall the seams up again.
-- **Fit Width** button: sets the widest ribbon that clears mesh vertices and neighbouring strands, taking strand widths into account, and rings the spot that limits it.
+- **Fit Width** button: sets the widest ribbon that clears mesh vertices and neighbouring strands, taking strand widths into account, and rings the spot that limits it. It ignores an end vertex of a moved turn's edge only when the turn moved nearer to it.
 
 **3D view**: Extrudes the knot with Flat, Bevel, Dome or Tube profiles, a raised weave at crossings, and an optional baseplate (silhouette, rectangle or circle).
 

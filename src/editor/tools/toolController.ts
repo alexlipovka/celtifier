@@ -51,6 +51,8 @@ import {
   SYMMETRY_GIZMO_PICK_RADIUS_PX,
 } from "./symmetryGizmo.ts";
 import { pickLinkEdge } from "./strandLinks.ts";
+import { TURN_HANDLE_PICK_RADIUS_PX, TurnAdjustTool } from "./turnAdjust.ts";
+import type { TurnPointerOptions } from "./turnAdjust.ts";
 import {
   addSymmetricFaces,
   EXACT_WELD_TOLERANCE,
@@ -336,9 +338,12 @@ export class EditorToolController {
   private dragBaseProject: ProjectData | null = null;
   private pendingStrandClick: PendingStrandClick | null = null;
   private linkPressed = false;
+  private readonly turnAdjust: TurnAdjustTool;
 
-  constructor(ctx: EditorContext) {
+  /** `now` gives the time in milliseconds: two presses on a turn's handle close in time reset it. */
+  constructor(ctx: EditorContext, now: () => number = () => performance.now()) {
     this.ctx = ctx;
+    this.turnAdjust = new TurnAdjustTool(ctx, now);
   }
 
   onPointerDown(screenPt: Vec2, modifiers: PointerModifiers = {}): void {
@@ -465,6 +470,13 @@ export class EditorToolController {
       case "strand":
       case "shape":
       case "deleteFace": {
+        if (tool === "shape" && this.ctx.ui.getState().shapeMode === "adjust") {
+          return {
+            down: (screenPt, worldPt, modifiers) => this.turnAdjust.down(screenPt, worldPt, this.turnOptions(modifiers)),
+            move: (screenPt, worldPt, modifiers) => this.turnAdjust.move(screenPt, worldPt, this.turnOptions(modifiers)),
+            up: () => this.turnAdjust.up(),
+          };
+        }
         const kind = getPaintTarget(this.ctx.ui.getState())!;
         if (kind === "link") {
           return {
@@ -500,7 +512,18 @@ export class EditorToolController {
       hoveredFaceId: null,
       hoveredStrandId: null,
       hoveredPassId: null,
+      hoveredTurnId: null,
     });
+  }
+
+  private turnOptions(modifiers: PointerModifiers): TurnPointerOptions {
+    return {
+      pickRadiusPx: pickRadiusPx(TURN_HANDLE_PICK_RADIUS_PX, modifiers),
+      dragThresholdPx: pickRadiusPx(CLICK_DRAG_THRESHOLD_PX, modifiers),
+      isSnapping: modifiers.shiftKey !== true,
+      symmetry: this.getSymmetry(),
+      symmetryTolerance: this.getSymmetryTolerance(),
+    };
   }
 
   /** Step the document history; while a face is being drawn, undo takes back its last corner and redo does nothing. */
@@ -615,6 +638,7 @@ export class EditorToolController {
     this.dragStartMesh = null;
     this.dragBaseProject = null;
     this.pendingStrandClick = null;
+    this.turnAdjust.cancel();
     const transient = this.ctx.transient.getState();
     const { coonsDraft, stampDraft } = transient;
     transient.resetTransientInteractions();
