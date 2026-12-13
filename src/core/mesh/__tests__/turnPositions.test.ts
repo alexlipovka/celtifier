@@ -137,4 +137,61 @@ describe("HalfEdgeMesh: moved turns", () => {
     mesh.setEdgeState(side.edge, "wall");
     expect(mesh.getTurnPosition(side.id)).toBeUndefined();
   });
+  test("a face added onto a boundary edge that stays a wall keeps the position on the existing side", () => {
+    const mesh = pairMesh();
+    const [left, right] = middleSides(mesh);
+    mesh.setEdgeState(left.edge, "wall");
+    const rightFace = mesh.getFaceVertices(right.face!).map((v) => ({ ...v }));
+    mesh.deleteFace(right.face!);
+    expect(mesh.isBoundaryEdge(left.edge)).toBe(true);
+    mesh.setTurnPosition(left.id, { along: 0.1, inward: -0.4 });
+
+    mesh.addFace(rightFace.map((v) => mesh.addVertex({ x: v.x, y: v.y }, 0, v.id).id));
+    expect(mesh.isBoundaryEdge(left.edge)).toBe(false);
+    expect(mesh.getEffectiveEdgeState(left.edge)).toBe("wall");
+    expect(mesh.getTurnPosition(left.id)).toEqual({ along: 0.1, inward: -0.4 });
+    expect(mesh.getTurnPosition(right.id)).toBeUndefined();
+  });
+
+  test("removing a vertex or an edge with its faces clears their positions and keeps the others", () => {
+    const walled = (): HalfEdgeMesh => {
+      const mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 200, height: 200 });
+      for (const edge of mesh.getEdges()) {
+        if (!mesh.isBoundaryEdge(edge.id)) {
+          mesh.setEdgeState(edge.id, "wall");
+        }
+      }
+      for (const he of mesh.getHalfEdges()) {
+        if (he.face !== null) {
+          mesh.setTurnPosition(he.id, { along: 0.1, inward: 0.2 });
+        }
+      }
+      return mesh;
+    };
+    const faceAt = (mesh: HalfEdgeMesh, x: number, y: number): string =>
+      mesh.getFaces().find((face) => Math.hypot(mesh.getFaceCentroid(face.id).x - x, mesh.getFaceCentroid(face.id).y - y) < 1e-6)!.id;
+    /** For each stored position, the face on its side; "none" for one left behind on a side without a face. */
+    const moved = (mesh: HalfEdgeMesh): string[] =>
+      mesh
+        .getHalfEdges()
+        .filter((he) => mesh.getTurnPosition(he.id) !== undefined)
+        .map((he) => he.face ?? "none")
+        .sort();
+    const fourOf = (faceId: string): string[] => [faceId, faceId, faceId, faceId];
+
+    // The corner vertex goes with its only face.
+    const corner = walled();
+    const others = [faceAt(corner, 150, 50), faceAt(corner, 50, 150), faceAt(corner, 150, 150)];
+    corner.deleteFace(faceAt(corner, 50, 50));
+    expect(corner.getVertices().some((v) => v.x === 0 && v.y === 0)).toBe(false);
+    expect(moved(corner)).toEqual(others.flatMap(fourOf).sort());
+
+    // The wall between the top cells goes with both of them.
+    const wall = walled();
+    const below = [faceAt(wall, 50, 150), faceAt(wall, 150, 150)];
+    wall.deleteFace(faceAt(wall, 50, 50));
+    wall.deleteFace(faceAt(wall, 150, 50));
+    expect(wall.getVertices().some((v) => v.x === 100 && v.y === 0)).toBe(false);
+    expect(moved(wall)).toEqual(below.flatMap(fourOf).sort());
+  });
 });
