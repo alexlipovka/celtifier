@@ -8,3 +8,4 @@ export * from "./extrude.ts";
 export * from "./symmetryGizmo.ts";
 export * from "./coonsStaging.ts";
 export * from "./stampStaging.ts";
+export * from "./groupMove.ts";

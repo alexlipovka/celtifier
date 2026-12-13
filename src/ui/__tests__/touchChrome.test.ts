@@ -21,7 +21,7 @@ describe("input-aware status hints", () => {
 
   test("2D tool hints name taps and on-screen buttons instead of clicks and keys for touch", () => {
     const base = { drawMode: "quad", breaklineMode: "toggle", pinnedStrandId: null, input: "touch" } as const;
-    expect(getToolHint({ ...base, activeTool: "select" })).toBe("Drag vertices · Tap strand to pin");
+    expect(getToolHint({ ...base, activeTool: "select" })).toBe("Drag vertices · Drag a box to select · Tap strand to pin");
     expect(getToolHint({ ...base, activeTool: "select", pinnedStrandId: "s0" })).toBe(
       "Drag vertices to reshape · Unpin clears the pin",
     );
@@ -82,10 +82,10 @@ describe("input-aware status hints", () => {
     });
     const hint = (touchToolDrag: boolean) =>
       resolveStatusReadout(ctx.ui.getState(), ctx.transient.getState(), touchToolDrag).hintText;
-    expect(hint(true)).toBe("Drag vertices · Tap strand to pin · + finger: snap angle");
-    expect(hint(false)).toBe("Drag vertices · Tap strand to pin");
+    expect(hint(true)).toBe("Drag vertices · Drag a box to select · Tap strand to pin · + finger: snap angle");
+    expect(hint(false)).toBe("Drag vertices · Drag a box to select · Tap strand to pin");
     expect(resolveStatusReadout(ctx.ui.getState(), ctx.transient.getState()).hintText).toBe(
-      "Drag vertices · Tap strand to pin",
+      "Drag vertices · Drag a box to select · Tap strand to pin",
     );
   });
 

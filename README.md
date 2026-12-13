@@ -26,7 +26,7 @@ bun start    # serve in production mode
 
 | Tool | Key | What it does |
 | --- | --- | --- |
-| Select | `V` | Select and drag vertices; with symmetry on, move the symmetry gizmo |
+| Select | `V` | Drag vertices, or drag a box to select several and move them together; with symmetry on, move the symmetry gizmo |
 | Draw | `D` | Add faces, as quads or free polygons, snapped to existing vertices |
 | Sketch | `S` | Draw a planar graph with freehand or straight strokes, or erase them; each stroke is one crossing |
 | Breakline | `B` | Paint edge states (toggle, wall, cross, straight) and flip which strand of a crossing goes over |

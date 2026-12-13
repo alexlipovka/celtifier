@@ -34,6 +34,12 @@ export interface VertexDragState {
   readonly mergeTargetId: string | null;
 }
 
+/** The selection rectangle being dragged with Select, in world coordinates. */
+export interface MarqueeState {
+  readonly start: Vec2;
+  readonly end: Vec2;
+}
+
 export interface DrawDraftPoint {
   readonly position: Vec2;
   readonly snappedVertexId: string | null;
@@ -183,6 +189,9 @@ export interface TransientStoreState extends HoverState {
   readonly pointerScreen: Vec2 | null;
   readonly pointerWorld: Vec2 | null;
   readonly vertexDrag: VertexDragState | null;
+  /** Vertices picked with Select, which drag together; ids may be stale after an undo. */
+  readonly selectedVertexIds: readonly string[];
+  readonly marquee: MarqueeState | null;
   readonly drawDraft: DrawDraftState;
   readonly sketchDraft: SketchDraftState | null;
   readonly brushStroke: BrushStrokeState | null;
@@ -206,6 +215,8 @@ export interface TransientStoreState extends HoverState {
   setHover: (patch: Partial<HoverState>) => void;
   clearHover: () => void;
   setVertexDrag: (vertexDrag: VertexDragState | null) => void;
+  setSelectedVertexIds: (selectedVertexIds: readonly string[]) => void;
+  setMarquee: (marquee: MarqueeState | null) => void;
   setDrawDraft: (drawDraft: DrawDraftState) => void;
   resetDrawDraft: () => void;
   setSketchDraft: (sketchDraft: SketchDraftState | null) => void;
@@ -292,6 +303,8 @@ export function createTransientStore() {
     hoveredStrandId: null,
     hoveredPassId: null,
     vertexDrag: null,
+    selectedVertexIds: [],
+    marquee: null,
     drawDraft: createEmptyDrawDraft(),
     sketchDraft: null,
     brushStroke: null,
@@ -322,6 +335,8 @@ export function createTransientStore() {
         hoveredPassId: null,
       }),
     setVertexDrag: (vertexDrag) => set({ vertexDrag }),
+    setSelectedVertexIds: (selectedVertexIds) => set({ selectedVertexIds }),
+    setMarquee: (marquee) => set({ marquee }),
     setDrawDraft: (drawDraft) => set({ drawDraft }),
     resetDrawDraft: () => set({ drawDraft: createEmptyDrawDraft() }),
     setSketchDraft: (sketchDraft) => set({ sketchDraft }),
@@ -343,6 +358,8 @@ export function createTransientStore() {
         hoveredStrandId: null,
         hoveredPassId: null,
         vertexDrag: null,
+        selectedVertexIds: [],
+        marquee: null,
         drawDraft: createEmptyDrawDraft(),
         sketchDraft: null,
         brushStroke: null,
