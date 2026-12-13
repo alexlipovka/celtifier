@@ -100,7 +100,7 @@ The **Draw** tool (`D`) adds faces one at a time, as **Quad** or free **Polygon*
 
 | Tool | Key | Modes | Use it to |
 | --- | --- | --- | --- |
-| Select | `V` | | Drag vertices. Drag a box over empty space to select several, then drag any one of them to move them all; `Shift` adds a box or toggles one vertex, `Esc` or a click on empty space deselects. `Delete` removes the faces whose corners are all selected. Click a strand to pin it, which shows its colour swatch in the inspector. With symmetry on, move the symmetry gizmo |
+| Select | `V` | | Drag vertices; dropping one onto another merges them, and onto the other end of an edge collapses that edge. Click a vertex to select it, or drag a box over empty space to select several, then drag any one of them to move them all; `Shift` adds a box or toggles one vertex, `Esc` or a click on empty space deselects. `Delete` removes the faces whose corners are all selected, and removes each other selected vertex: the faces around it merge into one, or are removed when they cannot merge into a strictly convex face. Click a strand to pin it, which shows its colour swatch in the inspector. With symmetry on, move the symmetry gizmo |
 | Draw | `D` | Quad, Polygon | Add faces |
 | Sketch | `S` | Freehand, Line, Erase | Draw a graph whose strokes become crossings |
 | Breakline | `B` | Toggle, Wall, Cross, Straight, Flip | Set edge states, or flip which strand goes over |

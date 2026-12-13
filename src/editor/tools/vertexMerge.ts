@@ -12,17 +12,21 @@ import { withMesh } from "../projectEdits.ts";
 /** How close a dragged vertex must land on a snapped vertex (in world units) to merge with it. */
 const MERGE_EPSILON = 1e-6;
 
-export function faceNeighborIds(mesh: HalfEdgeMesh, vertexId: string): Set<string> {
+/** Vertices sharing a face but no edge with `vertexId`: merging into one would fold the face onto itself. */
+export function faceDiagonalIds(mesh: HalfEdgeMesh, vertexId: string): Set<string> {
   const ids = new Set<string>();
   for (const he of mesh.getVertexHalfEdges(vertexId)) {
     if (he.face === null) {
       continue;
     }
-    for (const v of mesh.getFaceVertices(he.face)) {
-      if (v.id !== vertexId) {
+    const corners = mesh.getFaceVertices(he.face);
+    const at = corners.findIndex((v) => v.id === vertexId);
+    corners.forEach((v, i) => {
+      const gap = Math.abs(i - at);
+      if (gap > 1 && gap < corners.length - 1) {
         ids.add(v.id);
       }
-    }
+    });
   }
   return ids;
 }
@@ -34,11 +38,11 @@ function findMergeTarget(
   tolerance: number,
   movers: ReadonlySet<string>,
 ): string | null {
-  const neighbors = faceNeighborIds(mesh, moverId);
+  const diagonals = faceDiagonalIds(mesh, moverId);
   let best: string | null = null;
   let bestDist = tolerance;
   for (const v of mesh.getVertices()) {
-    if (movers.has(v.id) || neighbors.has(v.id)) {
+    if (movers.has(v.id) || diagonals.has(v.id)) {
       continue;
     }
     const d = dist(v, pos);
@@ -108,20 +112,34 @@ function keptFirst<T>(entries: readonly T[], isRemapped: (entry: T) => boolean):
 }
 
 /**
- * `project` with each vertex in `merges` replaced by its target; overrides follow their vertices or are
- * dropped when they no longer apply. Throws when a face collapses or the merged mesh is invalid.
+ * `project` with each vertex in `merges` replaced by its target. Merging the ends of an edge collapses it: its
+ * faces lose a corner and its triangles are removed. Throws when a face folds onto itself or the mesh is invalid.
  */
 export function withMergedVertices(project: ProjectData, merges: ReadonlyMap<string, string>): ProjectData {
-  const faces = project.faces.map((face) => {
-    const vertexIds = face.vertexIds.map((id) => merges.get(id) ?? id);
+  const faces = project.faces.flatMap((face) => {
+    const remapped = face.vertexIds.map((id) => merges.get(id) ?? id);
+    const vertexIds = remapped.filter((id, i) => id !== remapped[(i + 1) % remapped.length]);
     if (new Set(vertexIds).size !== vertexIds.length) {
-      throw new Error(`Merging collapses face "${face.id}"`);
+      throw new Error(`Merging folds face "${face.id}" onto itself`);
     }
-    return { id: face.id, vertexIds };
+    return vertexIds.length < 3 ? [] : [{ id: face.id, vertexIds }];
   });
+  return withRebuiltFaces(project, faces, merges);
+}
+
+/**
+ * `project` over `faces` instead of its own, with the vertices in `merges` replaced by their targets.
+ * Overrides follow their vertices or are dropped when they no longer apply. Throws when the mesh is invalid.
+ */
+export function withRebuiltFaces(
+  project: ProjectData,
+  faces: ProjectData["faces"],
+  merges: ReadonlyMap<string, string> = new Map(),
+): ProjectData {
+  const used = new Set(faces.flatMap((f) => f.vertexIds));
   const mesh = projectDataToMesh({
     ...project,
-    vertices: project.vertices.filter((v) => !merges.has(v.id)),
+    vertices: project.vertices.filter((v) => used.has(v.id)),
     faces,
     edgeStates: [],
     cornerOverrides: [],

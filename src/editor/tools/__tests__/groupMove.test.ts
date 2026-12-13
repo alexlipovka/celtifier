@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { DEFAULT_RIBBON_PARAMS, HalfEdgeMesh, meshToProjectData } from "../../../core/index.ts";
 import type { Vec2 } from "../../../core/index.ts";
+import { createEditorContext } from "../../index.ts";
 import type { EditorContext } from "../../index.ts";
-import type { EditorToolController } from "../toolController.ts";
+import { EditorToolController } from "../toolController.ts";
 import { click, makeGridContext } from "./toolTestFixtures.ts";
 
 /** A 1x3 grid of 100-unit cells on (0, 0)-(300, 100), with Select active. */
@@ -133,13 +135,47 @@ describe("Select tool: deleting a selection", () => {
     expect(ctx.doc.getState().project).toBe(before);
   });
 
-  test("with no face fully selected it only warns", () => {
+  test("a click selects a vertex, and Delete cuts that corner off its face", () => {
     const { ctx, controller } = makeSelectContext();
-    const before = ctx.doc.getState().project;
-    drag(controller, { x: 250, y: -50 }, { x: 350, y: 150 });
+    click(controller, { x: 300, y: 0 });
+    expect(selectedOf(ctx)).toHaveLength(1);
+    controller.onKeyDown("Delete");
+    const after = ctx.doc.getState().project;
+    expect(after.faces.map((f) => f.vertexIds.length).sort()).toEqual([3, 4, 4]);
+    expect(after.vertices).toHaveLength(7);
+    expect(selectedOf(ctx)).toEqual([]);
+    expect(ctx.doc.temporal.getState().pastStates).toHaveLength(1);
+  });
+
+  test("Delete merges the faces around a vertex into one", () => {
+    const mesh = new HalfEdgeMesh();
+    const center = mesh.addVertex({ x: 0, y: 0 }, 0, "center").id;
+    const rim = [0, 1, 2, 3, 4, 5].map((i) => {
+      const angle = (i * Math.PI) / 3;
+      return mesh.addVertex({ x: Math.round(100 * Math.cos(angle)), y: Math.round(100 * Math.sin(angle)) }, 0, `r${i}`).id;
+    });
+    rim.forEach((id, i) => mesh.addFace([center, id, rim[(i + 1) % 6]!], `f${i}`));
+    mesh.setEdgeState(mesh.findEdgeBetween("center", "r0")!.id, "wall");
+    const ctx = createEditorContext(meshToProjectData(mesh, DEFAULT_RIBBON_PARAMS));
+    const controller = new EditorToolController(ctx);
+    ctx.ui.getState().setActiveTool("select");
+
+    click(controller, { x: 0, y: 0 });
+    controller.onKeyDown("Delete");
+
+    const after = ctx.doc.getState().project;
+    expect(after.faces).toHaveLength(1);
+    expect([...after.faces[0]!.vertexIds].sort()).toEqual(rim);
+    expect(after.vertices).toHaveLength(6);
+    expect(after.edgeStates).toEqual([]);
+  });
+
+  test("Delete removes the faces around a vertex when their merged outline is not strictly convex", () => {
+    const { ctx, controller } = makeSelectContext();
+    click(controller, { x: 100, y: 0 });
     controller.onKeyDown("Backspace");
-    expect(ctx.doc.getState().project).toBe(before);
-    expect(ctx.ui.getState().warningMessage).toContain("Nothing to delete");
-    expect(selectedOf(ctx)).toHaveLength(2);
+    const after = ctx.doc.getState().project;
+    expect(after.faces).toHaveLength(1);
+    expect(after.vertices.map((v) => v.x).sort()).toEqual([200, 200, 300, 300]);
   });
 });
