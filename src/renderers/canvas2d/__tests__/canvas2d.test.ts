@@ -403,6 +403,27 @@ describe("Canvas2DRenderer", () => {
     renderer.dispose();
   });
 
+  test("a hidden knot layer hides its mesh and other helper geometry too", () => {
+    const ctx = createEditorContext(createInitialProject());
+    ctx.ui.getState().setShowGrid(false);
+    const { canvas, calls } = createMockCanvas(800, 600);
+    const renderer = new Canvas2DRenderer(canvas, ctx);
+    const drawn = () => {
+      calls.length = 0;
+      renderer.renderNow();
+      return calls.filter((c) => c.op === "stroke" || c.op === "fill");
+    };
+    expect(drawn().length).toBeGreaterThan(0);
+
+    const setVisible = (visible: boolean) =>
+      ctx.doc.getState().setDocument(withLayerProps(ctx.doc.getState().document, "knot-1", { visible }));
+    setVisible(false);
+    expect(drawn()).toHaveLength(0);
+    setVisible(true);
+    expect(drawn().length).toBeGreaterThan(0);
+    renderer.dispose();
+  });
+
   test("renders background, camera transform, two-pass knot ribbons, and coalesces rAF repaints", async () => {
     const rafQueue: FrameRequestCallback[] = [];
     const origRaf = globalThis.requestAnimationFrame;

@@ -1529,8 +1529,10 @@ export class Canvas2DRenderer {
     const { coonsDraft, stampDraft } = transient;
     // Symmetry is suspended while a Coons Patch or stamp is staged.
     const symmetryActive = ui.symmetry.mode !== "off" && !isStaging(transient);
+    // A hidden layer hides its helper geometry with it; feedback of a gesture in progress stays.
+    const helpersShown = getEditedKnotLayer(doc.document).visible;
 
-    if (ui.showFabricationOutlines && coonsDraft === null) {
+    if (helpersShown && ui.showFabricationOutlines && coonsDraft === null) {
       drawFabricationOutlines(ctx2d, doc.getFabricationOutlines(), camera.zoom, overlayPalette);
     }
 
@@ -1538,32 +1540,34 @@ export class Canvas2DRenderer {
       drawSymmetryAxes(ctx2d, ui.symmetry, viewBounds, camera.zoom, overlayPalette);
     }
 
-    if (ui.showMeshOverlay) {
+    if (helpersShown && ui.showMeshOverlay) {
       drawMeshOverlay(ctx2d, derived.mesh, camera.zoom, transient, overlayPalette);
     }
-    const turnHandles = getTurnHandleMarkers(derived, ui, transient);
-    if (shouldShowCornerIndicators(ui)) {
+    const turnHandles = helpersShown ? getTurnHandleMarkers(derived, ui, transient) : [];
+    if (helpersShown && shouldShowCornerIndicators(ui)) {
       const withGlyphs = turnHandles.length === 0;
       drawCornerIndicators(ctx2d, derived.mesh, camera.zoom, overlayPalette, colors.backgroundColor, withGlyphs);
       drawVertexCornerIndicators(ctx2d, derived.mesh, camera.zoom, overlayPalette, colors.backgroundColor);
     }
     drawTurnHandles(ctx2d, turnHandles, camera.zoom, transient.lastPointerType, overlayPalette, colors.backgroundColor);
-    drawVertexCornerHover(ctx2d, derived.mesh, camera.zoom, ui, transient, overlayPalette);
-    drawPassHover(ctx2d, derived, camera.zoom, ui, transient, overlayPalette);
+    if (helpersShown) {
+      drawVertexCornerHover(ctx2d, derived.mesh, camera.zoom, ui, transient, overlayPalette);
+      drawPassHover(ctx2d, derived, camera.zoom, ui, transient, overlayPalette);
+    }
 
-    if (ui.showTaitGraph && coonsDraft === null) {
+    if (helpersShown && ui.showTaitGraph && coonsDraft === null) {
       drawTaitGraphOverlay(ctx2d, derived.invariants, camera.zoom, overlayPalette);
     }
-    if (ui.showRedundantCrossings && coonsDraft === null) {
+    if (helpersShown && ui.showRedundantCrossings && coonsDraft === null) {
       drawRedundantCrossingsOverlay(ctx2d, derived.mesh, derived.invariants, camera.zoom, overlayPalette);
     }
 
-    const widthPinch = getVisibleWidthPinch(transient, derived);
+    const widthPinch = helpersShown ? getVisibleWidthPinch(transient, derived) : null;
     if (widthPinch !== null && coonsDraft === null) {
       drawWidthPinch(ctx2d, widthPinch, camera.zoom, colors.backgroundColor);
     }
 
-    if (coonsDraft === null) {
+    if (helpersShown && coonsDraft === null) {
       drawLinkOverlaps(ctx2d, derived.linkOverlaps, camera.zoom, colors.backgroundColor);
     }
 
@@ -1573,7 +1577,7 @@ export class Canvas2DRenderer {
       drawMarquee(ctx2d, transient.marquee, camera.zoom, overlayPalette);
     }
 
-    if (ui.activeTool === "sketch" && !isStaging(transient)) {
+    if (helpersShown && ui.activeTool === "sketch" && !isStaging(transient)) {
       drawSketchOverlay(ctx2d, getSketchOverlayModel(derived.project, ui, transient), camera.zoom, overlayPalette);
     }
 
