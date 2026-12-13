@@ -217,3 +217,56 @@ describe("withMergedVertices", () => {
     expect(merged.edgeStates.filter((e) => e.seam).map((e) => [...e.vertices].sort())).toEqual([["b0", "c0"]]);
   });
 });
+
+describe("vertex merge: moved turns", () => {
+  /** Squares `a` and `b` with a gap between them; `a` has moved turns on three sides, `b` on the side facing `a`. */
+  function movedSquares() {
+    const { ctx } = makeSquaresContext({ a: { x: 0, y: 0 }, b: { x: 150, y: 0 } });
+    const project = ctx.doc.getState().project;
+    return {
+      ...project,
+      turnPositions: [
+        { vertices: ["a0", "a1"], side: "left", along: 0.1, inward: -0.2 },
+        { vertices: ["a2", "a1"], side: "right", along: 0.3, inward: -0.4 },
+        { vertices: ["a3", "a0"], side: "left", along: -0.1, inward: 0.25 },
+        { vertices: ["b3", "b0"], side: "left", along: 0.2, inward: -0.3 },
+      ],
+    } satisfies typeof project;
+  }
+
+  const turnOf = (mesh: HalfEdgeMesh, from: string, to: string) => mesh.getTurnPosition(mesh.findHalfEdgeBetween(from, to)!.id);
+
+  test("moved turns follow their edges when a vertex is merged into another", () => {
+    const merged = withMergedVertices(movedSquares(), new Map([["a1", "b0"]]));
+    const mesh = projectDataToMesh(merged);
+
+    expect(turnOf(mesh, "a0", "b0")).toEqual({ along: 0.1, inward: -0.2 });
+    expect(turnOf(mesh, "b0", "a2")).toEqual({ along: 0.3, inward: -0.4 });
+    expect(turnOf(mesh, "a3", "a0")).toEqual({ along: -0.1, inward: 0.25 });
+    expect(turnOf(mesh, "b3", "b0")).toEqual({ along: 0.2, inward: -0.3 });
+    expect(merged.turnPositions).toHaveLength(4);
+  });
+
+  test("boundary edges zipped into a crossing lose their moved turns", () => {
+    const merged = withMergedVertices(
+      movedSquares(),
+      new Map([
+        ["a1", "b0"],
+        ["a2", "b3"],
+      ]),
+    );
+    const mesh = projectDataToMesh(merged);
+
+    expect(mesh.getEffectiveEdgeState(mesh.findEdgeBetween("b0", "b3")!.id)).toBe("cross");
+    expect(turnOf(mesh, "b0", "b3")).toBeUndefined();
+    expect(turnOf(mesh, "b3", "b0")).toBeUndefined();
+    expect(turnOf(mesh, "a0", "b0")).toEqual({ along: 0.1, inward: -0.2 });
+    expect(turnOf(mesh, "a3", "a0")).toEqual({ along: -0.1, inward: 0.25 });
+    expect(merged.turnPositions).toHaveLength(2);
+  });
+
+  test("a merge without moved turns adds no field", () => {
+    const { ctx } = makeSquaresContext({ a: { x: 0, y: 0 }, b: { x: 150, y: 0 } });
+    expect("turnPositions" in withMergedVertices(ctx.doc.getState().project, new Map([["a1", "b0"]]))).toBe(false);
+  });
+});
