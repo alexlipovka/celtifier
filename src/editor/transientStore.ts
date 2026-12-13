@@ -43,6 +43,12 @@ export interface TurnDragState {
 /** What a dragged turn handle is snapped to: the turn's rest position, or the line straight out from the middle of its edge. */
 export type TurnSnap = "rest" | "middle";
 
+/** The selection rectangle being dragged with Select, in world coordinates. */
+export interface MarqueeState {
+  readonly start: Vec2;
+  readonly end: Vec2;
+}
+
 export interface DrawDraftPoint {
   readonly position: Vec2;
   readonly snappedVertexId: string | null;
@@ -204,6 +210,9 @@ export interface TransientStoreState extends HoverState {
   readonly pointerWorld: Vec2 | null;
   readonly vertexDrag: VertexDragState | null;
   readonly turnDrag: TurnDragState | null;
+  /** Vertices picked with Select, which drag together; ids may be stale after an undo. */
+  readonly selectedVertexIds: readonly string[];
+  readonly marquee: MarqueeState | null;
   readonly drawDraft: DrawDraftState;
   readonly sketchDraft: SketchDraftState | null;
   readonly brushStroke: BrushStrokeState | null;
@@ -228,6 +237,8 @@ export interface TransientStoreState extends HoverState {
   clearHover: () => void;
   setVertexDrag: (vertexDrag: VertexDragState | null) => void;
   setTurnDrag: (turnDrag: TurnDragState | null) => void;
+  setSelectedVertexIds: (selectedVertexIds: readonly string[]) => void;
+  setMarquee: (marquee: MarqueeState | null) => void;
   setDrawDraft: (drawDraft: DrawDraftState) => void;
   resetDrawDraft: () => void;
   setSketchDraft: (sketchDraft: SketchDraftState | null) => void;
@@ -311,6 +322,8 @@ export function createTransientStore() {
     ...NO_HOVER,
     vertexDrag: null,
     turnDrag: null,
+    selectedVertexIds: [],
+    marquee: null,
     drawDraft: createEmptyDrawDraft(),
     sketchDraft: null,
     brushStroke: null,
@@ -335,6 +348,8 @@ export function createTransientStore() {
     clearHover: () => set(NO_HOVER),
     setVertexDrag: (vertexDrag) => set({ vertexDrag }),
     setTurnDrag: (turnDrag) => set({ turnDrag }),
+    setSelectedVertexIds: (selectedVertexIds) => set({ selectedVertexIds }),
+    setMarquee: (marquee) => set({ marquee }),
     setDrawDraft: (drawDraft) => set({ drawDraft }),
     resetDrawDraft: () => set({ drawDraft: createEmptyDrawDraft() }),
     setSketchDraft: (sketchDraft) => set({ sketchDraft }),
@@ -353,6 +368,8 @@ export function createTransientStore() {
         ...NO_HOVER,
         vertexDrag: null,
         turnDrag: null,
+        selectedVertexIds: [],
+        marquee: null,
         drawDraft: createEmptyDrawDraft(),
         sketchDraft: null,
         brushStroke: null,

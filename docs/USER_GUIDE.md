@@ -28,7 +28,7 @@ Everything else, such as ribbon width, corner shapes, colours and 3D height, is 
 | --- | --- | --- |
 | **Tool rail** | Top left | The nine tools, each with its shortcut key |
 | **Mode pill** | Below the tool rail | The active tool's modes and brush settings |
-| **Action bar** | Top right | 2D / 3D switch, undo, redo, Fit, Theme, Save, Load, Stamp, Export, Reset |
+| **Action bar** | Top right | 2D / 3D switch, undo, redo, Fit, Theme, Save, Load, Stamp, Export, Clear, More (Reset) |
 | **Inspector** | Right | Collapsible sections for generating, styling and analysing the knot |
 | **Status pill** | Bottom centre | Zoom, the knot's name or crossing count, and a hint for the current tool |
 | **Canvas** | Everything else | The knot, with the mesh overlay and grid on top |
@@ -38,8 +38,8 @@ Things worth knowing:
 - The tool rail, action bar and inspector each collapse with their chevron. On a narrow screen the bars stack, and the inspector becomes a bottom sheet.
 - Every inspector section collapses and remembers its state.
 - The status pill always says what the current tool expects. Warnings appear above it and can be dismissed.
-- The project and your preferences save themselves in the browser. **Reset** clears the project.
-- Undo and redo cover every change to the project. They do not cover the view, the theme or the capsule library.
+- The project and your preferences save themselves in the browser. **Clear** empties the canvas and can be undone. **Reset**, in the More menu, brings back the starting pattern and forgets the undo history.
+- Undo and redo cover every change to the project. They do not cover the view, the theme or the motif library.
 
 ### Navigating
 
@@ -58,7 +58,7 @@ After you use a pen on the canvas, the pen edits and fingers only navigate, so a
 
 ### 1. Generate a mesh
 
-Open **Generate** in the inspector, pick a pattern, set its numbers and press **Generate**.
+Open **Generate** in the inspector, pick a pattern, set its numbers and press **Generate**. That replaces what is on the canvas. **Add** places the pattern as a stamp instead: move, rotate or scale it beside your design, or onto its edge to weld it, then apply.
 
 ![The eight generators](./images/generators.png)
 
@@ -86,7 +86,8 @@ The **Sketch** tool (`S`) works the other way round. You draw the *graph* and ea
 - Strokes split where they cross. Ends join nearby junctions, and small overshoots are dropped.
 - The knot updates after every stroke. Celtifier builds the surrounding mesh for you.
 - Breakline, Strand width and Flip edits on sketched edges are kept as you draw more.
-- If you then move vertices, change faces or subdivide, the design becomes an ordinary mesh. The next stroke starts a new sketch. Undo brings the old one back.
+- Sketching adds to what is on the canvas: a mesh you built another way stays where it is, and the sketch grows beside it. A stroke that would overlap that mesh is refused, so use **Clear** or Delete Face to make room.
+- If you then move the sketch's vertices, change its faces or subdivide, it becomes an ordinary mesh. The next stroke starts a new sketch beside it. Undo brings the old one back.
 
 On a sketched edge, **Wall** means the strands ignore that stroke and **Straight** means they run along it. [ADR 0001](./adr/0001-planar-graph-sketch.md) explains why.
 
@@ -98,7 +99,7 @@ The **Draw** tool (`D`) adds faces one at a time, as **Quad** or free **Polygon*
 
 | Tool | Key | Modes | Use it to |
 | --- | --- | --- | --- |
-| Select | `V` | | Drag vertices. Click a strand to pin it, which shows its colour swatch in the inspector. With symmetry on, move the symmetry gizmo |
+| Select | `V` | | Drag vertices. Drag a box over empty space to select several, then drag any one of them to move them all; `Shift` adds a box or toggles one vertex, `Esc` or a click on empty space deselects. `Delete` removes the faces whose corners are all selected. Click a strand to pin it, which shows its colour swatch in the inspector. With symmetry on, move the symmetry gizmo |
 | Draw | `D` | Quad, Polygon | Add faces |
 | Sketch | `S` | Freehand, Line, Erase | Draw a graph whose strokes become crossings |
 | Breakline | `B` | Toggle, Wall, Cross, Straight, Flip | Set edge states, or flip which strand goes over |
@@ -204,13 +205,13 @@ Identification is skipped when more than 16 crossings remain after reduction, an
 
 Vertex Snap and its radius, Grid Snap and its spacing, and the Mesh Overlay, Grid and Fabrication Outlines toggles.
 
-### Capsules
+### Motifs
 
-A library of motifs kept in the browser. Save the current design under a name, or add a project file. Each capsule can be stamped, renamed or deleted. The library is separate from the project, so undo, Load and Reset leave it alone.
+A library of saved designs kept in the browser. Save the current design under a name, or add a project file. While faces are selected with the Select tool, saving keeps only those faces. Each motif can be stamped, renamed or deleted. The library is separate from the project, so undo, Load and Reset leave it alone.
 
 ## Combining designs: stamping
 
-**Stamp** in the action bar, or the stamp button on a capsule, places a saved design on the canvas as a ghost.
+**Stamp** in the action bar, or the stamp button on a motif, places a saved design on the canvas as a ghost.
 
 - Drag to move it. Use its handles to rotate (`Shift` for 15° steps) and scale.
 - `R` rotates by 90° and `F` flips.
@@ -240,7 +241,7 @@ Switch to **3D** in the action bar. Drag to orbit, right-drag or `Shift`-drag to
 
 | Output | Where | Use |
 | --- | --- | --- |
-| Project JSON | **Save** / **Load** | The whole project. Also what Stamp and Capsules read |
+| Project JSON | **Save** / **Load** | The whole project. Also what Stamp and Motifs read |
 | Visual SVG | **Export** | The styled knot as you see it |
 | Fabrication SVG | **Export** | Closed cut contours, as hairlines or filled shapes, in px, mm or in, scaled to a target width |
 | 3D Mesh | **Export** | STL or GLB for printing or rendering |

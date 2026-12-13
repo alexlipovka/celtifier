@@ -144,7 +144,10 @@ function toolHintWording(ctx: ToolHintContext): Wording {
             mouse: "Esc clears pin · Drag vertices to reshape",
             touch: "Drag vertices to reshape · Unpin clears the pin",
           }
-        : { mouse: "Drag vertices · Click strand to pin", touch: "Drag vertices · Tap strand to pin" };
+        : {
+            mouse: "Drag vertices · Drag a box to select · Click strand to pin",
+            touch: "Drag vertices · Drag a box to select · Tap strand to pin",
+          };
     case "draw":
       return ctx.drawMode === "quad"
         ? { mouse: "Click 4 corners to add quad · Esc cancels", touch: "Press and drag to place 4 corners" }

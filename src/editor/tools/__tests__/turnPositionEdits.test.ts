@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { projectDataToMesh } from "../../../core/index.ts";
+import { HalfEdgeMesh, meshToProjectData, projectDataToMesh } from "../../../core/index.ts";
 import type { ProjectData, Vec2 } from "../../../core/index.ts";
 import { turnAt, withTurnAt } from "../../../core/__tests__/turnPositionFixtures.ts";
 import { withProjectCornerOverride, withProjectEdgeState, withProjectSeams } from "../../index.ts";
@@ -85,16 +85,16 @@ describe("moved turns through edits that keep them", () => {
     expect(seamed.turnPositions).toHaveLength(5);
   });
 
-  test("a saved capsule holds the moved turns of the design", () => {
+  test("a saved motif holds the moved turns of the design", () => {
     const { ctx } = makeMovedContext();
     const saved = new Map<string, string>();
-    ctx.capsules.getState().open({
+    ctx.motifs.getState().open({
       getItem: (key) => saved.get(key) ?? null,
       setItem: (key, value) => void saved.set(key, value),
       removeItem: (key) => void saved.delete(key),
     });
-    expect(ctx.capsules.getState().save("Motif", projectOf(ctx))).toEqual({ ok: true });
-    expect(ctx.capsules.getState().capsules[0]!.project.turnPositions).toEqual(projectOf(ctx).turnPositions);
+    expect(ctx.motifs.getState().save("Motif", projectOf(ctx))).toEqual({ ok: true });
+    expect(ctx.motifs.getState().motifs[0]!.project.turnPositions).toEqual(projectOf(ctx).turnPositions);
   });
 });
 
@@ -115,6 +115,7 @@ describe("moved turns through edits that clear them", () => {
 
   test("the next sketch stroke clears the moved turns of a sketched mesh", () => {
     const { ctx, controller } = makeGridContext();
+    ctx.doc.getState().setProject(meshToProjectData(new HalfEdgeMesh()));
     ctx.ui.getState().setActiveTool("sketch");
     ctx.ui.getState().setSketchMode("line");
     drag(controller, [0, -100], [87, 50]);

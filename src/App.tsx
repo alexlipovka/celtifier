@@ -89,7 +89,7 @@ export function App({ ctx = defaultEditorContext }: AppProps) {
       }
       ctx.ui.getState().applyUiPreferences(loaded.uiPrefs);
       ctx.doc.getState().replaceProjectAndClearHistory(loaded.project);
-      const warnings = [loaded.warning, ctx.capsules.getState().open(storage)].filter((w) => w !== null);
+      const warnings = [loaded.warning, ctx.motifs.getState().open(storage)].filter((w) => w !== null);
       if (warnings.length > 0) {
         ctx.ui.getState().setWarningMessage(warnings.join(" "));
       }

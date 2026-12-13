@@ -33,7 +33,9 @@ import {
   sketchPointerMove,
   sketchPointerUp,
 } from "./sketchTool.ts";
-import { resolveSnap } from "./snap.ts";
+import { findVerticesInRect, withTranslatedVertices } from "./groupMove.ts";
+import { deleteSelection } from "./selection.ts";
+import { resolveSnap, snapToGrid } from "./snap.ts";
 import {
   applyStampStaging,
   cancelStampStaging,
@@ -108,9 +110,20 @@ function pickRadiusPx(basePx: number, modifiers: PointerModifiers): number {
   return modifiers.pointerType === "touch" ? basePx * TOUCH_PICK_RADIUS_SCALE : basePx;
 }
 
+/** A press on empty space with Select: a strand click until it moves, then a selection rectangle. */
 interface PendingStrandClick {
   readonly startScreen: Vec2;
+  readonly startWorld: Vec2;
+  /** Shift was held, so the rectangle adds to the selection. */
+  readonly additive: boolean;
   moved: boolean;
+}
+
+interface GroupDrag {
+  readonly base: ProjectData;
+  readonly ids: ReadonlySet<string>;
+  readonly grabbedStart: Vec2;
+  readonly pointerStart: Vec2;
 }
 
 function findNearestVertexInScreenPx(
@@ -337,6 +350,7 @@ export class EditorToolController {
   /** The live project without a merge preview: unsnapping from a merge resumes from it. */
   private dragBaseProject: ProjectData | null = null;
   private pendingStrandClick: PendingStrandClick | null = null;
+  private groupDrag: GroupDrag | null = null;
   private linkPressed = false;
   private readonly turnAdjust: TurnAdjustTool;
 
@@ -576,6 +590,14 @@ export class EditorToolController {
           this.dragBaseProject = null;
           transient.setVertexDrag(null);
           ui.clearWarning();
+        } else if (this.groupDrag !== null) {
+          this.ctx.doc.getState().cancelTransaction();
+          this.groupDrag = null;
+          ui.clearWarning();
+        } else if (transient.marquee !== null) {
+          transient.setMarquee(null);
+        } else if (transient.selectedVertexIds.length > 0) {
+          transient.setSelectedVertexIds([]);
         } else if (ui.pinnedStrandId !== null) {
           ui.setPinnedStrandId(null);
           ui.clearWarning();
@@ -586,6 +608,13 @@ export class EditorToolController {
         return;
       }
       this.cancelActiveTool();
+      return;
+    }
+
+    if (ui.activeTool === "select" && (key === "Delete" || key === "Backspace")) {
+      if (transient.selectedVertexIds.length > 0 && transient.vertexDrag === null && this.groupDrag === null) {
+        deleteSelection(this.ctx);
+      }
       return;
     }
 
@@ -632,6 +661,7 @@ export class EditorToolController {
     this.dragBaseProject = null;
     this.pendingStrandClick = null;
     this.turnAdjust.cancel();
+    this.groupDrag = null;
     const transient = this.ctx.transient.getState();
     const { coonsDraft, stampDraft } = transient;
     transient.resetTransientInteractions();
@@ -785,6 +815,26 @@ export class EditorToolController {
 
     if (hitVertex !== null) {
       this.pendingStrandClick = null;
+      const selected = new Set(transient.selectedVertexIds.filter((id) => derived.mesh.getVertex(id) !== undefined));
+      if (modifiers.shiftKey === true) {
+        if (!selected.delete(hitVertex.id)) {
+          selected.add(hitVertex.id);
+        }
+        transient.setSelectedVertexIds([...selected]);
+        return;
+      }
+      if (selected.size > 1 && selected.has(hitVertex.id)) {
+        doc.beginTransaction();
+        this.groupDrag = {
+          base: doc.project,
+          ids: selected,
+          grabbedStart: { x: hitVertex.x, y: hitVertex.y },
+          pointerStart: worldPt,
+        };
+        ui.clearWarning();
+        return;
+      }
+      transient.setSelectedVertexIds([]);
       doc.beginTransaction();
       this.dragMesh = projectDataToMesh(doc.project);
       this.dragStartMesh = projectDataToMesh(doc.project);
@@ -809,6 +859,8 @@ export class EditorToolController {
 
     this.pendingStrandClick = {
       startScreen: { x: screenPt.x, y: screenPt.y },
+      startWorld: worldPt,
+      additive: modifiers.shiftKey === true,
       moved: false,
     };
     if (isDirectInput(modifiers.pointerType)) {
@@ -833,6 +885,23 @@ export class EditorToolController {
         ui.setSymmetry({ origin: dragSymmetryOrigin(gizmoDrag, worldPt, ui) });
       } else {
         ui.setSymmetry({ angleDeg: dragSymmetryAngle(ui.symmetry.origin, worldPt, ui.snapAngle !== (modifiers.shiftKey === true)) });
+      }
+      return;
+    }
+
+    const group = this.groupDrag;
+    if (group !== null) {
+      const { grabbedStart, pointerStart } = group;
+      const target = snapToGrid(
+        { x: grabbedStart.x + worldPt.x - pointerStart.x, y: grabbedStart.y + worldPt.y - pointerStart.y },
+        ui,
+      );
+      try {
+        const delta = { x: target.x - grabbedStart.x, y: target.y - grabbedStart.y };
+        doc.updateProjectLive(withTranslatedVertices(group.base, group.ids, delta));
+        ui.clearWarning();
+      } catch (err) {
+        ui.setWarningMessage(err instanceof Error ? err.message : String(err));
       }
       return;
     }
@@ -927,6 +996,10 @@ export class EditorToolController {
       if (dist(screenPt, this.pendingStrandClick.startScreen) > CLICK_DRAG_THRESHOLD_PX) {
         this.pendingStrandClick.moved = true;
       }
+      if (this.pendingStrandClick.moved) {
+        transient.setMarquee({ start: this.pendingStrandClick.startWorld, end: worldPt });
+        return;
+      }
     }
 
     const derived = doc.getDerived();
@@ -981,9 +1054,28 @@ export class EditorToolController {
       return;
     }
 
+    if (this.groupDrag !== null) {
+      doc.commitTransaction();
+      this.groupDrag = null;
+      return;
+    }
+
     const pending = this.pendingStrandClick;
     this.pendingStrandClick = null;
-    if (pending !== null && !pending.moved) {
+    if (pending === null) {
+      return;
+    }
+    if (transient.marquee !== null) {
+      const inside = findVerticesInRect(doc.project, pending.startWorld, worldPt);
+      const kept = pending.additive ? transient.selectedVertexIds : [];
+      transient.setSelectedVertexIds([...new Set([...kept, ...inside])]);
+      transient.setMarquee(null);
+      return;
+    }
+    if (!pending.moved) {
+      if (!pending.additive) {
+        transient.setSelectedVertexIds([]);
+      }
       ui.setPinnedStrandId(this.pickStrandAt(worldPt, modifiers));
       ui.clearWarning();
     }

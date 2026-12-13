@@ -15,6 +15,7 @@ import {
   MAX_VERTEX_SNAP_RADIUS_PX,
   MIN_VERTEX_SNAP_RADIUS_PX,
   applyGenerator,
+  stageGenerator,
   startCoonsStaging,
 } from "../editor/index.ts";
 import type {
@@ -23,7 +24,7 @@ import type {
   GeneratorOptionsMap,
 } from "../editor/index.ts";
 import { ChevronRightIcon, InspectorToggleIcon } from "./Icons.tsx";
-import { CapsulesSection } from "./CapsulesSection.tsx";
+import { MotifsSection } from "./MotifsSection.tsx";
 import { ImageGeneratorControls } from "./ImageGeneratorControls.tsx";
 import { canMakeSingleStrand, closeSeamDoors, hasSeams, makeSingleStrand, openSeamDoors } from "./inspectorActions.ts";
 import { InspectorSection, NumberField, Segmented } from "./inspectorControls.tsx";
@@ -434,14 +435,35 @@ export function GeneratorControls({
 
           {coonsStaging && <CoonsStagingControls ctx={ctx} onApplied={fitToView} />}
 
-          {!coonsStaging && generatorKind !== "image" && (
+          {!coonsStaging && generatorKind === "coonsPatch" && (
             <button
               type="button"
               className="studio-btn studio-btn-primary studio-btn-block"
               onClick={handleApplyGenerator}
             >
-              {generatorKind === "coonsPatch" ? "Start Staging" : "Generate"}
+              Start Staging
             </button>
+          )}
+
+          {generatorKind !== "coonsPatch" && generatorKind !== "image" && (
+            <div className="studio-grid-2">
+              <button
+                type="button"
+                className="studio-btn studio-btn-primary"
+                title="Replace the canvas with this pattern"
+                onClick={handleApplyGenerator}
+              >
+                Generate
+              </button>
+              <button
+                type="button"
+                className="studio-btn"
+                title="Place this pattern as a stamp beside what is on the canvas"
+                onClick={() => stageGenerator(ctx, generatorKind, genOptions[generatorKind])}
+              >
+                Add
+              </button>
+            </div>
           )}
         </>
       </>
@@ -566,7 +588,7 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
 
         <StampSection ctx={ctx} />
         <GeneratorControls ctx={ctx} fitToView={fitToView} />
-        <CapsulesSection ctx={ctx} />
+        <MotifsSection ctx={ctx} />
 
         <RibbonSection ctx={ctx} />
         <BendsAndCornersSection ctx={ctx} />

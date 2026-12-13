@@ -171,7 +171,7 @@ export function handleEditorKeyDown(
     return true;
   }
 
-  if (event.key === "Escape" || event.key === "Backspace" || event.key === "Enter") {
+  if (event.key === "Escape" || event.key === "Backspace" || event.key === "Delete" || event.key === "Enter") {
     const ui = ctx.ui.getState();
     const enterHandled = ui.activeTool === "draw" || isStaging(ctx.transient.getState());
     if (event.key === "Backspace" || (event.key === "Enter" && enterHandled)) {

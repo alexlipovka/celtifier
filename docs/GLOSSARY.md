@@ -36,8 +36,9 @@ Terms as the app uses them, with the name used in the code and in the papers whe
 | **Alternating** | Every strand goes over, under, over, under along its whole length |
 | **Cut** | A boundary edge where the strand is severed, leaving two free ends. Kaplan & Cohen's *terminus* |
 | **Link (Strand tool)** | Two cut boundary edges whose free ends are joined by a pair of ribbons. Kaplan & Cohen's *escape*; gives a connected sum |
-| **Capsule** | A self-contained motif boxed in by walls, saved for reuse. Mercat's term |
-| **Stamp** | Placing a saved project or capsule onto the canvas and welding it in |
+| **Capsule** | Mercat's term for a motif boxed in by walls all the way round. Every mesh is one |
+| **Motif** | A design saved in the browser library to be stamped again |
+| **Stamp** | Placing a project file or saved motif onto the canvas and welding it in |
 
 ## Shape and style
 

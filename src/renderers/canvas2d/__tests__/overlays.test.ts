@@ -4,6 +4,7 @@ import {
   analyzeKnotInvariants,
   createCoonsPatchPreset,
   generateMatrixMesh,
+  meshToProjectData,
   validateCoonsPatch,
 } from "../../../core/index.ts";
 import type { Vec2 } from "../../../core/index.ts";
@@ -301,7 +302,7 @@ describe("Tait graph and redundant crossing overlay models", () => {
 });
 
 describe("sketch overlay", () => {
-  const project = withProjectSketch(createInitialProject(), [
+  const project = withProjectSketch(meshToProjectData(new HalfEdgeMesh()), [
     { points: [{ x: 0, y: 0 }, { x: 100, y: 0 }] },
     { points: [{ x: 0, y: 0 }, { x: -100, y: 0 }] },
   ]);

@@ -1,13 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { deserializeProject, serializeProject } from "../../../core/index.ts";
 import type { Vec2 } from "../../../core/index.ts";
-import { readProjectSketch } from "../../index.ts";
+import { clearCanvas, readProjectSketch } from "../../index.ts";
 import type { EditorContext } from "../../index.ts";
 import type { EditorToolController } from "../toolController.ts";
 import { click, makeGridContext } from "./toolTestFixtures.ts";
 
-function makeSketchContext() {
+/** An empty canvas, or with `grid` a 2x2 grid over (0, 0)-(200, 200). */
+function makeSketchContext({ grid = false }: { readonly grid?: boolean } = {}) {
   const made = makeGridContext();
+  if (!grid) {
+    clearCanvas(made.ctx);
+  }
   made.ctx.ui.getState().setActiveTool("sketch");
   made.ctx.ui.getState().setSketchMode("line");
   return made;
@@ -51,18 +55,43 @@ describe("Sketch tool", () => {
     expect(undoSteps(ctx)).toBe(before + 3);
   });
 
-  test("the first stroke replaces a mesh that was not sketched, says so, and undoes in one step", () => {
-    const { ctx, controller } = makeSketchContext();
+  test("strokes add to a mesh that was not sketched, and erasing them leaves it as it was", () => {
+    const { ctx, controller } = makeSketchContext({ grid: true });
     const original = ctx.doc.getState().project;
-    drag(controller, [0, 0], [100, 0]);
-    expect(strokesOf(ctx)).toHaveLength(1);
-    expect(ctx.ui.getState().warningMessage).toContain("replaced");
-    ctx.doc.getState().undo();
-    expect(ctx.doc.getState().project).toBe(original);
-
-    drag(controller, [0, 0], [100, 0]);
-    drag(controller, [100, 0], [100, 100]);
+    drag(controller, [400, 0], [500, 0]);
+    drag(controller, [500, 0], [500, 100]);
+    const { project } = ctx.doc.getState();
+    expect(strokesOf(ctx)).toHaveLength(2);
     expect(ctx.ui.getState().warningMessage).toBeNull();
+    expect(project.vertices.slice(0, original.vertices.length)).toEqual([...original.vertices]);
+    expect(project.faces.slice(0, original.faces.length)).toEqual([...original.faces]);
+    expect(crossingsOf(ctx)).toBe(4 + 2);
+
+    ctx.ui.getState().setSketchMode("erase");
+    click(controller, { x: 450, y: 0 });
+    click(controller, { x: 500, y: 50 });
+    expect(strokesOf(ctx)).toBeNull();
+    expect(ctx.doc.getState().project.faces).toEqual(original.faces);
+    expect(ctx.doc.getState().project.edgeStates).toEqual(original.edgeStates);
+  });
+
+  test("edits to the rest of the mesh keep the sketch open for more strokes", () => {
+    const { ctx, controller } = makeSketchContext({ grid: true });
+    drag(controller, [400, 0], [500, 0]);
+    ctx.ui.getState().setActiveTool("deleteFace");
+    click(controller, { x: 50, y: 50 });
+    expect(strokesOf(ctx)).toHaveLength(1);
+    ctx.ui.getState().setActiveTool("sketch");
+    drag(controller, [500, 0], [500, 100]);
+    expect(strokesOf(ctx)).toHaveLength(2);
+  });
+
+  test("a stroke over the mesh that is already there is refused with a warning", () => {
+    const { ctx, controller } = makeSketchContext({ grid: true });
+    const original = ctx.doc.getState().project;
+    drag(controller, [50, 50], [150, 150]);
+    expect(ctx.doc.getState().project).toBe(original);
+    expect(ctx.ui.getState().warningMessage).toContain("overlaps");
   });
 
   test("freehand keeps the drawn curve, line mode only its ends", () => {
@@ -188,7 +217,7 @@ describe("Sketch and edits to its mesh", () => {
     expect(strokesOf(ctx)).toBeNull();
     drag(controller, [300, 0], [400, 0]);
     expect(strokesOf(ctx)).toHaveLength(1);
-    expect(ctx.ui.getState().warningMessage).toContain("replaced");
+    expect(crossingsOf(ctx)).toBeGreaterThan(3 + 1);
     ctx.doc.getState().undo();
     ctx.doc.getState().undo();
     expect(strokesOf(ctx)).toHaveLength(3);

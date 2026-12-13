@@ -10,7 +10,9 @@ export type ActionStripActionId =
   | "flipStamp"
   | "applyStamp"
   | "cancelStamp"
-  | "unpin";
+  | "unpin"
+  | "deleteSelection"
+  | "deselect";
 
 export interface ActionStripAction {
   readonly id: ActionStripActionId;
@@ -27,13 +29,14 @@ export interface ActionStripState {
   readonly hasCoonsDraft: boolean;
   readonly hasStampDraft: boolean;
   readonly drawPointCount: number;
+  readonly hasSelection: boolean;
 }
 
 const MIN_POLYGON_POINTS = 3;
 
 export function readActionStripState(
   ui: Pick<UiStoreState, "viewMode" | "activeTool" | "drawMode" | "pinnedStrandId">,
-  transient: Pick<TransientStoreState, "coonsDraft" | "stampDraft" | "drawDraft">,
+  transient: Pick<TransientStoreState, "coonsDraft" | "stampDraft" | "drawDraft" | "selectedVertexIds">,
 ): ActionStripState {
   return {
     viewMode: ui.viewMode,
@@ -43,6 +46,7 @@ export function readActionStripState(
     hasCoonsDraft: transient.coonsDraft !== null,
     hasStampDraft: transient.stampDraft !== null,
     drawPointCount: transient.drawDraft.points.length,
+    hasSelection: transient.selectedVertexIds.length > 0,
   };
 }
 
@@ -72,6 +76,12 @@ export function resolveActionStrip(state: ActionStripState): readonly ActionStri
       { id: "cancelDraw", label: "Cancel", enabled: true },
     ];
   }
+  if (state.activeTool === "select" && state.hasSelection) {
+    return [
+      { id: "deleteSelection", label: "Delete", enabled: true },
+      { id: "deselect", label: "Deselect", enabled: true },
+    ];
+  }
   if (state.activeTool === "select" && state.hasPinnedStrand) {
     return [{ id: "unpin", label: "Unpin", enabled: true }];
   }
@@ -89,6 +99,8 @@ const ACTION_KEYS: Readonly<Record<ActionStripActionId, string>> = {
   applyStamp: "Enter",
   cancelStamp: "Escape",
   unpin: "Escape",
+  deleteSelection: "Delete",
+  deselect: "Escape",
 };
 
 export function runActionStripAction(

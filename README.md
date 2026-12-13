@@ -26,7 +26,7 @@ bun start    # serve in production mode
 
 | Tool | Key | What it does |
 | --- | --- | --- |
-| Select | `V` | Select and drag vertices; with symmetry on, move the symmetry gizmo |
+| Select | `V` | Drag vertices, or drag a box to select several and move them together; with symmetry on, move the symmetry gizmo |
 | Draw | `D` | Add faces, as quads or free polygons, snapped to existing vertices |
 | Sketch | `S` | Draw a planar graph with freehand or straight strokes, or erase them; each stroke is one crossing |
 | Breakline | `B` | Paint edge states (toggle, wall, cross, straight) and flip which strand of a crossing goes over |
@@ -38,7 +38,7 @@ bun start    # serve in production mode
 
 Other shortcuts: `F` fit to view, `M` toggle mesh overlay, `G` toggle grid, `Ctrl/Cmd+Z` undo, `Ctrl/Cmd+Shift+Z` or `Ctrl/Cmd+Y` redo, `Enter` / `Esc` / `Backspace` to finish, cancel or step back while drawing.
 
-**Sketching**: The *Sketch* tool weaves a knot around a graph you draw, updating after every stroke. Strokes split where they cross, ends join nearby junctions and strokes, small overshoots are dropped, and clearly curved strokes keep their shape. Wall, Straight, Flip and Width edits on sketched edges are kept as you go on: Wall disconnects a stroke's two ends, and Straight lets the strands run along it. The first stroke replaces a mesh that was not sketched, and so does the next stroke after you move vertices, change faces or subdivide; undo brings it back. `docs/adr/0001-planar-graph-sketch.md` explains how it works.
+**Sketching**: The *Sketch* tool weaves a knot around a graph you draw, updating after every stroke. Strokes split where they cross, ends join nearby junctions and strokes, small overshoots are dropped, and clearly curved strokes keep their shape. Wall, Straight, Flip and Width edits on sketched edges are kept as you go on: Wall disconnects a stroke's two ends, and Straight lets the strands run along it. Sketching adds to the canvas: a mesh that was not sketched stays, and the sketch grows beside it; a stroke that would overlap that mesh is refused. After you move the sketch's vertices, change its faces or subdivide, the next stroke starts a new sketch beside it. `docs/adr/0001-planar-graph-sketch.md` explains how it works.
 
 **Strand widths**: The Strand tool's *Width* mode paints how wide a strand is where it passes an edge, from 0.25 to 3 times the ribbon Width. The two strands at a crossing have separate widths, so a thick one can pass over a thin one, and each eases smoothly to its next crossing. Drag along a strand to paint a run of it, or `Shift`-click to paint all of it. Painting at 1× clears the width, and *Reset widths* in the inspector clears them all. Widths reach every export; in 3D the thickness stays the same.
 
@@ -46,7 +46,7 @@ Other shortcuts: `F` fit to view, `M` toggle mesh overlay, `G` toggle grid, `Ctr
 
 **Stamping**: *Stamp from file* places a saved project on the canvas as a ghost. Drag it to move, or use its handles to rotate (`Shift` for 15° steps) and scale; it snaps to matching boundary edges. `R` rotates by 90°, `F` flips, `Enter` welds it in with walls along the shared edges and `Esc` cancels.
 
-**Capsules**: *Capsules* in the inspector keeps motifs in the browser. Save the current design under a name or add a project file, then stamp, rename or delete it from the list. The library is separate from the project, so undo, loading and reset leave it alone.
+**Motifs**: *Motifs* in the inspector keeps saved designs in the browser. Save the current design under a name or add a project file, then stamp, rename or delete it from the list. The library is separate from the project, so undo, loading and reset leave it alone.
 
 **Symmetry**: D1, D2, Cn and Dn modes. Edits are mirrored across the mesh.
 
@@ -72,7 +72,7 @@ Every inspector section collapses, and remembers whether it was open. Works with
 
 **Install and offline use**: The published site can be installed as an app, and works fully offline after the first visit, 3D view and exports included.
 - *iPad*: in Safari, Share → Add to Home Screen. *Chrome or Edge*: the install button in the address bar.
-- On iPad the installed app keeps its own storage, apart from Safari's. To bring a project over, save it as Project JSON in Safari and load it in the app. Capsules do not carry over: save each one's design as a project file and add it to *Capsules* in the app.
+- On iPad the installed app keeps its own storage, apart from Safari's. To bring a project over, save it as Project JSON in Safari and load it in the app. Motifs do not carry over: save each one's design as a project file and add it to *Motifs* in the app.
 - A new version downloads in the background and offers a *Reload*. Reloading keeps the project but clears the undo history. Otherwise the new version starts once every Celtifier window is closed.
 
 ## Layout
@@ -91,7 +91,7 @@ src/
     sketch/      planar graphs from strokes, and the mesh that encloses them
     stamp/       placing, snapping and welding one project into another
     export/      SVG, fabrication SVG, STL, JSON (schema v2)
-  editor/      stores (document / UI / transient / capsules), derived pipeline, tools, persistence
+  editor/      stores (document / UI / transient / motifs), derived pipeline, tools, persistence
   pwa/         offline worker and update detection
   renderers/   canvas2d (2D studio), three3d (3D viewport and GLB export)
   ui/          React studio chrome: tool rail, inspector, action bar, export popover
