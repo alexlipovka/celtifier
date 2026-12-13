@@ -138,7 +138,7 @@ Limits to keep in mind:
 
 | Idea | In the papers | In Celtifier |
 | --- | --- | --- |
-| Boxing a motif | Mercat's capsule, built from the dual graph | Any mesh; the Capsules library |
+| Boxing a motif | Mercat's capsule, built from the dual graph | Any mesh; the Motifs library |
 | Joining motifs | Opening doors in shared walls | Stamp, seams, **Open doors** |
 | One continuous strand | A traditional goal of knotwork | **Make Single Strand** |
 | Free ends | Mercat's *enchevêtrements*; Kaplan & Cohen's terminus | Strand → **Cut** |

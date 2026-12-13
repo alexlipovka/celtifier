@@ -4,9 +4,9 @@ import { useStore } from "zustand";
 import { boundaryOutline, projectDataToMesh } from "../core/index.ts";
 import type { ProjectData } from "../core/index.ts";
 import { findSelectedFaceIds } from "../editor/index.ts";
-import type { Capsule, EditorContext } from "../editor/index.ts";
+import type { Motif, EditorContext } from "../editor/index.ts";
 import { InspectorSection } from "./inspectorControls.tsx";
-import { addCapsuleFromFile, deleteCapsule, renameCapsule, saveDesignAsCapsule, stampCapsule } from "./capsuleActions.ts";
+import { addMotifFromFile, deleteMotif, renameMotif, saveDesignAsMotif, stampMotif } from "./motifActions.ts";
 
 const THUMBNAIL_VIEW = 40;
 const THUMBNAIL_PADDING = 3;
@@ -21,48 +21,48 @@ function outlinePath(project: ProjectData): string {
   return edges.map(({ a, b }) => `M${at(a)}L${at(b)}`).join("");
 }
 
-function CapsuleThumbnail({ project }: { readonly project: ProjectData }) {
+function MotifThumbnail({ project }: { readonly project: ProjectData }) {
   const path = useMemo(() => outlinePath(project), [project]);
   return (
-    <svg className="studio-capsule-thumb" viewBox={`0 0 ${THUMBNAIL_VIEW} ${THUMBNAIL_VIEW}`} aria-hidden="true">
+    <svg className="studio-motif-thumb" viewBox={`0 0 ${THUMBNAIL_VIEW} ${THUMBNAIL_VIEW}`} aria-hidden="true">
       <path d={path} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
     </svg>
   );
 }
 
-function CapsuleRow({ ctx, capsule }: { readonly ctx: EditorContext; readonly capsule: Capsule }) {
-  const { id, name } = capsule;
+function MotifRow({ ctx, motif }: { readonly ctx: EditorContext; readonly motif: Motif }) {
+  const { id, name } = motif;
   /** The name being typed, or null when not renaming. */
   const [draft, setDraft] = useState<string | null>(null);
 
   const handleRename = (e: FormEvent): void => {
     e.preventDefault();
-    if (draft !== null && renameCapsule(ctx, id, draft)) {
+    if (draft !== null && renameMotif(ctx, id, draft)) {
       setDraft(null);
     }
   };
 
   const handleDelete = (): void => {
-    if (window.confirm(`Delete the capsule "${name}"? This cannot be undone.`)) {
-      deleteCapsule(ctx, id);
+    if (window.confirm(`Delete the motif "${name}"? This cannot be undone.`)) {
+      deleteMotif(ctx, id);
     }
   };
 
   return (
-    <li className="studio-capsule">
-      <CapsuleThumbnail project={capsule.project} />
+    <li className="studio-motif">
+      <MotifThumbnail project={motif.project} />
       {draft === null ? (
-        <div className="studio-capsule-main">
-          <span className="studio-capsule-name" title={name}>
+        <div className="studio-motif-main">
+          <span className="studio-motif-name" title={name}>
             {name}
           </span>
-          <div className="studio-capsule-actions">
+          <div className="studio-motif-actions">
             <button
               type="button"
               className="studio-btn studio-btn-subtle studio-btn-compact"
               aria-label={`Stamp ${name}`}
               title="Place a copy on the canvas"
-              onClick={() => stampCapsule(ctx, capsule)}
+              onClick={() => stampMotif(ctx, motif)}
             >
               Stamp
             </button>
@@ -85,10 +85,10 @@ function CapsuleRow({ ctx, capsule }: { readonly ctx: EditorContext; readonly ca
           </div>
         </div>
       ) : (
-        <form className="studio-capsule-main" onSubmit={handleRename}>
+        <form className="studio-motif-main" onSubmit={handleRename}>
           <input
             type="text"
-            className="studio-input studio-capsule-input"
+            className="studio-input studio-motif-input"
             aria-label={`New name for ${name}`}
             autoFocus
             value={draft}
@@ -100,7 +100,7 @@ function CapsuleRow({ ctx, capsule }: { readonly ctx: EditorContext; readonly ca
               }
             }}
           />
-          <div className="studio-capsule-actions">
+          <div className="studio-motif-actions">
             <button
               type="submit"
               className="studio-btn studio-btn-primary studio-btn-compact"
@@ -124,12 +124,12 @@ function CapsuleRow({ ctx, capsule }: { readonly ctx: EditorContext; readonly ca
   );
 }
 
-interface CapsulesSectionProps {
+interface MotifsSectionProps {
   readonly ctx: EditorContext;
 }
 
-export function CapsulesSection({ ctx }: CapsulesSectionProps) {
-  const capsules = useStore(ctx.capsules, (s) => s.capsules);
+export function MotifsSection({ ctx }: MotifsSectionProps) {
+  const motifs = useStore(ctx.motifs, (s) => s.motifs);
   const hasDesign = useStore(ctx.doc, (s) => s.project.faces.length > 0);
   const selectedVertexIds = useStore(ctx.transient, (s) => s.selectedVertexIds);
   const savesSelection = useStore(ctx.doc, (s) => findSelectedFaceIds(s.project, selectedVertexIds).length > 0);
@@ -139,7 +139,7 @@ export function CapsulesSection({ ctx }: CapsulesSectionProps) {
 
   const handleSave = (e: FormEvent): void => {
     e.preventDefault();
-    if (saveDesignAsCapsule(ctx, name)) {
+    if (saveDesignAsMotif(ctx, name)) {
       setName("");
     }
   };
@@ -148,16 +148,16 @@ export function CapsulesSection({ ctx }: CapsulesSectionProps) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (file) {
-      await addCapsuleFromFile(ctx, file);
+      await addMotifFromFile(ctx, file);
     }
   };
 
   return (
-    <InspectorSection ctx={ctx} id="capsules" title="Capsules" summary={capsules.length > 0 ? capsules.length : undefined}>
-          <form className="studio-capsule-form" onSubmit={handleSave}>
+    <InspectorSection ctx={ctx} id="motifs" title="Motifs" summary={motifs.length > 0 ? motifs.length : undefined}>
+          <form className="studio-motif-form" onSubmit={handleSave}>
             <input
               type="text"
-              className="studio-input studio-capsule-input"
+              className="studio-input studio-motif-input"
               aria-label={`Name for the current ${subject}`}
               placeholder={`Name this ${subject}`}
               value={name}
@@ -167,7 +167,7 @@ export function CapsulesSection({ ctx }: CapsulesSectionProps) {
             <button
               type="submit"
               className="studio-btn studio-btn-primary"
-              aria-label={`Save current ${subject} as a capsule`}
+              aria-label={`Save current ${subject} as a motif`}
               title={savesSelection ? "Saves only the selected faces" : undefined}
               disabled={!hasDesign || name.trim() === ""}
             >
@@ -176,14 +176,14 @@ export function CapsulesSection({ ctx }: CapsulesSectionProps) {
           </form>
           {!hasDesign && <p className="studio-note">Draw or generate a design to save it.</p>}
 
-          {capsules.length === 0 ? (
+          {motifs.length === 0 ? (
             <p className="studio-note">
-              Save a design here to stamp copies of it into other designs. Capsules stay in this browser.
+              Save a design here to stamp copies of it into other designs. Motifs stay in this browser.
             </p>
           ) : (
-            <ul className="studio-capsule-list" aria-label="Saved capsules">
-              {capsules.map((capsule) => (
-                <CapsuleRow key={capsule.id} ctx={ctx} capsule={capsule} />
+            <ul className="studio-motif-list" aria-label="Saved motifs">
+              {motifs.map((motif) => (
+                <MotifRow key={motif.id} ctx={ctx} motif={motif} />
               ))}
             </ul>
           )}
@@ -191,7 +191,7 @@ export function CapsulesSection({ ctx }: CapsulesSectionProps) {
           <button
             type="button"
             className="studio-btn studio-btn-subtle studio-btn-block"
-            title="Add a saved project JSON to the capsules"
+            title="Add a saved project JSON to the motifs"
             onClick={() => fileInputRef.current?.click()}
           >
             Add from file…
@@ -202,7 +202,7 @@ export function CapsulesSection({ ctx }: CapsulesSectionProps) {
             accept=".json,application/json"
             className="studio-sr-only"
             tabIndex={-1}
-            aria-label="Capsule project file"
+            aria-label="Motif project file"
             onChange={handleFileChange}
           />
     </InspectorSection>

@@ -39,7 +39,7 @@ Things worth knowing:
 - Every inspector section collapses and remembers its state.
 - The status pill always says what the current tool expects. Warnings appear above it and can be dismissed.
 - The project and your preferences save themselves in the browser. **Clear** empties the canvas and can be undone. **Reset**, in the More menu, brings back the starting pattern and forgets the undo history.
-- Undo and redo cover every change to the project. They do not cover the view, the theme or the capsule library.
+- Undo and redo cover every change to the project. They do not cover the view, the theme or the motif library.
 
 ### Navigating
 
@@ -195,13 +195,13 @@ Identification is skipped when more than 16 crossings remain after reduction, an
 
 Vertex Snap and its radius, Grid Snap and its spacing, and the Mesh Overlay, Grid and Fabrication Outlines toggles.
 
-### Capsules
+### Motifs
 
-A library of motifs kept in the browser. Save the current design under a name, or add a project file. While faces are selected with the Select tool, saving keeps only those faces. Each capsule can be stamped, renamed or deleted. The library is separate from the project, so undo, Load and Reset leave it alone.
+A library of saved designs kept in the browser. Save the current design under a name, or add a project file. While faces are selected with the Select tool, saving keeps only those faces. Each motif can be stamped, renamed or deleted. The library is separate from the project, so undo, Load and Reset leave it alone.
 
 ## Combining designs: stamping
 
-**Stamp** in the action bar, or the stamp button on a capsule, places a saved design on the canvas as a ghost.
+**Stamp** in the action bar, or the stamp button on a motif, places a saved design on the canvas as a ghost.
 
 - Drag to move it. Use its handles to rotate (`Shift` for 15° steps) and scale.
 - `R` rotates by 90° and `F` flips.
@@ -231,7 +231,7 @@ Switch to **3D** in the action bar. Drag to orbit, right-drag or `Shift`-drag to
 
 | Output | Where | Use |
 | --- | --- | --- |
-| Project JSON | **Save** / **Load** | The whole project. Also what Stamp and Capsules read |
+| Project JSON | **Save** / **Load** | The whole project. Also what Stamp and Motifs read |
 | Visual SVG | **Export** | The styled knot as you see it |
 | Fabrication SVG | **Export** | Closed cut contours, as hairlines or filled shapes, in px, mm or in, scaled to a target width |
 | 3D Mesh | **Export** | STL or GLB for printing or rendering |
