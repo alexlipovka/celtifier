@@ -30,9 +30,10 @@ Option A. The stages after the mesh need no changes.
 1. Every junction, and every bend in a curved stroke, is a Voronoi site. Its cell becomes a face.
 2. Extra sites around the graph cut the outer cells off about half a stroke out. Their own cells are discarded. This keeps bays and large holes open, and gives a regular grid a flat outline. A convex hull outline, tried first, filled the inside of a C shape.
 3. The wall between the cells at a stroke's two ends carries its crossing. Walls between junctions with no stroke are `"wall"`.
-4. If two ends do not share a wall, the stroke is split by a helper cell. One wall along it keeps the crossing and the others are `"straight"`, so it is still one graph edge. Bends use the same rule, which is what allows loops and several strokes between the same two junctions.
-5. Splitting has a budget. Beyond it the stroke is rejected with a message, because the ribbon would not fit there anyway.
-6. Very short walls without a stroke are collapsed. Without this, a hand-drawn grid gets a kink at every almost-square corner.
+4. If two ends do not share a wall, the stroke is split by a helper cell. One wall along it keeps the crossing and the others are `"straight"`, so it is still one graph edge.
+5. A bent stroke is a path of graph edges: each segment between bends gets its own crossing, by rule 4 where it needs helpers. This also allows loops and several strokes between the same two junctions. (Until 2026-12-13 bends were `"straight"` like helpers, giving one crossing per stroke.) Only the crossing on the stroke's middle segment is stored with the stroke; edits to the others last until the next stroke.
+6. Splitting has a budget. Beyond it the stroke is rejected with a message, because the ribbon would not fit there anyway.
+7. Very short walls without a stroke are collapsed. Without this, a hand-drawn grid gets a kink at every almost-square corner.
 
 ### Source of truth
 

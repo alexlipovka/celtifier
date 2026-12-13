@@ -90,7 +90,7 @@ describe("addSketchStroke", () => {
     const [loop, ...rest] = sketch(ring);
     expect(rest).toEqual([]);
     expect(loop!.points[0]).toEqual(loop!.points.at(-1)!);
-    expect(solveKnot(encloseSketch([loop!]).mesh).crossings).toHaveLength(1);
+    expect(solveKnot(encloseSketch([loop!]).mesh).crossings).toHaveLength(loop!.points.length - 1);
   });
 
   test("a stroke that crosses itself is split at its own crossing", () => {

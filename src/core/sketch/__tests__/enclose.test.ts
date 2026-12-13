@@ -145,20 +145,20 @@ describe("encloseSketch: strokes that need helper cells", () => {
     expect(invariants.classification?.rolfsen).toBe("5^2_1");
   });
 
-  test("two strokes between the same junctions make the Hopf link", () => {
+  test("two bent strokes between the same junctions cross once per drawn segment", () => {
     const { mesh } = encloseSketch([
       line([0, 0], [60, 50], [140, 50], [200, 0]),
       line([0, 0], [60, -50], [140, -50], [200, 0]),
     ]);
     const invariants = analyzeKnotInvariants(mesh);
-    expect(invariants.crossingCount).toBe(2);
-    expect(invariants.classification?.rolfsen).toBe("2^2_1");
+    expect(invariants.crossingCount).toBe(6);
+    expect(invariants.isAlternating).toBe(true);
+    expect(mesh.getEdges().filter((e) => e.state === "straight")).toHaveLength(0);
   });
 
-  test("a stroke that returns to its own start is one crossing on one strand", () => {
+  test("a stroke that returns to its own start crosses once per drawn segment", () => {
     const topology = solveKnot(encloseSketch([line([0, 0], [100, 0], [100, 100], [0, 100], [0, 0])]).mesh);
-    expect(topology.crossings).toHaveLength(1);
-    expect(topology.strands).toHaveLength(1);
+    expect(topology.crossings).toHaveLength(4);
   });
 
   test("unequal strokes meeting at a sharp angle are enclosed", () => {

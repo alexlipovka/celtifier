@@ -67,6 +67,20 @@ function linksOf(chain: readonly number[]): Link[] {
   return chain.slice(1).map((b, i) => ({ a: chain[i]!, b }));
 }
 
+/** The pieces of `chain` between the centres that were drawn; helper centres stay inside a piece. */
+function drawnRuns(chain: readonly number[], drawnCount: number): number[][] {
+  const runs: number[][] = [];
+  let run = [chain[0]!];
+  for (const center of chain.slice(1)) {
+    run.push(center);
+    if (center < drawnCount) {
+      runs.push(run);
+      run = [center];
+    }
+  }
+  return runs;
+}
+
 /** The link holding the middle of the chain; the longer one when a bend sits right there. */
 function crossingLink(chain: readonly number[], centers: readonly Vec2[]): Link {
   const links = linksOf(chain);
@@ -358,6 +372,7 @@ export function encloseSketch(strokes: readonly SketchStroke[]): SketchEnclosure
     return { mesh, crossings: [] };
   }
   const layout = createLayout(strokes);
+  const drawnCount = layout.centers.length;
   const rawCells = resolveCells(layout);
   const { centers, chains } = layout;
   const links = layoutLinks(layout);
@@ -398,10 +413,15 @@ export function encloseSketch(strokes: readonly SketchStroke[]): SketchEnclosure
   };
   const crossings = strokes.map(({ state = "cross", chirality, widthScales }, i) => {
     const chain = chains[i]!;
+    const runs = drawnRuns(chain, drawnCount);
     for (const link of linksOf(chain)) {
       mesh.setEdgeState(mesh.findEdgeBetween(...edgeOf(link))!.id, "straight");
     }
-    const link = crossingLink(chain, centers);
+    for (const run of runs) {
+      mesh.setEdgeState(mesh.findEdgeBetween(...edgeOf(crossingLink(run, centers)))!.id, "cross");
+    }
+    const middle = crossingLink(chain, centers);
+    const link = crossingLink(runs.find((run) => linksOf(run).some(({ b }) => b === middle.b))!, centers);
     const [u, v] = edgeOf(link);
     const edgeId = mesh.findEdgeBetween(u, v)!.id;
     const { origin, face } = mesh.requireHalfEdge(mesh.getEdge(edgeId)!.halfEdge);
