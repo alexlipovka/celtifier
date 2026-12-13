@@ -34,6 +34,7 @@ import {
   sketchPointerUp,
 } from "./sketchTool.ts";
 import { findVerticesInRect, withTranslatedVertices } from "./groupMove.ts";
+import { deleteSelection } from "./selection.ts";
 import { resolveSnap, snapToGrid } from "./snap.ts";
 import {
   applyStampStaging,
@@ -591,6 +592,13 @@ export class EditorToolController {
         return;
       }
       this.cancelActiveTool();
+      return;
+    }
+
+    if (ui.activeTool === "select" && (key === "Delete" || key === "Backspace")) {
+      if (transient.selectedVertexIds.length > 0 && transient.vertexDrag === null && this.groupDrag === null) {
+        deleteSelection(this.ctx);
+      }
       return;
     }
 

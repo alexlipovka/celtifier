@@ -123,4 +123,20 @@ describe("capsule actions", () => {
     expect(warningOf(ctx)).toBe("gone");
     expect(capsulesOf(ctx)).toHaveLength(2);
   });
+
+  test("with faces selected, saving keeps only those faces and the form says so", () => {
+    const { ctx } = setup();
+    const { project } = ctx.doc.getState();
+    expect(render(ctx)).toContain("Name this design");
+    ctx.transient.getState().setSelectedVertexIds(project.faces[0]!.vertexIds);
+    const live = { ...ctx, transient: { ...ctx.transient, getInitialState: ctx.transient.getState } };
+    expect(render(live)).toContain("Name this selection");
+
+    expect(saveDesignAsCapsule(ctx, "Corner")).toBe(true);
+    const saved = capsulesOf(ctx)[0]!.project;
+    expect(saved.faces).toHaveLength(1);
+    expect(saved.vertices).toHaveLength(4);
+    expect(saved.generator).toBeUndefined();
+    expect(ctx.doc.getState().project).toBe(project);
+  });
 });

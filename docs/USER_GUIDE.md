@@ -99,7 +99,7 @@ The **Draw** tool (`D`) adds faces one at a time, as **Quad** or free **Polygon*
 
 | Tool | Key | Modes | Use it to |
 | --- | --- | --- | --- |
-| Select | `V` | | Drag vertices. Drag a box over empty space to select several, then drag any one of them to move them all; `Shift` adds a box or toggles one vertex, `Esc` or a click on empty space deselects. Click a strand to pin it, which shows its colour swatch in the inspector. With symmetry on, move the symmetry gizmo |
+| Select | `V` | | Drag vertices. Drag a box over empty space to select several, then drag any one of them to move them all; `Shift` adds a box or toggles one vertex, `Esc` or a click on empty space deselects. `Delete` removes the faces whose corners are all selected. Click a strand to pin it, which shows its colour swatch in the inspector. With symmetry on, move the symmetry gizmo |
 | Draw | `D` | Quad, Polygon | Add faces |
 | Sketch | `S` | Freehand, Line, Erase | Draw a graph whose strokes become crossings |
 | Breakline | `B` | Toggle, Wall, Cross, Straight, Flip | Set edge states, or flip which strand goes over |
@@ -197,7 +197,7 @@ Vertex Snap and its radius, Grid Snap and its spacing, and the Mesh Overlay, Gri
 
 ### Capsules
 
-A library of motifs kept in the browser. Save the current design under a name, or add a project file. Each capsule can be stamped, renamed or deleted. The library is separate from the project, so undo, Load and Reset leave it alone.
+A library of motifs kept in the browser. Save the current design under a name, or add a project file. While faces are selected with the Select tool, saving keeps only those faces. Each capsule can be stamped, renamed or deleted. The library is separate from the project, so undo, Load and Reset leave it alone.
 
 ## Combining designs: stamping
 

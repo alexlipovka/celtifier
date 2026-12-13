@@ -117,3 +117,29 @@ describe("Select tool: moving a selection", () => {
     expect(idsAt(ctx, -20)).toHaveLength(1);
   });
 });
+
+describe("Select tool: deleting a selection", () => {
+  test("Delete removes the faces with every corner selected, as one undo step", () => {
+    const { ctx, controller } = makeSelectContext();
+    const before = ctx.doc.getState().project;
+    drag(controller, { x: 150, y: -50 }, { x: 350, y: 150 });
+    controller.onKeyDown("Delete");
+    const after = ctx.doc.getState().project;
+    expect(after.faces).toHaveLength(2);
+    expect(after.vertices.some((v) => v.x === 300)).toBe(false);
+    expect(selectedOf(ctx)).toEqual([]);
+    expect(ctx.doc.temporal.getState().pastStates).toHaveLength(1);
+    ctx.doc.getState().undo();
+    expect(ctx.doc.getState().project).toBe(before);
+  });
+
+  test("with no face fully selected it only warns", () => {
+    const { ctx, controller } = makeSelectContext();
+    const before = ctx.doc.getState().project;
+    drag(controller, { x: 250, y: -50 }, { x: 350, y: 150 });
+    controller.onKeyDown("Backspace");
+    expect(ctx.doc.getState().project).toBe(before);
+    expect(ctx.ui.getState().warningMessage).toContain("Nothing to delete");
+    expect(selectedOf(ctx)).toHaveLength(2);
+  });
+});

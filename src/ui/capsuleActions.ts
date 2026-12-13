@@ -1,5 +1,5 @@
 import { deserializeProject } from "../core/index.ts";
-import { startStampStaging } from "../editor/index.ts";
+import { getSelectionProject, startStampStaging } from "../editor/index.ts";
 import type { ActionResult, Capsule, EditorContext } from "../editor/index.ts";
 import { withFileText } from "./studioHelpers.ts";
 
@@ -9,8 +9,9 @@ function report(ctx: EditorContext, result: ActionResult): boolean {
   return result.ok;
 }
 
+/** Save the selected faces, or the whole design when no face is selected. */
 export function saveDesignAsCapsule(ctx: EditorContext, name: string): boolean {
-  return report(ctx, ctx.capsules.getState().save(name, ctx.doc.getState().project));
+  return report(ctx, ctx.capsules.getState().save(name, getSelectionProject(ctx) ?? ctx.doc.getState().project));
 }
 
 export function renameCapsule(ctx: EditorContext, id: string, name: string): boolean {
