@@ -2,6 +2,10 @@
 
 A browser studio for designing Celtic knotwork on arbitrary polygon meshes. Build or generate a mesh, mark its edges as crossings, walls or straight passes, and Celtifier solves the knot (strands and over/under weave) and renders it as smooth ribbons. Export it as styled SVG, a fabrication-ready cut SVG, or a 3D mesh (STL / GLB) for printing.
 
+![The Celtifier studio](docs/images/studio-overview.png)
+
+**Documentation:** [user guide](docs/USER_GUIDE.md) · [knotwork theory](docs/KNOTWORK_THEORY.md) · [glossary](docs/GLOSSARY.md) · [references](docs/REFERENCES.md) · [all docs](docs/README.md)
+
 Built with Bun, React 19, Zustand (with zundo undo/redo), Canvas 2D, three.js for the 3D view, and Clipper2 for polygon offsetting.
 
 ## Getting started

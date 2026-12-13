@@ -1,0 +1,254 @@
+# User guide
+
+This guide covers the studio screen, the tools, and the usual ways of making a knot. For the reasoning behind edges, walls and crossings, see [Knotwork theory](./KNOTWORK_THEORY.md). Unfamiliar words are in the [Glossary](./GLOSSARY.md).
+
+## The idea in one minute
+
+A Celtifier design is a **mesh** of polygon faces. The knot is not drawn by hand. It is solved from the mesh:
+
+1. A strand passes through the midpoint of every interior edge.
+2. Each interior edge has a **state** that says what the two strands do there.
+3. Every boundary edge is a wall, so strands always turn back at the outline.
+
+![The three edge states on a two-face mesh](./images/edge-states.png)
+
+| State | Overlay colour | What strands do |
+| --- | --- | --- |
+| **Cross** | Thin grey line | Cross each other, one over and one under |
+| **Wall** | Orange line | Turn back; nothing passes the edge |
+| **Straight** | Blue dashed line | Pass the edge side by side, without crossing |
+
+Everything else, such as ribbon width, corner shapes, colours and 3D height, is styling on top of that solved knot.
+
+## The screen
+
+![Breakline tool active, with the mesh overlay on](./images/breakline-mesh.png)
+
+| Area | Where | What it holds |
+| --- | --- | --- |
+| **Tool rail** | Top left | The nine tools, each with its shortcut key |
+| **Mode pill** | Below the tool rail | The active tool's modes and brush settings |
+| **Action bar** | Top right | 2D / 3D switch, undo, redo, Fit, Theme, Save, Load, Stamp, Export, Reset |
+| **Inspector** | Right | Collapsible sections for generating, styling and analysing the knot |
+| **Status pill** | Bottom centre | Zoom, the knot's name or crossing count, and a hint for the current tool |
+| **Canvas** | Everything else | The knot, with the mesh overlay and grid on top |
+
+Things worth knowing:
+
+- The tool rail, action bar and inspector each collapse with their chevron. On a narrow screen the bars stack, and the inspector becomes a bottom sheet.
+- Every inspector section collapses and remembers its state.
+- The status pill always says what the current tool expects. Warnings appear above it and can be dismissed.
+- The project and your preferences save themselves in the browser. **Reset** clears the project.
+- Undo and redo cover every change to the project. They do not cover the view, the theme or the capsule library.
+
+### Navigating
+
+| Action | Mouse and keyboard | Touch |
+| --- | --- | --- |
+| Pan | Pan tool (`H`), or hold `Space` and drag | Two fingers |
+| Zoom | Scroll wheel | Pinch |
+| Fit the design to the view | `F` or **Fit** | **Fit** |
+| Undo / redo | `Ctrl/Cmd+Z` / `Ctrl/Cmd+Shift+Z` or `Ctrl/Cmd+Y` | Two-finger tap / three-finger tap |
+| Mesh overlay on or off | `M` | Inspector → Snapping & Overlays |
+| Grid on or off | `G` | Inspector → Snapping & Overlays |
+
+After you use a pen on the canvas, the pen edits and fingers only navigate, so a resting palm is ignored. Turn on **Finger drawing** under the tool rail to edit with fingers again.
+
+## Three ways to start
+
+### 1. Generate a mesh
+
+Open **Generate** in the inspector, pick a pattern, set its numbers and press **Generate**.
+
+![The eight generators](./images/generators.png)
+
+| Pattern | What it makes | Main controls |
+| --- | --- | --- |
+| Matrix | A rectangular grid of quads | Rows, Cols, Width, Height |
+| Polar Ring | Rings of quads around a centre | Rings, Sectors, Inner R, Outer R |
+| Perspective | A grid that narrows toward the top | Rows, Cols, Width, Height, Top Scale |
+| Hexagonal | A honeycomb | Rows, Cols, Radius |
+| Triangular | A triangle lattice | Rows, Cols, Side |
+| Prime Knot | A mesh that solves to a named knot: the Hopf link and the 14 prime knots up to 7 crossings | Knot, Size |
+| Braid Frieze | A strip of braid, with walls placed on a repeating pattern | Preset, Rows, Bays, Cell R, Period, Offset |
+| Coons Patch | A grid stretched between four editable curves | Rows, Cols, Preset (Rectangle, Arch, Wave, Lens, Banner) |
+| Image | A mesh that is denser where a picture is darker | Style (Rings, Dots, Stipple), Width, Height, Detail, Invert |
+
+Coons Patch opens a staging step where you drag the boundary curves before applying. Image updates live as you change its controls, and shows the picture faintly behind the mesh.
+
+### 2. Sketch a graph
+
+The **Sketch** tool (`S`) works the other way round. You draw the *graph* and each stroke becomes one crossing. This is how Celtic knots are taught on paper: three strokes in a triangle make a trefoil.
+
+![A triangle sketched with three Line strokes becomes a trefoil](./images/sketch-trefoil.png)
+
+- **Freehand** follows your stroke, **Line** draws straight strokes, **Erase** removes them.
+- Strokes split where they cross. Ends join nearby junctions, and small overshoots are dropped.
+- The knot updates after every stroke. Celtifier builds the surrounding mesh for you.
+- Breakline, Strand width and Flip edits on sketched edges are kept as you draw more.
+- If you then move vertices, change faces or subdivide, the design becomes an ordinary mesh. The next stroke starts a new sketch. Undo brings the old one back.
+
+On a sketched edge, **Wall** means the strands ignore that stroke and **Straight** means they run along it. [ADR 0001](./adr/0001-planar-graph-sketch.md) explains why.
+
+### 3. Draw faces by hand
+
+The **Draw** tool (`D`) adds faces one at a time, as **Quad** or free **Polygon**. Points snap to existing vertices, so new faces share edges with old ones. `Enter` finishes a polygon, `Backspace` takes back the last corner and `Esc` cancels. Faces must be convex.
+
+## Tools
+
+| Tool | Key | Modes | Use it to |
+| --- | --- | --- | --- |
+| Select | `V` | | Drag vertices. Click a strand to pin it, which shows its colour swatch in the inspector. With symmetry on, move the symmetry gizmo |
+| Draw | `D` | Quad, Polygon | Add faces |
+| Sketch | `S` | Freehand, Line, Erase | Draw a graph whose strokes become crossings |
+| Breakline | `B` | Toggle, Wall, Cross, Straight, Flip | Set edge states, or flip which strand goes over |
+| Strand | `T` | Width, Cut, Link | Paint strand widths; cut a strand at the boundary; link two boundary edges |
+| Shape | `C` | Bend, Corner | Paint how strands turn back at a wall edge or at a vertex |
+| Delete Face | `X` | | Remove faces |
+| Extrude | `E` | Lock to normal | Pull new faces out of a boundary edge |
+| Pan | `H` | | Move the view |
+
+### Breakline
+
+This is the main design tool. Click an interior edge, or drag across several.
+
+- **Toggle** switches an edge between wall and cross.
+- **Wall**, **Cross** and **Straight** paint that state.
+- **Flip** swaps over and under at one crossing. In the Tait Graph overlay a flipped crossing's edge is dashed and takes a second colour. Flipping is how you make non-alternating knots.
+
+### Strand
+
+- **Width** paints how wide a strand is where it passes an edge, from 0.25× to 3× the ribbon Width. Drag along a strand to paint a run of it, or `Shift`-click to paint the whole strand. The two strands at a crossing have separate widths. Painting at 1× clears the override.
+- **Cut** severs the strand that turns back at a boundary edge, leaving two free ends. Click again to rejoin.
+- **Link** joins two boundary edges with a pair of parallel ribbons. Click one edge, then the other. The edges may be on separate pieces. `Esc` drops the first pick, and clicking a linked edge unlinks it. A link that would run over a face or another link is refused.
+
+### Shape
+
+A strand turns back in two kinds of place, and each has its own style:
+
+- A **Bend** is the turn along a single wall edge.
+- A **Corner** is the turn at a vertex where two walls meet.
+
+Set either for the whole project in **Bends & Corners**, or paint individual ones with the Shape tool. The **Default** brush clears a painted override.
+
+![Bend styles](./images/bend-styles.png)
+
+![Corner styles](./images/corner-styles.png)
+
+**Cat's Ear** sharpens only the outer outline of the ribbon. **Ear Reach** sets how far its tip reaches toward the vertex.
+
+## The inspector
+
+### Header
+
+- **Make Single Strand** flips edges until the knot is one continuous strand.
+- **Open doors** and **Close doors** appear when the project has welded seams. They join the stamped pieces through their seams, or wall the seams up again.
+
+### Ribbon
+
+| Control | Effect |
+| --- | --- |
+| Width | Ribbon width |
+| Fit Width | Sets the widest ribbon that clears mesh vertices and neighbouring strands, and rings the spot that limits it |
+| Gap | The break in the under strand at each crossing |
+| Weave Angle | The angle at which strands cross an edge |
+| Tension | How tight the curves are between crossings |
+| Smoothing | Blends each crossing's direction toward its neighbours, which removes wobble on irregular meshes |
+| Strand Style | **Curved**, or **Straight** with strands that run straight until they change direction |
+| Reset widths | Clears every painted strand width |
+
+![Curved and Straight strand styles on a hexagonal mesh](./images/strand-styles.png)
+
+### Appearance
+
+![Ribbon styles](./images/ribbon-styles.png)
+
+- **Ribbon Style**: Solid, Outlined, Double (a slit down the middle) or Interlaced (each edge of the ribbon weaves as its own thread).
+- **Outline Width**, **Outline Color**, **Inner Gap Ratio**, **Line Join** and **End Cap** refine the chosen style.
+- **Strand Colors**: a single colour, or a palette (Studio, Celtic, Parchment, Nordic and others) with one colour per strand. Pin a strand to give it its own colour.
+- **Ink** and **Background** set the canvas colours. **Reset to theme** restores them.
+
+### Topology
+
+A live readout of the knot as mathematics:
+
+| Row | Meaning |
+| --- | --- |
+| Knot / Link | The knot's name when it is recognised, for example *Trefoil (3₁)*, with *(mirror)* for the mirror image |
+| Strands | How many strands, and whether the knot is alternating |
+| Crossings | The count, plus the count after removing redundant crossings |
+| Writhe *w* | The sum of crossing signs |
+| *V*(*t*) | The Jones polynomial |
+
+- **Tait Graph** overlays the graph the knot is built on.
+- **Highlight Redundant Crossings** marks crossings that a twist or a poke would remove.
+- **Subdivide (Catmull-Clark)** splits every face into quads. **Boundary** chooses whether the outline keeps its corners or is smoothed.
+
+Identification is skipped when more than 16 crossings remain after reduction, and is unavailable for open tangles and overlapping links.
+
+### Symmetry
+
+**D1** and **D2** mirror edits across one or two axes. **Cn** repeats them by rotation, and **Dn** by rotation and reflection. **Order** sets *n*. Position the centre and angle with the fields, or drag the gizmo with the Select tool. **Snap angle** holds the gizmo to 15° steps.
+
+### Snapping & Overlays
+
+Vertex Snap and its radius, Grid Snap and its spacing, and the Mesh Overlay, Grid and Fabrication Outlines toggles.
+
+### Capsules
+
+A library of motifs kept in the browser. Save the current design under a name, or add a project file. Each capsule can be stamped, renamed or deleted. The library is separate from the project, so undo, Load and Reset leave it alone.
+
+## Combining designs: stamping
+
+**Stamp** in the action bar, or the stamp button on a capsule, places a saved design on the canvas as a ghost.
+
+- Drag to move it. Use its handles to rotate (`Shift` for 15° steps) and scale.
+- `R` rotates by 90° and `F` flips.
+- It snaps to matching boundary edges of the existing mesh.
+- `Enter` welds it in. `Esc` cancels.
+
+Welded edges become **seams** and start as walls, so each piece keeps its own knot. Use **Open doors** to let the strands mingle through the seams.
+
+## 3D view
+
+![The 3D view with a Dome profile and a Circle baseplate](./images/view-3d.png)
+
+Switch to **3D** in the action bar. Drag to orbit, right-drag or `Shift`-drag to pan, scroll to zoom.
+
+| Control | Options |
+| --- | --- |
+| Profile | Flat, Bevel, Dome, Tube |
+| Thickness | Height of the ribbon |
+| Weave Height | How far the over strand rises at a crossing |
+| Baseplate | None, Silhouette, Rectangle, Circle, with Thickness and Margin |
+| Quality | Draft, Standard, Fine |
+| Wireframe | Shows the triangles |
+
+## Saving and exporting
+
+![The Export popover on the Fabrication SVG tab](./images/export-fabrication.png)
+
+| Output | Where | Use |
+| --- | --- | --- |
+| Project JSON | **Save** / **Load** | The whole project. Also what Stamp and Capsules read |
+| Visual SVG | **Export** | The styled knot as you see it |
+| Fabrication SVG | **Export** | Closed cut contours, as hairlines or filled shapes, in px, mm or in, scaled to a target width |
+| 3D Mesh | **Export** | STL or GLB for printing or rendering |
+
+## Shortcut reference
+
+| Key | Action |
+| --- | --- |
+| `V` `D` `S` `B` `T` `C` `X` `E` `H` | Select, Draw, Sketch, Breakline, Strand, Shape, Delete Face, Extrude, Pan |
+| `Space` (hold) | Pan |
+| `F` | Fit to view (flip, while placing a stamp) |
+| `M` / `G` | Mesh overlay / Grid |
+| `Ctrl/Cmd+Z` | Undo |
+| `Ctrl/Cmd+Shift+Z`, `Ctrl/Cmd+Y` | Redo |
+| `Enter` / `Esc` / `Backspace` | Finish / cancel / step back while drawing |
+| `Shift` | Invert angle snap or normal lock; paint a whole strand; 15° stamp rotation |
+| `R` | Rotate a stamp by 90° |
+
+## Install and offline use
+
+The published site installs as an app and works offline after the first visit. On iPad use Safari's Share → Add to Home Screen. In Chrome or Edge use the install button in the address bar. The [project README](../README.md) has the details on storage and updates.
