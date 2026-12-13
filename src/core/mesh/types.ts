@@ -61,6 +61,36 @@ export interface Edge {
   link?: string;
   /** Ribbon width scales around the edge, whatever its `state`; omitted when all are 1. */
   widthScales?: EdgeWidthScales;
+  /** Moved turns by side: `left` is the side of `halfEdge`, `right` that of its twin. Only while the edge is an uncut wall. */
+  turnPositions?: { left?: TurnPosition; right?: TurnPosition };
+}
+
+/**
+ * Where a strand turns on one side of a wall, in edge lengths from the middle of the edge. `along` is positive in the
+ * direction of that side's half-edge, `inward` is positive into its face.
+ */
+export interface TurnPosition {
+  readonly along: number;
+  readonly inward: number;
+}
+
+/** A side of an edge `[a, b]`: `"left"` is the face of the half-edge from `a` to `b`, `"right"` that of its twin. */
+export type TurnSide = "left" | "right";
+
+export function isTurnSide(value: unknown): value is TurnSide {
+  return value === "left" || value === "right";
+}
+
+export function oppositeTurnSide(side: TurnSide): TurnSide {
+  return side === "left" ? "right" : "left";
+}
+
+export function isTurnPosition(value: unknown): value is TurnPosition {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const { along, inward } = value as Record<string, unknown>;
+  return Number.isFinite(along) && Number.isFinite(inward);
 }
 
 /**

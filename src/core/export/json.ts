@@ -1,7 +1,15 @@
 import { isCornerStyle, isVertexCornerStyle, resolveRibbonParams } from "../curves/index.ts";
 import type { CornerStyle, RibbonParams, VertexCornerStyle } from "../curves/index.ts";
-import { HalfEdgeMesh, MAX_WIDTH_SCALE, MIN_WIDTH_SCALE, isEdgeWidthScales, validateEdgeChirality } from "../mesh/index.ts";
-import type { CrossingChirality, EdgeState, EdgeWidthScales } from "../mesh/index.ts";
+import {
+  HalfEdgeMesh,
+  MAX_WIDTH_SCALE,
+  MIN_WIDTH_SCALE,
+  isEdgeWidthScales,
+  isTurnPosition,
+  isTurnSide,
+  validateEdgeChirality,
+} from "../mesh/index.ts";
+import type { CrossingChirality, EdgeState, EdgeWidthScales, HalfEdge, TurnPosition, TurnSide } from "../mesh/index.ts";
 import { resolveProjectStyle, resolveRibbonStrokeStyle } from "../style/index.ts";
 import type { ProjectStyle, RibbonStrokeStyle } from "../style/index.ts";
 
@@ -57,6 +65,20 @@ export interface ProjectWidthOverride {
   readonly scales: EdgeWidthScales;
 }
 
+/**
+ * A moved turn on one side of a wall: `"left"` is the face of the half-edge from `vertices[0]` to `vertices[1]`.
+ * Listing the pair the other way round flips `side` and leaves the numbers as they are.
+ */
+export interface ProjectTurnPosition extends TurnPosition {
+  readonly vertices: VertexPair;
+  readonly side: TurnSide;
+}
+
+/** The half-edge on whose side the turn of `entry` is, or null when the mesh has no such edge. */
+export function findTurnHalfEdge(mesh: HalfEdgeMesh, { vertices, side }: Pick<ProjectTurnPosition, "vertices" | "side">): HalfEdge | null {
+  return side === "left" ? mesh.findHalfEdgeBetween(vertices[0], vertices[1]) : mesh.findHalfEdgeBetween(vertices[1], vertices[0]);
+}
+
 /** Two cut boundary edges whose free strand ends are joined. */
 export interface ProjectLink {
   readonly edges: readonly [VertexPair, VertexPair];
@@ -81,6 +103,8 @@ export interface ProjectData {
   readonly vertexCornerOverrides?: readonly ProjectVertexCornerOverride[];
   /** Omitted when every strand has the global width. */
   readonly widthOverrides?: readonly ProjectWidthOverride[];
+  /** Omitted when every turn is at its rest position. */
+  readonly turnPositions?: readonly ProjectTurnPosition[];
   /** Absent when there are none. */
   readonly links?: readonly ProjectLink[];
   readonly ribbon: RibbonParams;
@@ -268,6 +292,33 @@ function validateWidthOverrides(raw: unknown, vertexIds: ReadonlySet<string>): P
   });
 }
 
+function validateTurnPositions(raw: unknown, vertexIds: ReadonlySet<string>): ProjectTurnPosition[] {
+  if (!Array.isArray(raw)) {
+    throw new Error("turnPositions must be an array");
+  }
+  const seenSides = new Set<string>();
+  return raw.map((item: unknown, i) => {
+    const label = `turnPositions[${i}]`;
+    if (!isPlainObject(item)) {
+      throw new Error(`${label} must be an object`);
+    }
+    const vertices = validateVertexPair(item.vertices, label, "turnPositions", vertexIds, new Set());
+    const { side } = item;
+    if (!isTurnSide(side)) {
+      throw new Error(`${label}.side must be "left" or "right"`);
+    }
+    if (!isTurnPosition(item)) {
+      throw new Error(`${label} needs finite "along" and "inward" numbers`);
+    }
+    const key = (side === "left" ? vertices : [vertices[1], vertices[0]]).join("\u0000");
+    if (seenSides.has(key)) {
+      throw new Error(`Duplicate turnPositions entry for the ${side} side of vertex pair [${vertices[0]}, ${vertices[1]}]`);
+    }
+    seenSides.add(key);
+    return { vertices, side, along: item.along, inward: item.inward };
+  });
+}
+
 function validateLinks(
   raw: unknown,
   vertexIds: ReadonlySet<string>,
@@ -415,6 +466,8 @@ function validateProjectStructure(raw: unknown): ProjectData {
       : validateVertexCornerOverrides(raw.vertexCornerOverrides, vertexIds);
   const widthOverrides =
     isV1 || raw.widthOverrides === undefined ? [] : validateWidthOverrides(raw.widthOverrides, vertexIds);
+  const turnPositions =
+    isV1 || raw.turnPositions === undefined ? [] : validateTurnPositions(raw.turnPositions, vertexIds);
   const links = isV1 || raw.links === undefined ? [] : validateLinks(raw.links, vertexIds, edgeStates);
   const ribbonStroke = isV1
     ? resolveRibbonStrokeStyle()
@@ -431,6 +484,7 @@ function validateProjectStructure(raw: unknown): ProjectData {
       cornerOverrides,
       vertexCornerOverrides,
       ...(widthOverrides.length > 0 ? { widthOverrides } : {}),
+      ...(turnPositions.length > 0 ? { turnPositions } : {}),
       ...(links.length > 0 ? { links } : {}),
       ribbon,
       ribbonStroke,
@@ -461,6 +515,7 @@ export function meshToProjectData(
   const edgeStates: ProjectEdgeState[] = [];
   const cornerOverrides: ProjectCornerOverride[] = [];
   const widthOverrides: ProjectWidthOverride[] = [];
+  const turnPositions: ProjectTurnPosition[] = [];
   for (const edge of mesh.getEdges()) {
     const [v0, v1] = mesh.getEdgeEndpoints(edge.id);
     if (edge.cornerStyle !== undefined) {
@@ -468,6 +523,12 @@ export function meshToProjectData(
     }
     if (edge.widthScales) {
       widthOverrides.push({ vertices: [v0.id, v1.id], scales: edge.widthScales });
+    }
+    for (const side of ["left", "right"] as const) {
+      const position = edge.turnPositions?.[side];
+      if (position) {
+        turnPositions.push({ vertices: [v0.id, v1.id], side, ...position });
+      }
     }
     if (mesh.isBoundaryEdge(edge.id)) {
       if (edge.cut) {
@@ -511,6 +572,7 @@ export function meshToProjectData(
       cornerOverrides,
       vertexCornerOverrides,
       ...(widthOverrides.length > 0 ? { widthOverrides } : {}),
+      ...(turnPositions.length > 0 ? { turnPositions } : {}),
       ...(links.length > 0 ? { links } : {}),
       ribbon: resolveRibbonParams(ribbon),
       ribbonStroke: resolveRibbonStrokeStyle(appearance?.ribbonStroke),
@@ -578,6 +640,13 @@ function buildMeshFromValidatedProject(validated: ProjectData): HalfEdgeMesh {
       throw new Error(`widthOverrides entry references non-existent mesh edge [${vertices[0]}, ${vertices[1]}]`);
     }
     mesh.setEdgeWidthScales(edge.id, scales, vertices[0]);
+  }
+  for (const entry of validated.turnPositions ?? []) {
+    const halfEdge = findTurnHalfEdge(mesh, entry);
+    if (!halfEdge) {
+      throw new Error(`turnPositions entry references non-existent mesh edge [${entry.vertices[0]}, ${entry.vertices[1]}]`);
+    }
+    mesh.setTurnPosition(halfEdge.id, entry);
   }
   for (const { edges } of validated.links ?? []) {
     const [a, b] = edges.map(([v0, v1]) => mesh.findEdgeBetween(v0, v1)!.id);
