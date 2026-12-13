@@ -1,6 +1,7 @@
 import type { KnotClassification, KnotInvariants, ProjectData } from "../core/index.ts";
 import { formatRolfsenUnicode } from "./KnotMath.tsx";
 import {
+  getPaintTarget,
   getStampError,
   isDirectInput,
   startStampStagingFromJson,
@@ -8,8 +9,11 @@ import {
   type DrawMode,
   type EditorContext,
   type EditorTool,
+  type PaintTarget,
   type PointerKind,
+  type ShapeMode,
   type SketchMode,
+  type StrandMode,
   type ThemePreference,
   type TransientStoreState,
   type UiStoreState,
@@ -20,6 +24,8 @@ export interface ToolHintContext {
   readonly drawMode: DrawMode;
   readonly sketchMode?: SketchMode;
   readonly breaklineMode: BreaklineMode;
+  readonly strandMode?: StrandMode;
+  readonly shapeMode?: ShapeMode;
   readonly pinnedStrandId: string | null;
   /** Whether Link mode has its first edge and waits for the second. */
   readonly linkPicked?: boolean;
@@ -55,19 +61,13 @@ const VIEWPORT_3D_HINT: Wording = {
   touch: "Drag to orbit · Two fingers to pan/zoom",
 };
 
-const THEME_CYCLE_ORDER: readonly ThemePreference[] = ["system", "light", "dark"];
-
-/** Cycle theme preference through `system -> light -> dark -> system`. */
-export function cycleThemePreference(current: ThemePreference): ThemePreference {
-  const index = THEME_CYCLE_ORDER.indexOf(current);
-  return THEME_CYCLE_ORDER[(index + 1) % THEME_CYCLE_ORDER.length]!;
-}
+export const THEME_PREFERENCES: readonly ThemePreference[] = ["system", "light", "dark"];
 
 /** Return the human-readable studio label for a theme preference. */
 export function getThemeLabel(pref: ThemePreference): string {
   switch (pref) {
     case "system":
-      return "System";
+      return "Match device";
     case "light":
       return "Light";
     case "dark":
@@ -159,14 +159,17 @@ function toolHintWording(ctx: ToolHintContext): Wording {
             mouse: "Drag to draw a stroke; each one is a crossing · Esc cancels",
             touch: "Drag to draw a stroke; each one is a crossing",
           };
-    case "breakline": {
-      if (ctx.breaklineMode === "link" && ctx.linkPicked) {
+    case "breakline":
+    case "strand":
+    case "shape": {
+      const target = getPaintTarget({ ...ctx, strandMode: ctx.strandMode ?? "width", shapeMode: ctx.shapeMode ?? "edge" })!;
+      if (target === "link" && ctx.linkPicked) {
         return {
           mouse: "Click a second boundary edge to link · Esc cancels",
           touch: "Tap a second boundary edge to link · Tap the first again to cancel",
         };
       }
-      const rest = breaklineHintRest(ctx.breaklineMode);
+      const rest = paintHintRest(target, ctx.breaklineMode);
       return { mouse: `Click ${rest}`, touch: `Tap ${rest.split(" · ")[0]}` };
     }
     case "deleteFace":
@@ -176,11 +179,6 @@ function toolHintWording(ctx: ToolHintContext): Wording {
         mouse: "Drag a boundary edge to extrude · Shift locks to normal · Esc cancels",
         touch: "Drag a boundary edge to extrude",
       };
-    case "vertexCorner":
-      return {
-        mouse: "Click or brush wall corners to style them",
-        touch: "Tap or brush wall corners to style them",
-      };
     case "pan":
       return {
         mouse: "Drag to pan · Scroll to zoom",
@@ -189,25 +187,25 @@ function toolHintWording(ctx: ToolHintContext): Wording {
   }
 }
 
-function breaklineHintRest(mode: BreaklineMode): string {
-  if (mode === "corner") {
-    return "or brush wall edges to paint corner styles";
+function paintHintRest(target: PaintTarget, breaklineMode: BreaklineMode): string {
+  switch (target) {
+    case "edgeCorner":
+      return "or brush wall edges to paint bend styles";
+    case "vertexCorner":
+      return "or brush wall corners to paint corner styles";
+    case "width":
+      return "or brush strands to paint their width · Shift paints the whole strand";
+    case "flip":
+      return "or brush crossings to flip over/under";
+    case "cut":
+      return "or brush boundary edges to cut or rejoin strands";
+    case "link":
+      return "two boundary edges to link them, or a linked one to unlink";
+    default:
+      return breaklineMode === "toggle"
+        ? "or brush interior edges to toggle wall/cross"
+        : `or brush interior edges to paint ${breaklineMode}`;
   }
-  if (mode === "width") {
-    return "or brush strands to paint their width · Shift paints the whole strand";
-  }
-  if (mode === "flip") {
-    return "or brush crossings to flip over/under";
-  }
-  if (mode === "cut") {
-    return "or brush boundary edges to cut or rejoin strands";
-  }
-  if (mode === "link") {
-    return "two boundary edges to link them, or a linked one to unlink";
-  }
-  return mode === "toggle"
-    ? "or brush interior edges to toggle wall/cross"
-    : `or brush interior edges to paint ${mode}`;
 }
 
 /** Whether a finger drag owns the active tool, so a second finger acts as Shift; beside a pen it may be a palm. */
@@ -238,6 +236,8 @@ export function resolveStatusReadout(
     UiStoreState,
     "activeTool" | "drawMode" | "breaklineMode" | "pinnedStrandId" | "snapAngle" | "lockToNormal"
   > & {
+    readonly strandMode?: UiStoreState["strandMode"];
+    readonly shapeMode?: UiStoreState["shapeMode"];
     readonly sketchMode?: UiStoreState["sketchMode"];
     readonly viewMode?: UiStoreState["viewMode"];
   },
@@ -305,6 +305,8 @@ export function resolveStatusReadout(
         drawMode: ui.drawMode,
         sketchMode: ui.sketchMode,
         breaklineMode: ui.breaklineMode,
+        strandMode: ui.strandMode,
+        shapeMode: ui.shapeMode,
         pinnedStrandId: ui.pinnedStrandId,
         linkPicked: (transient.linkStart ?? null) !== null,
         input,
@@ -344,7 +346,7 @@ export function defaultInspectorOpen(env: {
 }
 
 /** Matches the phone-width breakpoint in studio.css. */
-const PHONE_MAX_WIDTH = 640;
+export const PHONE_MAX_WIDTH = 640;
 
 /** Tool rail and action bar open state for a first visit with no saved preference. */
 export function defaultToolbarsOpen(env: {

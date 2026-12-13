@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useRef } from "react";
 import { useStore } from "zustand";
 import {
+  COMPACT_INSPECTOR_SECTIONS,
   createAutosaveController,
   defaultEditorContext,
   DARK_THEME_COLORS,
@@ -19,7 +20,7 @@ import { CanvasViewport } from "./ui/CanvasViewport.tsx";
 import type { CanvasViewportHandle } from "./ui/CanvasViewport.tsx";
 import { Inspector } from "./ui/Inspector.tsx";
 import { StatusPill } from "./ui/StatusPill.tsx";
-import { defaultInspectorOpen, defaultToolbarsOpen } from "./ui/studioHelpers.ts";
+import { PHONE_MAX_WIDTH, defaultInspectorOpen, defaultToolbarsOpen } from "./ui/studioHelpers.ts";
 import { ToolRail } from "./ui/ToolRail.tsx";
 import { TopChrome } from "./ui/TopChrome.tsx";
 import { useKeyboardShortcuts } from "./ui/useKeyboardShortcuts.ts";
@@ -76,6 +77,9 @@ export function App({ ctx = defaultEditorContext }: AppProps) {
       };
       if (loaded.uiPrefs.inspectorOpen === undefined) {
         ctx.ui.getState().setInspectorOpen(defaultInspectorOpen(env));
+      }
+      if (loaded.uiPrefs.inspectorSections === undefined && env.viewportWidth <= PHONE_MAX_WIDTH) {
+        ctx.ui.getState().setInspectorSections(COMPACT_INSPECTOR_SECTIONS);
       }
       if (loaded.uiPrefs.toolRailOpen === undefined) {
         ctx.ui.getState().setToolRailOpen(defaultToolbarsOpen(env));

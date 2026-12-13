@@ -64,6 +64,7 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 6px;
+  max-width: 100%;
 }
 
 .studio-floating-top-right {
@@ -109,6 +110,8 @@
 }
 
 .studio-submode-pill {
+  flex-wrap: wrap;
+  max-width: 100%;
   padding: 3px 5px;
   border-radius: 8px;
 }
@@ -306,6 +309,27 @@
   gap: 8px;
 }
 
+.studio-menu-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.studio-menu-heading {
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--studio-text-muted);
+}
+
+.studio-menu-divider {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--studio-border);
+}
+
 .studio-popover-title {
   font-size: 12px;
   font-weight: 700;
@@ -429,6 +453,18 @@
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--studio-text-muted);
+}
+
+.studio-section-toggle > :first-child {
+  flex: 1;
+  text-align: left;
+}
+
+.studio-section-summary {
+  margin-right: 6px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
 }
 
 .studio-section-content {
@@ -828,6 +864,18 @@ form.studio-capsule-main {
   }
 }
 
+/* Tablet widths: only the active tool keeps its label, so the rail stays on one row. */
+@media (max-width: 900px) {
+  .studio-tool-rail .studio-tool-btn:not(.is-active) .studio-btn-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+}
+
 .studio-btn-compact {
   height: 22px;
   padding: 0 7px;
@@ -1113,5 +1161,11 @@ form.studio-capsule-main {
 
   .studio-view-switch {
     grid-template-columns: repeat(2, 40px);
+  }
+
+  /* Full-size touch targets do not fit one row: the nine tools and the collapse button make two rows of five. */
+  .studio-tool-rail {
+    display: grid;
+    grid-template-columns: repeat(5, 44px);
   }
 }

@@ -4,7 +4,7 @@ import { useStore } from "zustand";
 import { boundaryOutline, projectDataToMesh } from "../core/index.ts";
 import type { ProjectData } from "../core/index.ts";
 import type { Capsule, EditorContext } from "../editor/index.ts";
-import { ChevronDownIcon, ChevronRightIcon } from "./Icons.tsx";
+import { InspectorSection } from "./inspectorControls.tsx";
 import { addCapsuleFromFile, deleteCapsule, renameCapsule, saveDesignAsCapsule, stampCapsule } from "./capsuleActions.ts";
 
 const THUMBNAIL_VIEW = 40;
@@ -125,13 +125,11 @@ function CapsuleRow({ ctx, capsule }: { readonly ctx: EditorContext; readonly ca
 
 interface CapsulesSectionProps {
   readonly ctx: EditorContext;
-  readonly initialOpen?: boolean;
 }
 
-export function CapsulesSection({ ctx, initialOpen = false }: CapsulesSectionProps) {
+export function CapsulesSection({ ctx }: CapsulesSectionProps) {
   const capsules = useStore(ctx.capsules, (s) => s.capsules);
   const hasDesign = useStore(ctx.doc, (s) => s.project.faces.length > 0);
-  const [open, setOpen] = useState(initialOpen);
   const [name, setName] = useState("");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -151,19 +149,7 @@ export function CapsulesSection({ ctx, initialOpen = false }: CapsulesSectionPro
   };
 
   return (
-    <section className="studio-section">
-      <button
-        type="button"
-        className="studio-section-toggle"
-        aria-expanded={open}
-        onClick={() => setOpen((prev) => !prev)}
-      >
-        <span>Capsules</span>
-        {open ? <ChevronDownIcon /> : <ChevronRightIcon />}
-      </button>
-
-      {open && (
-        <div className="studio-section-content">
+    <InspectorSection ctx={ctx} id="capsules" title="Capsules" summary={capsules.length > 0 ? capsules.length : undefined}>
           <form className="studio-capsule-form" onSubmit={handleSave}>
             <input
               type="text"
@@ -214,8 +200,6 @@ export function CapsulesSection({ ctx, initialOpen = false }: CapsulesSectionPro
             aria-label="Capsule project file"
             onChange={handleFileChange}
           />
-        </div>
-      )}
-    </section>
+    </InspectorSection>
   );
 }

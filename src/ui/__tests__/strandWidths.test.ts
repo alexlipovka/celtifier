@@ -21,11 +21,11 @@ describe("strand width controls", () => {
     const ribbon = () => renderToStaticMarkup(createElement(RibbonSection, { ctx: liveContext(ctx) }));
     const rail = () => renderToStaticMarkup(createElement(ToolRail, { ctx: liveContext(ctx), getToolController: () => controller }));
     expect(ribbon()).not.toContain("Reset widths");
-    expect(rail()).not.toContain("Strand width");
+    expect(rail()).not.toContain("Width brush");
 
-    ctx.ui.getState().setActiveTool("breakline");
-    ctx.ui.getState().setBreaklineMode("width");
-    expect(rail()).toContain("Strand width");
+    ctx.ui.getState().setActiveTool("strand");
+    ctx.ui.getState().setStrandMode("width");
+    expect(rail()).toContain("Width brush");
     click(controller, { x: 106, y: 56 });
     expect(ribbon()).toContain("Reset widths");
   });

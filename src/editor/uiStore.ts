@@ -22,18 +22,74 @@ import type { SymmetryConfig } from "./tools/symmetry.ts";
 
 export type ViewMode = "2d" | "3d";
 export type ExportTabId = "visual" | "fabrication" | "mesh3d";
-export type EditorTool = "select" | "draw" | "sketch" | "breakline" | "deleteFace" | "extrude" | "vertexCorner" | "pan";
+export type EditorTool = "select" | "draw" | "sketch" | "breakline" | "strand" | "shape" | "deleteFace" | "extrude" | "pan";
 export type DrawMode = "quad" | "polygon";
 export type SketchMode = "freehand" | "line" | "erase";
-/**
- * Edge-state modes, plus `"corner"` (wall corner overrides), `"width"` (strand widths), `"flip"` (crossing chirality),
- * `"cut"` (boundary cuts), and `"link"` (joining two cuts).
- */
-export type BreaklineMode = "toggle" | "wall" | "cross" | "straight" | "corner" | "width" | "flip" | "cut" | "link";
-/** Corner brush style; `"default"` clears the override so the edge follows the global corner style. */
+/** Edge-state modes, plus `"flip"` (crossing chirality). */
+export type BreaklineMode = "toggle" | "wall" | "cross" | "straight" | "flip";
+/** `"width"` paints strand widths, `"cut"` cuts boundary edges, `"link"` joins two cuts. */
+export type StrandMode = "width" | "cut" | "link";
+/** `"edge"` paints the corner style of a wall edge (a Bend in the UI), `"vertex"` that of a wall corner (a Corner). */
+export type ShapeMode = "edge" | "vertex";
+/** What the active tool changes when it is pressed on the canvas. */
+export type PaintTarget = "edgeState" | "flip" | "width" | "cut" | "link" | "edgeCorner" | "vertexCorner" | "face";
+/** Bend (edge corner) brush style; `"default"` clears the override so the edge follows the global corner style. */
 export type CornerBrushStyle = "default" | CornerStyle;
-/** Vertex Corner brush style; `"default"` clears the override so the vertex follows the global style. */
+/** Corner (vertex corner) brush style; `"default"` clears the override so the vertex follows the global style. */
 export type VertexCornerBrushStyle = "default" | VertexCornerStyle;
+
+export const INSPECTOR_SECTION_IDS = [
+  "extrusion3d",
+  "stamp",
+  "generate",
+  "capsules",
+  "ribbon",
+  "shape",
+  "appearance",
+  "topology",
+  "symmetry",
+  "snapping",
+] as const;
+export type InspectorSectionId = (typeof INSPECTOR_SECTION_IDS)[number];
+export type InspectorSections = Readonly<Record<InspectorSectionId, boolean>>;
+
+export const DEFAULT_INSPECTOR_SECTIONS: InspectorSections = {
+  extrusion3d: true,
+  stamp: true,
+  generate: false,
+  capsules: false,
+  ribbon: true,
+  shape: true,
+  appearance: true,
+  topology: true,
+  symmetry: true,
+  snapping: true,
+};
+
+/** For a phone's bottom sheet: only what a task in progress needs starts expanded. */
+export const COMPACT_INSPECTOR_SECTIONS: InspectorSections = {
+  ...DEFAULT_INSPECTOR_SECTIONS,
+  shape: false,
+  appearance: false,
+  topology: false,
+  symmetry: false,
+  snapping: false,
+};
+
+/** Read untrusted persisted section states over the defaults, or `null` if `value` is not a record. */
+export function sanitizeInspectorSections(value: unknown): InspectorSections | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const rec = value as Record<string, unknown>;
+  const sections = { ...DEFAULT_INSPECTOR_SECTIONS };
+  for (const id of INSPECTOR_SECTION_IDS) {
+    if (typeof rec[id] === "boolean") {
+      sections[id] = rec[id];
+    }
+  }
+  return sections;
+}
 
 export const MIN_VERTEX_SNAP_RADIUS_PX = 4;
 export const MAX_VERTEX_SNAP_RADIUS_PX = 40;
@@ -88,6 +144,7 @@ export interface UiPreferences {
   readonly showTaitGraph: boolean;
   readonly showRedundantCrossings: boolean;
   readonly inspectorOpen: boolean;
+  readonly inspectorSections: InspectorSections;
   readonly toolRailOpen: boolean;
   readonly actionBarOpen: boolean;
   readonly symmetry: SymmetryConfig;
@@ -100,6 +157,8 @@ export interface UiStoreState extends UiPreferences {
   readonly drawMode: DrawMode;
   readonly sketchMode: SketchMode;
   readonly breaklineMode: BreaklineMode;
+  readonly strandMode: StrandMode;
+  readonly shapeMode: ShapeMode;
   readonly cornerBrushStyle: CornerBrushStyle;
   readonly vertexCornerBrushStyle: VertexCornerBrushStyle;
   /** Width the Width brush gives a strand, as a multiple of the global one; 1 clears the override. */
@@ -117,6 +176,8 @@ export interface UiStoreState extends UiPreferences {
   setDrawMode: (mode: DrawMode) => void;
   setSketchMode: (mode: SketchMode) => void;
   setBreaklineMode: (mode: BreaklineMode) => void;
+  setStrandMode: (mode: StrandMode) => void;
+  setShapeMode: (mode: ShapeMode) => void;
   setCornerBrushStyle: (style: CornerBrushStyle) => void;
   setVertexCornerBrushStyle: (style: VertexCornerBrushStyle) => void;
   setWidthBrushScale: (scale: number) => void;
@@ -145,6 +206,8 @@ export interface UiStoreState extends UiPreferences {
   toggleShowRedundantCrossings: () => void;
   setInspectorOpen: (open: boolean) => void;
   toggleInspectorOpen: () => void;
+  setInspectorSections: (sections: InspectorSections) => void;
+  setInspectorSectionOpen: (id: InspectorSectionId, open: boolean) => void;
   setToolRailOpen: (open: boolean) => void;
   setActionBarOpen: (open: boolean) => void;
   setSymmetry: (patch: Partial<SymmetryConfig>) => void;
@@ -222,6 +285,24 @@ export function sanitizeExtrusion3dPreferences(value: unknown): Extrusion3dPrefe
   };
 }
 
+/** What the active tool and its mode paint, or `null` for a tool that does not paint. */
+export function getPaintTarget(
+  ui: Pick<UiStoreState, "activeTool" | "breaklineMode" | "strandMode" | "shapeMode">,
+): PaintTarget | null {
+  switch (ui.activeTool) {
+    case "breakline":
+      return ui.breaklineMode === "flip" ? "flip" : "edgeState";
+    case "strand":
+      return ui.strandMode;
+    case "shape":
+      return ui.shapeMode === "edge" ? "edgeCorner" : "vertexCorner";
+    case "deleteFace":
+      return "face";
+    default:
+      return null;
+  }
+}
+
 /** Create the low-frequency studio UI store, completely outside undo history. */
 export function createUiStore() {
   return create<UiStoreState>()((set, get) => ({
@@ -230,6 +311,8 @@ export function createUiStore() {
     drawMode: "quad",
     sketchMode: "freehand",
     breaklineMode: "toggle",
+    strandMode: "width",
+    shapeMode: "edge",
     cornerBrushStyle: "default",
     vertexCornerBrushStyle: "default",
     widthBrushScale: 1.5,
@@ -249,6 +332,7 @@ export function createUiStore() {
     showTaitGraph: false,
     showRedundantCrossings: false,
     inspectorOpen: true,
+    inspectorSections: DEFAULT_INSPECTOR_SECTIONS,
     toolRailOpen: true,
     actionBarOpen: true,
     symmetry: DEFAULT_SYMMETRY_CONFIG,
@@ -261,6 +345,8 @@ export function createUiStore() {
     setDrawMode: (drawMode) => set({ drawMode }),
     setSketchMode: (sketchMode) => set({ sketchMode }),
     setBreaklineMode: (breaklineMode) => set({ breaklineMode }),
+    setStrandMode: (strandMode) => set({ strandMode }),
+    setShapeMode: (shapeMode) => set({ shapeMode }),
     setCornerBrushStyle: (cornerBrushStyle) => set({ cornerBrushStyle }),
     setVertexCornerBrushStyle: (vertexCornerBrushStyle) => set({ vertexCornerBrushStyle }),
     setWidthBrushScale: (scale) => set({ widthBrushScale: clamp(scale, MIN_WIDTH_SCALE, MAX_WIDTH_SCALE) }),
@@ -295,6 +381,9 @@ export function createUiStore() {
       set((state) => ({ showRedundantCrossings: !state.showRedundantCrossings })),
     setInspectorOpen: (inspectorOpen) => set({ inspectorOpen }),
     toggleInspectorOpen: () => set((state) => ({ inspectorOpen: !state.inspectorOpen })),
+    setInspectorSections: (inspectorSections) => set({ inspectorSections }),
+    setInspectorSectionOpen: (id, open) =>
+      set((state) => ({ inspectorSections: { ...state.inspectorSections, [id]: open } })),
     setToolRailOpen: (toolRailOpen) => set({ toolRailOpen }),
     setActionBarOpen: (actionBarOpen) => set({ actionBarOpen }),
     setSymmetry: (patch) => set({ symmetry: resolveSymmetryConfig({ ...get().symmetry, ...patch }) }),
@@ -341,6 +430,7 @@ export function createUiStore() {
         showTaitGraph: s.showTaitGraph,
         showRedundantCrossings: s.showRedundantCrossings,
         inspectorOpen: s.inspectorOpen,
+        inspectorSections: s.inspectorSections,
         toolRailOpen: s.toolRailOpen,
         actionBarOpen: s.actionBarOpen,
         symmetry: s.symmetry,
@@ -369,6 +459,7 @@ export function createUiStore() {
         next.showRedundantCrossings = prefs.showRedundantCrossings;
       }
       if (prefs.inspectorOpen !== undefined) next.inspectorOpen = prefs.inspectorOpen;
+      if (prefs.inspectorSections !== undefined) next.inspectorSections = prefs.inspectorSections;
       if (prefs.toolRailOpen !== undefined) next.toolRailOpen = prefs.toolRailOpen;
       if (prefs.actionBarOpen !== undefined) next.actionBarOpen = prefs.actionBarOpen;
       if (prefs.symmetry !== undefined) next.symmetry = resolveSymmetryConfig(prefs.symmetry);

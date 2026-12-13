@@ -25,19 +25,20 @@ bun start    # serve in production mode
 | Select | `V` | Select and drag vertices; with symmetry on, move the symmetry gizmo |
 | Draw | `D` | Add faces, as quads or free polygons, snapped to existing vertices |
 | Sketch | `S` | Draw a planar graph with freehand or straight strokes, or erase them; each stroke is one crossing |
-| Breakline | `B` | Paint edge states: toggle, wall, cross, straight, a per-edge corner style, or the width of a strand |
+| Breakline | `B` | Paint edge states (toggle, wall, cross, straight) and flip which strand of a crossing goes over |
+| Strand | `T` | Paint the width of a strand, cut it at a boundary edge, or link two boundary edges |
+| Shape | `C` | Paint how strands turn back: a *Bend* style on a wall edge, or a *Corner* style at a vertex |
 | Delete Face | `X` | Remove faces |
 | Extrude | `E` | Pull new faces out of boundary edges, optionally locked to the edge normal |
-| Vertex Corner | `C` | Override the corner style at a single vertex |
 | Pan | `H` | Pan the canvas (or hold `Space`) |
 
 Other shortcuts: `F` fit to view, `M` toggle mesh overlay, `G` toggle grid, `Ctrl/Cmd+Z` undo, `Ctrl/Cmd+Shift+Z` or `Ctrl/Cmd+Y` redo, `Enter` / `Esc` / `Backspace` to finish, cancel or step back while drawing.
 
 **Sketching**: The *Sketch* tool weaves a knot around a graph you draw, updating after every stroke. Strokes split where they cross, ends join nearby junctions and strokes, small overshoots are dropped, and clearly curved strokes keep their shape. Wall, Straight, Flip and Width edits on sketched edges are kept as you go on: Wall disconnects a stroke's two ends, and Straight lets the strands run along it. The first stroke replaces a mesh that was not sketched, and so does the next stroke after you move vertices, change faces or subdivide; undo brings it back. `docs/adr/0001-planar-graph-sketch.md` explains how it works.
 
-**Strand widths**: The Breakline tool's *Width* mode paints how wide a strand is where it passes an edge, from 0.25 to 3 times the ribbon Width. The two strands at a crossing have separate widths, so a thick one can pass over a thin one, and each eases smoothly to its next crossing. Drag along a strand to paint a run of it, or `Shift`-click to paint all of it. Painting at 1× clears the width, and *Reset widths* in the inspector clears them all. Widths reach every export; in 3D the thickness stays the same.
+**Strand widths**: The Strand tool's *Width* mode paints how wide a strand is where it passes an edge, from 0.25 to 3 times the ribbon Width. The two strands at a crossing have separate widths, so a thick one can pass over a thin one, and each eases smoothly to its next crossing. Drag along a strand to paint a run of it, or `Shift`-click to paint all of it. Painting at 1× clears the width, and *Reset widths* in the inspector clears them all. Widths reach every export; in 3D the thickness stays the same.
 
-**Cuts and links**: Two more Breakline modes work on boundary edges. *Cut* severs the strand that bounces off an edge, leaving two free ends. *Link* joins two edges, on the same piece or on separate ones: click one, then the other, and both cuts are made and their free ends run across as two parallel ribbons. `Esc` drops the first pick, and clicking a linked edge unlinks it. A link that would run over a face or another link is refused; if a later change makes one overlap, the spot is ringed and the knot is not identified until it is clear.
+**Cuts and links**: The Strand tool's other two modes work on boundary edges. *Cut* severs the strand that bounces off an edge, leaving two free ends. *Link* joins two edges, on the same piece or on separate ones: click one, then the other, and both cuts are made and their free ends run across as two parallel ribbons. `Esc` drops the first pick, and clicking a linked edge unlinks it. A link that would run over a face or another link is refused; if a later change makes one overlap, the spot is ringed and the knot is not identified until it is clear.
 
 **Stamping**: *Stamp from file* places a saved project on the canvas as a ghost. Drag it to move, or use its handles to rotate (`Shift` for 15° steps) and scale; it snaps to matching boundary edges. `R` rotates by 90°, `F` flips, `Enter` welds it in with walls along the shared edges and `Esc` cancels.
 
@@ -47,8 +48,8 @@ Other shortcuts: `F` fit to view, `M` toggle mesh overlay, `G` toggle grid, `Ctr
 
 **Knot styling**
 - Ribbon width, gap and tension, with per-strand widths at each crossing; Solid, Outlined, Double or Interlaced ribbons.
-- Corner styles (Round, Sharp, Pike, Pinched, Arc, Bevel, Cat's Ear), set project-wide, per edge or per vertex, plus a stroke corner join. *Cat's Ear*, for corners between two walls, sharpens only the outer outline of the ribbon; **Ear Reach** sets how far its tip reaches toward the vertex.
-- Strand palettes, per-strand colors, ink and background colors, and light/dark/system theme.
+- Bend styles for wall edges (Round, Sharp, Pike, Pinched, Arc) and Corner styles for wall vertices (Round, Sharp, Pike, Pinched, Bevel, Cat's Ear), each set project-wide or painted with the Shape tool, plus a line join for outlines. *Cat's Ear*, for corners between two walls, sharpens only the outer outline of the ribbon; **Ear Reach** sets how far its tip reaches toward the vertex.
+- Strand palettes, per-strand colors, ink and background colors, and a Theme menu: match the device, light or dark.
 - **Make Single Strand** button: flips edges until the knot is one continuous strand.
 - **Open doors** / **Close doors** buttons, on projects with welded seams: join the pieces through their seams only, or wall the seams up again.
 - **Fit Width** button: sets the widest ribbon that clears mesh vertices and neighbouring strands, taking strand widths into account, and rings the spot that limits it.
@@ -61,7 +62,7 @@ Other shortcuts: `F` fit to view, `M` toggle mesh overlay, `G` toggle grid, `Ctr
 - *3D Mesh*: STL or GLB.
 - *Project JSON*: save and load the whole project. The current project and UI preferences also autosave to `localStorage`.
 
-Works with touch: toolbars collapse and stack on narrow screens. On the 2D canvas, two fingers pan and zoom, a two-finger tap undoes and a three-finger tap redoes; while you draw a face, a two-finger tap takes back the last corner. Once you use a pen on the canvas, the pen edits and fingers only navigate: one finger pans, and a palm resting beside the pen is ignored. To edit with fingers again, turn on **Finger drawing** below the toolbar.
+Every inspector section collapses, and remembers whether it was open. Works with touch: toolbars collapse and stack on narrow screens. On the 2D canvas, two fingers pan and zoom, a two-finger tap undoes and a three-finger tap redoes; while you draw a face, a two-finger tap takes back the last corner. Once you use a pen on the canvas, the pen edits and fingers only navigate: one finger pans, and a palm resting beside the pen is ignored. To edit with fingers again, turn on **Finger drawing** below the toolbar.
 
 **Install and offline use**: The published site can be installed as an app, and works fully offline after the first visit, 3D view and exports included.
 - *iPad*: in Safari, Share → Add to Home Screen. *Chrome or Edge*: the install button in the address bar.

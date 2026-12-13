@@ -8,6 +8,7 @@ import {
 } from "../exportController.ts";
 import { createEditorContext } from "../index.ts";
 import { createInitialProject } from "../pipeline.ts";
+import { DEFAULT_INSPECTOR_SECTIONS } from "../uiStore.ts";
 import {
   DARK_THEME_COLORS,
   LIGHT_THEME_COLORS,
@@ -75,6 +76,7 @@ describe("persistence - loadWorkspace", () => {
         showMeshOverlay: false,
         showGrid: false,
         inspectorOpen: false,
+        inspectorSections: { topology: false },
         toolRailOpen: false,
         actionBarOpen: "yes",
         symmetry: { mode: "cn", order: 8, origin: { x: 1, y: 2 }, angleDeg: 30 },
@@ -96,6 +98,7 @@ describe("persistence - loadWorkspace", () => {
       showMeshOverlay: false,
       showGrid: false,
       inspectorOpen: false,
+      inspectorSections: { ...DEFAULT_INSPECTOR_SECTIONS, topology: false },
       toolRailOpen: false,
     });
   });

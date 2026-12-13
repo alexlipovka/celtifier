@@ -57,15 +57,9 @@ export interface VertexCornerOverrideMarker {
   readonly position: Vec2;
 }
 
-/** Corner cues show with the mesh overlay, and always while painting corners. */
-export function shouldShowCornerIndicators(
-  ui: Pick<UiStoreState, "showMeshOverlay" | "activeTool" | "breaklineMode">,
-): boolean {
-  return (
-    ui.showMeshOverlay ||
-    ui.activeTool === "vertexCorner" ||
-    (ui.activeTool === "breakline" && ui.breaklineMode === "corner")
-  );
+/** Corner cues show with the mesh overlay, and always while the Shape tool is active. */
+export function shouldShowCornerIndicators(ui: Pick<UiStoreState, "showMeshOverlay" | "activeTool">): boolean {
+  return ui.showMeshOverlay || ui.activeTool === "shape";
 }
 
 export function getVertexCornerOverrideMarkers(mesh: HalfEdgeMesh): VertexCornerOverrideMarker[] {

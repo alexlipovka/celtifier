@@ -49,7 +49,8 @@ const SINGLE_KEY_TOOL_MAP: Readonly<Record<string, EditorTool>> = {
   x: "deleteFace",
   e: "extrude",
   h: "pan",
-  c: "vertexCorner",
+  t: "strand",
+  c: "shape",
 };
 
 /** Return true if keyboard focus is inside an editable form field or contentEditable region. */

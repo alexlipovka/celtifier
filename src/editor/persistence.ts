@@ -9,6 +9,7 @@ import type { SymmetryConfig } from "./tools/symmetry.ts";
 import {
   sanitizeExtrusion3dPreferences,
   sanitizeGridSpacing,
+  sanitizeInspectorSections,
   sanitizeSnapRadius,
 } from "./uiStore.ts";
 import type { UiPreferences } from "./uiStore.ts";
@@ -142,6 +143,10 @@ function parseUiPreferences(parsed: Record<string, unknown>): Partial<UiPreferen
   }
   if (typeof parsed.inspectorOpen === "boolean") {
     prefs.inspectorOpen = parsed.inspectorOpen;
+  }
+  const inspectorSections = sanitizeInspectorSections(parsed.inspectorSections);
+  if (inspectorSections !== null) {
+    prefs.inspectorSections = inspectorSections;
   }
   if (typeof parsed.toolRailOpen === "boolean") {
     prefs.toolRailOpen = parsed.toolRailOpen;

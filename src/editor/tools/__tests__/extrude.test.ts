@@ -142,7 +142,8 @@ describe("Extrude tool", () => {
     const [b0, b1] = mesh0.getEdgeEndpoints(bottom.id);
 
     ctx.ui.getState().setActiveTool("breakline");
-    ctx.ui.getState().setBreaklineMode("cut");
+    ctx.ui.getState().setActiveTool("strand");
+    ctx.ui.getState().setStrandMode("cut");
     controller.onPointerDown({ x: 50, y: 0 });
     controller.onPointerUp({ x: 50, y: 0 });
     expect(ctx.doc.getState().getDerived().mesh.isEdgeCut(bottom.id)).toBe(true);

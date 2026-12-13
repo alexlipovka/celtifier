@@ -761,7 +761,8 @@ describe("Canvas2DRenderer", () => {
       expect(plainStrokes().some((s) => s.state.strokeStyle === "#7c3aed")).toBe(true);
 
       ctx.ui.getState().setActiveTool("breakline");
-      ctx.ui.getState().setBreaklineMode("corner");
+      ctx.ui.getState().setActiveTool("shape");
+      ctx.ui.getState().setShapeMode("edge");
       calls.length = 0;
       renderer.renderNow();
       expect(plainStrokes().some((s) => s.state.strokeStyle === "#c026d3")).toBe(true);
@@ -832,7 +833,8 @@ describe("Canvas2DRenderer", () => {
       });
       ctx.ui.getState().setShowGrid(false);
       ctx.ui.getState().setShowMeshOverlay(false);
-      ctx.ui.getState().setActiveTool("vertexCorner");
+      ctx.ui.getState().setActiveTool("shape");
+      ctx.ui.getState().setShapeMode("vertex");
 
       const { canvas, calls } = createMockCanvas(800, 600);
       const renderer = new Canvas2DRenderer(canvas, ctx);

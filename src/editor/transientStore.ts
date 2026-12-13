@@ -12,6 +12,7 @@ import type {
   VertexPair,
 } from "../core/index.ts";
 import type { ReferenceImage } from "./referenceImage.ts";
+import type { PaintTarget } from "./uiStore.ts";
 
 export interface CameraState {
   readonly x: number;
@@ -52,7 +53,7 @@ export interface SketchDraftState {
   readonly points: readonly Vec2[];
 }
 
-export type BrushKind = "breakline" | "deleteFace" | "vertexCorner";
+export type BrushKind = Exclude<PaintTarget, "link">;
 
 export interface BrushStrokeState {
   readonly kind: BrushKind;
