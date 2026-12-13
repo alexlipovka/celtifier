@@ -6,6 +6,7 @@ import {
   getBrowserStorage,
   importProjectJson,
   isHistoryLocked,
+  clearCanvas,
   resetWorkspace,
 } from "../editor/index.ts";
 import type { EditorContext, ThemePreference, ViewMode } from "../editor/index.ts";
@@ -17,6 +18,7 @@ import {
   LoadIcon,
   MoreIcon,
   RedoIcon,
+  ClearIcon,
   ResetIcon,
   SaveIcon,
   StampIcon,
@@ -314,7 +316,17 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
         <button
           type="button"
           className="studio-btn studio-secondary-action"
-          title="Reset workspace"
+          title="Clear the canvas (undoable)"
+          onClick={() => clearCanvas(ctx)}
+        >
+          <ClearIcon />
+          <span className="studio-btn-label">Clear</span>
+        </button>
+
+        <button
+          type="button"
+          className="studio-btn studio-secondary-action"
+          title="Reset to the starting pattern and forget undo history"
           onClick={handleReset}
         >
           <ResetIcon />
@@ -385,6 +397,18 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
               >
                 <StampIcon />
                 <span>Stamp from file…</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="studio-btn studio-menu-item"
+                onClick={() => {
+                  setOpenMenu(null);
+                  clearCanvas(ctx);
+                }}
+              >
+                <ClearIcon />
+                <span>Clear canvas</span>
               </button>
               <button
                 type="button"

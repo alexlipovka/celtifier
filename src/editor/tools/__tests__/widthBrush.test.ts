@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { deserializeProject, serializeProject, widthScaleAt } from "../../../core/index.ts";
 import type { Vec2 } from "../../../core/index.ts";
+import { clearCanvas } from "../../persistence.ts";
 import { KnotPipeline } from "../../pipeline.ts";
 import { withProjectEdgeState } from "../../projectEdits.ts";
 import type { EditorContext } from "../../index.ts";
@@ -175,6 +176,7 @@ describe("Width brush", () => {
 describe("widths on a sketch", () => {
   test("survive the next stroke", () => {
     const { ctx, controller } = makeGridContext();
+    clearCanvas(ctx);
     const ui = ctx.ui.getState();
     const draw = (a: Vec2, b: Vec2): void => {
       ui.setActiveTool("sketch");

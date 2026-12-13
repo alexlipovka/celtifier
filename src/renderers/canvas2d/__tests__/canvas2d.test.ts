@@ -16,6 +16,7 @@ import {
 import type { VertexPair } from "../../../core/index.ts";
 import { bodyOverLegKnot } from "../../../core/__tests__/referenceKnots.ts";
 import { exportProjectSvg } from "../../../editor/exportController.ts";
+import { clearCanvas } from "../../../editor/persistence.ts";
 import { readProjectSketch } from "../../../editor/sketchProject.ts";
 import { createInitialProject } from "../../../editor/pipeline.ts";
 import {
@@ -1857,6 +1858,7 @@ describe("ViewportController", () => {
 
     test("a pen press drops the stroke a palm was sketching and draws its own", () => {
       const { ctx, controller: tools } = makeGridContext();
+      clearCanvas(ctx);
       const { canvas } = createMockCanvasWithRect(0, 0, 800, 600);
       const controller = new ViewportController(canvas, ctx, tools);
       const send = (type: string, pointerId: number, x: number, y: number, pointerType: string) =>

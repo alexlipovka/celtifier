@@ -67,8 +67,7 @@ export function sketchPointerUp(ctx: EditorContext, worldPt: Vec2): void {
   }
   const doc = ctx.doc.getState();
   const ui = ctx.ui.getState();
-  const sketch = readProjectSketch(doc.project);
-  const base: readonly SketchStroke[] = sketch ?? [];
+  const base: readonly SketchStroke[] = readProjectSketch(doc.project) ?? [];
   try {
     const strokes = getSymmetryTransforms(ui.symmetry).reduce(
       (current, transform) => addSketchStroke(current, drawn.map(transform.apply), joinTolerance(ctx)),
@@ -77,12 +76,8 @@ export function sketchPointerUp(ctx: EditorContext, worldPt: Vec2): void {
     if (strokes === base) {
       return;
     }
-    const replacesMesh = sketch === null && doc.project.faces.length > 0;
     doc.setProject(withProjectSketch(doc.project, strokes));
     ui.setPinnedStrandId(null);
-    if (replacesMesh) {
-      ui.setWarningMessage("The sketch replaced the open mesh; undo brings it back");
-    }
   } catch (err) {
     ui.setWarningMessage(err instanceof Error ? err.message : String(err));
   }
@@ -105,7 +100,7 @@ export function findErasedStrokes(
 export function beginSketchErase(ctx: EditorContext, worldPt: Vec2, reach: number): void {
   ctx.ui.getState().clearWarning();
   if (readProjectSketch(ctx.doc.getState().project) === null) {
-    ctx.ui.getState().setWarningMessage("Nothing to erase: this mesh does not come from a sketch");
+    ctx.ui.getState().setWarningMessage("Nothing to erase: no sketched strokes here");
     return;
   }
   ctx.doc.getState().beginTransaction();
