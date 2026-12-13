@@ -11,6 +11,7 @@ import {
   getStampSeams,
   setStampRotation,
   setStampScale,
+  stageGenerator,
   startCoonsStaging,
   startStampStaging,
   startStampStagingFromJson,
@@ -319,5 +320,30 @@ describe("placement validity", () => {
     controller.onKeyDown("Enter");
     expect(projectOf(ctx).ribbon.ribbonWidth).toBe(7);
     expect(projectOf(ctx).faces).toHaveLength(8);
+  });
+});
+
+describe("a generator staged as a stamp", () => {
+  test("lands in the middle of the view and is added to the mesh on Apply", () => {
+    const { ctx } = makeGridContext();
+    const before = ctx.doc.getState().project;
+    ctx.transient.getState().setViewportSize({ width: 800, height: 600 });
+    expect(stageGenerator(ctx, "matrix", { rows: 1, cols: 3, width: 300, height: 100 })).toEqual({ ok: true });
+    const draft = ctx.transient.getState().stampDraft!;
+    expect(draft.placement.position).toEqual({ x: 400, y: 300 });
+    expect(ctx.doc.getState().project).toBe(before);
+
+    expect(applyStampStaging(ctx)).toEqual({ ok: true });
+    const after = ctx.doc.getState().project;
+    expect(after.faces).toHaveLength(before.faces.length + 3);
+    expect(after.vertices.filter((v) => v.y === 250).map((v) => v.x).sort((a, b) => a - b)).toEqual([250, 350, 450, 550]);
+    expect(ctx.doc.temporal.getState().pastStates).toHaveLength(1);
+  });
+
+  test("bad options leave a warning and stage nothing", () => {
+    const { ctx } = makeGridContext();
+    expect(stageGenerator(ctx, "matrix", { rows: 0, cols: 3 }).ok).toBe(false);
+    expect(ctx.transient.getState().stampDraft).toBeNull();
+    expect(ctx.ui.getState().warningMessage).not.toBeNull();
   });
 });

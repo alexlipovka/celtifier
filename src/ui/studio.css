@@ -292,8 +292,8 @@
   line-height: 1.2;
 }
 
-/* Phone-only overflow menu for the action bar's secondary actions. */
-.studio-more-anchor {
+/* Menu items that repeat action-bar buttons, which only phone widths hide. */
+.studio-menu-phone-only {
   display: none;
 }
 
@@ -1102,8 +1102,8 @@ form.studio-capsule-main {
     display: none;
   }
 
-  .studio-more-anchor {
-    display: block;
+  .studio-menu-phone-only {
+    display: contents;
   }
 
   /* One row each: buttons give up a little width rather than wrap onto a near-empty row. */

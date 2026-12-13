@@ -29,9 +29,11 @@ import type {
   TriangularMeshOptions,
   Vec2,
 } from "../../core/index.ts";
+import { fail } from "../actionResult.ts";
 import type { EditorContext } from "../index.ts";
 import { getImagePlacement } from "../referenceImage.ts";
 import type { ImagePlacement, ReferenceImage } from "../referenceImage.ts";
+import { startStampStaging } from "./stampStaging.ts";
 
 export type GeneratorKind =
   | "matrix"
@@ -207,6 +209,21 @@ export function applyGenerator<K extends GeneratorKind>(
   options: GeneratorOptionsMap[K],
 ): ApplyGeneratorResult {
   return commitGeneratedMesh(ctx, () => buildMeshForGenerator(kind, options), { kind, options: { ...options } });
+}
+
+/** Generate a mesh and stage it as a stamp, to be placed beside or welded onto what is on the canvas. */
+export function stageGenerator<K extends GeneratorKind>(
+  ctx: EditorContext,
+  kind: K,
+  options: GeneratorOptionsMap[K],
+): ApplyGeneratorResult {
+  const { project } = ctx.doc.getState();
+  try {
+    const stamp = meshToProjectData(buildMeshForGenerator(kind, options), project.ribbon, undefined, project);
+    return startStampStaging(ctx, stamp);
+  } catch (err) {
+    return fail(ctx, err);
+  }
 }
 
 export interface ImageGeneratorOptions extends Required<Omit<ImageMeshOptions, "width" | "height" | "draft">> {
