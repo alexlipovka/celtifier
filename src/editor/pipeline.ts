@@ -521,11 +521,24 @@ function refreshCrossingMidpoints(
 }
 
 /** Incremental knot evaluation pipeline caching mesh, topology, geometry, and flattened polylines. */
+/** Counters behind the versions. Pipelines that share one never hand out the same version twice. */
+export interface VersionClock {
+  mesh: number;
+  topology: number;
+  geometry: number;
+}
+
+export function createVersionClock(): VersionClock {
+  return { mesh: 0, topology: 0, geometry: 0 };
+}
+
 export class KnotPipeline {
   private lastState: DerivedKnotState | null = null;
-  private meshVersion = 0;
-  private topologyVersion = 0;
-  private geometryVersion = 0;
+  private readonly versions: VersionClock;
+
+  constructor(versions: VersionClock = createVersionClock()) {
+    this.versions = versions;
+  }
 
   evaluate(project: ProjectData): DerivedKnotState {
     const prev = this.lastState;
@@ -535,15 +548,15 @@ export class KnotPipeline {
 
     if (prev === null || !hasSameStructure(prev.project, project)) {
       const mesh = projectDataToMesh(project);
-      this.meshVersion += 1;
+      this.versions.mesh += 1;
 
       const topology = solveKnot(mesh);
       const invariants = analyzeKnotInvariants(mesh, topology);
-      this.topologyVersion += 1;
+      this.versions.topology += 1;
 
       const geometry = buildKnotGeometry(mesh, topology, project.ribbon);
       const { strandPolylines, bounds } = buildPolylinesAndBounds(geometry);
-      this.geometryVersion += 1;
+      this.versions.geometry += 1;
 
       const nextState: DerivedKnotState = {
         project,
@@ -554,9 +567,9 @@ export class KnotPipeline {
         strandPolylines,
         bounds,
         linkOverlaps: findLinkOverlaps(mesh, project.ribbon),
-        meshVersion: this.meshVersion,
-        topologyVersion: this.topologyVersion,
-        geometryVersion: this.geometryVersion,
+        meshVersion: this.versions.mesh,
+        topologyVersion: this.versions.topology,
+        geometryVersion: this.versions.geometry,
       };
       this.lastState = nextState;
       return nextState;
@@ -701,11 +714,11 @@ export class KnotPipeline {
 
       let topology = prev.topology;
       let invariants = prev.invariants;
-      let nextTopologyVersion = this.topologyVersion;
+      let topologyChanged = false;
       if (edgeStatesChanged || cutsChanged || linksChanged || chiralityChanged) {
         topology = solveKnot(prev.mesh);
         invariants = analyzeKnotInvariants(prev.mesh, topology);
-        nextTopologyVersion += 1;
+        topologyChanged = true;
       } else if (coordsChanged) {
         topology = refreshCrossingMidpoints(prev.mesh, prev.topology);
         invariants = {
@@ -721,8 +734,10 @@ export class KnotPipeline {
       if (desiredSeams !== null) {
         applyDesired(prev.mesh, SEAM_ATTRIBUTE, desiredSeams);
       }
-      this.topologyVersion = nextTopologyVersion;
-      this.geometryVersion += 1;
+      if (topologyChanged) {
+        this.versions.topology += 1;
+      }
+      this.versions.geometry += 1;
 
       const nextState: DerivedKnotState = {
         project,
@@ -733,9 +748,9 @@ export class KnotPipeline {
         strandPolylines,
         bounds,
         linkOverlaps,
-        meshVersion: this.meshVersion,
-        topologyVersion: this.topologyVersion,
-        geometryVersion: this.geometryVersion,
+        meshVersion: prev.meshVersion,
+        topologyVersion: topologyChanged ? this.versions.topology : prev.topologyVersion,
+        geometryVersion: this.versions.geometry,
       };
       this.lastState = nextState;
       return nextState;

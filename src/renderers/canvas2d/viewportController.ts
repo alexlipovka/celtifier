@@ -1,11 +1,13 @@
 import { midpoint } from "../../core/index.ts";
 import type { Vec2 } from "../../core/index.ts";
 import type { EditorContext } from "../../editor/index.ts";
+import { getImageCorners } from "../../editor/tools/imageTransform.ts";
 import { screenToWorld } from "../../editor/tools/coords.ts";
 import { CLICK_DRAG_THRESHOLD_PX, type EditorToolController } from "../../editor/tools/toolController.ts";
 import { isPenMode, toPointerKind, type CameraState, type PointerKind } from "../../editor/transientStore.ts";
 import {
   computeFitBounds,
+  computeMeshVertexBounds,
   computeFitToViewCamera,
   panByScreenDelta,
   zoomAtScreenPoint,
@@ -83,7 +85,20 @@ export class ViewportController {
   /** Fit the staged Coons Patch, else the active knot (or mesh vertices fallback) and any staged stamp, in the canvas. */
   fitToView(): CameraState {
     const { coonsDraft, stampDraft } = this.ctx.transient.getState();
-    const bounds = computeFitBounds(this.ctx.doc.getState().getDerived(), coonsDraft, stampDraft);
+    const doc = this.ctx.doc.getState();
+    const edited = doc.getDerived();
+    const otherPoints = doc.document.layers.flatMap((layer) => {
+      if (!layer.visible) {
+        return [];
+      }
+      if (layer.kind === "image") {
+        return getImageCorners(layer);
+      }
+      const derived = doc.getLayerDerived(layer.id);
+      const bounds = derived === null || derived === edited ? null : (derived.bounds ?? computeMeshVertexBounds(derived.mesh));
+      return bounds === null ? [] : [{ x: bounds.minX, y: bounds.minY }, { x: bounds.maxX, y: bounds.maxY }];
+    });
+    const bounds = computeFitBounds(edited, coonsDraft, stampDraft, otherPoints);
     const rect = this.canvas.getBoundingClientRect();
     const width = rect.width > 0 ? rect.width : this.canvas.clientWidth;
     const height = rect.height > 0 ? rect.height : this.canvas.clientHeight;

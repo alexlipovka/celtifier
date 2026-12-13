@@ -1,6 +1,13 @@
-import { HalfEdgeMesh, deserializeProject, resolveProjectStyle, serializeProject } from "../core/index.ts";
-import type { ProjectStyle } from "../core/index.ts";
-import type { ProjectData } from "../core/index.ts";
+import {
+  HalfEdgeMesh,
+  createDocument,
+  deserializeDocument,
+  getEditedKnotLayer,
+  resolveProjectStyle,
+  serializeDocument,
+  withLayerProject,
+} from "../core/index.ts";
+import type { DocumentData, ProjectData, ProjectStyle } from "../core/index.ts";
 import type { EditorContext } from "./index.ts";
 import { createInitialProject } from "./pipeline.ts";
 import { withMesh } from "./projectEdits.ts";
@@ -34,6 +41,8 @@ export const PROJECT_STORAGE_KEY = "celtifier:v2:project";
 export const UI_PREFS_STORAGE_KEY = "celtifier:v2:ui-prefs";
 
 export interface LoadedWorkspace {
+  readonly document: DocumentData;
+  /** The knot of `document` that edits go to. */
   readonly project: ProjectData;
   readonly uiPrefs: Partial<UiPreferences>;
   readonly warning: string | null;
@@ -130,8 +139,8 @@ function parseUiPreferences(parsed: Record<string, unknown>): Partial<UiPreferen
   if (typeof parsed.showGrid === "boolean") {
     prefs.showGrid = parsed.showGrid;
   }
-  if (typeof parsed.showReferenceImage === "boolean") {
-    prefs.showReferenceImage = parsed.showReferenceImage;
+  if (typeof parsed.allLayers3d === "boolean") {
+    prefs.allLayers3d = parsed.allLayers3d;
   }
   if (typeof parsed.showFabricationOutlines === "boolean") {
     prefs.showFabricationOutlines = parsed.showFabricationOutlines;
@@ -175,17 +184,17 @@ function safeReadStorage(
   }
 }
 
+function loaded(document: DocumentData, uiPrefs: Partial<UiPreferences>, warning: string | null): LoadedWorkspace {
+  return { document, project: getEditedKnotLayer(document).project, uiPrefs, warning };
+}
+
 /**
  * Load the persisted project and UI preferences from storage, falling back
  * to a fresh initial project with a recoverable warning if the project is unreadable or corrupt.
  */
 export function loadWorkspace(storage: StorageAdapter | null): LoadedWorkspace {
   if (!storage) {
-    return {
-      project: createInitialProject(),
-      uiPrefs: {},
-      warning: null,
-    };
+    return loaded(createDocument(createInitialProject()), {}, null);
   }
 
   const prefsRead = safeReadStorage(storage, UI_PREFS_STORAGE_KEY);
@@ -194,38 +203,24 @@ export function loadWorkspace(storage: StorageAdapter | null): LoadedWorkspace {
 
   const projectRead = safeReadStorage(storage, PROJECT_STORAGE_KEY);
   if (!projectRead.ok) {
-    return {
-      project: createInitialProject(),
-      uiPrefs,
-      warning: `Could not read saved project from storage (${projectRead.error}). Loaded a fresh workspace.`,
-    };
+    return loaded(createDocument(createInitialProject()), uiPrefs, `Could not read saved project from storage (${projectRead.error}). Loaded a fresh workspace.`);
   }
 
   if (projectRead.value === null) {
-    return {
-      project: createInitialProject(),
-      uiPrefs,
-      warning: null,
-    };
+    return loaded(createDocument(createInitialProject()), uiPrefs, null);
   }
 
   try {
-    let project = deserializeProject(projectRead.value);
+    let { document } = deserializeDocument(projectRead.value);
     if (isV1ProjectJson(projectRead.value)) {
-      project = { ...project, style: resolveProjectStyle({ ...project.style, ...legacyStylePatch(prefsRecord) }) };
+      const { id, project } = getEditedKnotLayer(document);
+      const style = resolveProjectStyle({ ...project.style, ...legacyStylePatch(prefsRecord) });
+      document = withLayerProject(document, id, { ...project, style });
     }
-    return {
-      project,
-      uiPrefs,
-      warning: null,
-    };
+    return loaded(document, uiPrefs, null);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    return {
-      project: createInitialProject(),
-      uiPrefs,
-      warning: `Saved project data could not be restored (${message}). Loaded a fresh workspace.`,
-    };
+    return loaded(createDocument(createInitialProject()), uiPrefs, `Saved project data could not be restored (${message}). Loaded a fresh workspace.`);
   }
 }
 
@@ -269,7 +264,7 @@ export function createAutosaveController(
 
   let disposed = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
-  let lastSavedProject: ProjectData = ctx.doc.getState().project;
+  let lastSavedDocument: DocumentData = ctx.doc.getState().document;
   let lastSavedPrefsJson: string = JSON.stringify(ctx.ui.getState().extractUiPreferences());
 
   const clearPendingTimer = (): void => {
@@ -283,25 +278,25 @@ export function createAutosaveController(
     if (disposed) {
       return;
     }
-    const current = ctx.doc.getState().project;
-    if (current === lastSavedProject) {
+    const current = ctx.doc.getState().document;
+    if (current === lastSavedDocument) {
       return;
     }
     try {
-      const json = serializeProject(current);
+      const json = serializeDocument(current);
       safeWriteStorage(storage, PROJECT_STORAGE_KEY, json);
     } catch {
       // Ignore serialization errors during live edits; next valid commit/flush can persist.
       return;
     }
-    lastSavedProject = current;
+    lastSavedDocument = current;
   };
 
   const unsubDoc = ctx.doc.subscribe((state) => {
     if (disposed) {
       return;
     }
-    if (state.project === lastSavedProject) {
+    if (state.document === lastSavedDocument) {
       clearPendingTimer();
       return;
     }
@@ -381,8 +376,8 @@ export function clearCanvas(ctx: EditorContext): void {
  * pinned strand, and warnings, and updating persisted project storage.
  */
 export function resetWorkspace(ctx: EditorContext, storage?: StorageAdapter | null): void {
-  const initial = createInitialProject();
-  ctx.doc.getState().replaceProjectAndClearHistory(initial);
+  const initial = createDocument(createInitialProject());
+  ctx.doc.getState().replaceDocumentAndClearHistory(initial);
   ctx.transient.getState().resetTransientInteractions();
   ctx.ui.getState().setPinnedStrandId(null);
   ctx.ui.getState().clearWarning();
@@ -392,7 +387,7 @@ export function resetWorkspace(ctx: EditorContext, storage?: StorageAdapter | nu
   }
 
   try {
-    storage.setItem(PROJECT_STORAGE_KEY, serializeProject(initial));
+    storage.setItem(PROJECT_STORAGE_KEY, serializeDocument(initial));
   } catch {
     try {
       storage.removeItem(PROJECT_STORAGE_KEY);

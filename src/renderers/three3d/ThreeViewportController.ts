@@ -1,9 +1,9 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { buildKnotMesh3d } from "../../core/index.ts";
+import { unionBounds3d } from "../../core/index.ts";
 import type { BoundingBox3d, KnotMesh3d } from "../../core/index.ts";
-import { resolveStrandColors, resolveUiCanvasColors } from "../../editor/index.ts";
-import type { EditorContext, Extrusion3dPreferences } from "../../editor/index.ts";
+import { buildBodyMesh3d, getKnotBodies } from "../../editor/index.ts";
+import type { EditorContext, Extrusion3dPreferences, KnotBody } from "../../editor/index.ts";
 import {
   computeKnotMeshTransform,
   resolveBaseplateColor,
@@ -11,9 +11,8 @@ import {
 } from "./meshConversion.ts";
 
 interface GeometryCacheKey {
-  readonly geometryVersion: number;
-  readonly ribbonStyle: string;
-  readonly doubleGapRatio: number;
+  /** Layer, geometry version and the ribbon style fields that shape the solid, for each body in order. */
+  readonly bodies: string;
   readonly profile: Extrusion3dPreferences["profile"];
   readonly thickness: number;
   readonly weaveHeight: number;
@@ -23,14 +22,16 @@ interface GeometryCacheKey {
   readonly quality: Extrusion3dPreferences["quality"];
 }
 
+function strandMaterialKey(bodyIndex: number, strandIndex: number): string {
+  return `${bodyIndex}:${strandIndex}`;
+}
+
 function sameGeometryKey(a: GeometryCacheKey | null, b: GeometryCacheKey): boolean {
   if (!a) {
     return false;
   }
   return (
-    a.geometryVersion === b.geometryVersion &&
-    a.ribbonStyle === b.ribbonStyle &&
-    a.doubleGapRatio === b.doubleGapRatio &&
+    a.bodies === b.bodies &&
     a.profile === b.profile &&
     a.thickness === b.thickness &&
     a.weaveHeight === b.weaveHeight &&
@@ -59,13 +60,13 @@ export class ThreeViewportController {
   private readonly rimLight: THREE.DirectionalLight;
   private readonly fillLight: THREE.DirectionalLight;
 
-  private readonly strandMaterials = new Map<number, THREE.MeshStandardMaterial>();
-  private baseplateMaterial: THREE.MeshStandardMaterial | null = null;
+  /** Keyed by `strandMaterialKey`. */
+  private readonly strandMaterials = new Map<string, THREE.MeshStandardMaterial>();
+  private baseplateMaterials: THREE.MeshStandardMaterial[] = [];
   private activeGeometries: THREE.BufferGeometry[] = [];
   private activeMaterials: THREE.Material[] = [];
 
   private lastGeometryKey: GeometryCacheKey | null = null;
-  private currentMesh3d: KnotMesh3d | null = null;
   private currentBoundsYUp: {
     readonly width: number;
     readonly height: number;
@@ -188,12 +189,10 @@ export class ThreeViewportController {
       return;
     }
 
-    const derived = this.ctx.doc.getState().getDerived();
+    const bodies = getKnotBodies(this.ctx);
     const ui = this.ctx.ui.getState();
-    const { geometry, project, topology } = derived;
     const ext = ui.extrusion3d;
-    const colors = resolveUiCanvasColors(ui, project.style);
-    const strandColors = resolveStrandColors(project.style, geometry.strands.length, colors);
+    const colors = bodies[0]!.colors;
 
     // Update theme-synced background & studio lighting
     this.scene.background = new THREE.Color(colors.backgroundColor);
@@ -216,9 +215,12 @@ export class ThreeViewportController {
     }
 
     const nextKey: GeometryCacheKey = {
-      geometryVersion: derived.geometryVersion,
-      ribbonStyle: project.ribbonStroke.ribbonStyle,
-      doubleGapRatio: project.ribbonStroke.doubleGapRatio,
+      bodies: bodies
+        .map(({ layer, derived }) => {
+          const { ribbonStyle, doubleGapRatio } = layer.project.ribbonStroke;
+          return `${layer.id}:${derived.geometryVersion}:${ribbonStyle}:${doubleGapRatio}`;
+        })
+        .join("|"),
       profile: ext.profile,
       thickness: ext.thickness,
       weaveHeight: ext.weaveHeight,
@@ -230,25 +232,26 @@ export class ThreeViewportController {
 
     if (!sameGeometryKey(this.lastGeometryKey, nextKey)) {
       this.lastGeometryKey = nextKey;
-      this.currentMesh3d = buildKnotMesh3d(geometry, {
-        ...ext,
-        ribbonStroke: project.ribbonStroke,
-        topology,
-      });
-      this.rebuildSceneMeshes(this.currentMesh3d, strandColors, colors.inkColor, colors.resolvedTheme, ext.wireframe);
+      const meshes = bodies.map((body) => buildBodyMesh3d(this.ctx, body));
+      this.rebuildSceneMeshes(bodies, meshes, colors.resolvedTheme, ext.wireframe);
       if (!this.hasAutoFitted && this.currentBoundsYUp !== null) {
         this.hasAutoFitted = true;
         this.fitToView();
       }
     } else {
       // Fast path: update material colors and wireframe without rebuilding triangle buffers
-      for (const [strandIndex, mat] of this.strandMaterials.entries()) {
-        mat.color.set(strandColors[strandIndex] ?? colors.inkColor);
+      bodies.forEach((body, bodyIndex) => {
+        body.derived.geometry.strands.forEach((_, strandIndex) => {
+          const mat = this.strandMaterials.get(strandMaterialKey(bodyIndex, strandIndex));
+          if (mat) {
+            mat.color.set(body.strandColors[strandIndex] ?? body.colors.inkColor);
+            mat.wireframe = ext.wireframe;
+          }
+        });
+      });
+      for (const mat of this.baseplateMaterials) {
+        mat.color.set(resolveBaseplateColor(colors.resolvedTheme));
         mat.wireframe = ext.wireframe;
-      }
-      if (this.baseplateMaterial) {
-        this.baseplateMaterial.color.set(resolveBaseplateColor(colors.resolvedTheme));
-        this.baseplateMaterial.wireframe = ext.wireframe;
       }
     }
 
@@ -259,7 +262,7 @@ export class ThreeViewportController {
   private clearKnotGroup(): void {
     this.knotGroup.clear();
     this.strandMaterials.clear();
-    this.baseplateMaterial = null;
+    this.baseplateMaterials = [];
     for (const geo of this.activeGeometries) {
       geo.dispose();
     }
@@ -271,65 +274,71 @@ export class ThreeViewportController {
   }
 
   private rebuildSceneMeshes(
-    mesh3d: KnotMesh3d,
-    strandColors: readonly string[],
-    defaultInkColor: string,
+    bodies: readonly KnotBody[],
+    meshes: readonly KnotMesh3d[],
     resolvedTheme: "light" | "dark",
     wireframe: boolean,
   ): void {
     this.clearKnotGroup();
 
-    const bounds: BoundingBox3d | null = mesh3d.bounds;
-    if (!bounds || mesh3d.strands.length === 0) {
+    const shown = meshes.filter((mesh) => mesh.strands.length > 0);
+    const bounds: BoundingBox3d | null = unionBounds3d(shown.map((mesh) => mesh.bounds));
+    if (!bounds) {
       this.currentBoundsYUp = null;
       return;
     }
 
     const transform = computeKnotMeshTransform(bounds);
-    const flatStrandNormals =
-      mesh3d.options.profile === "flat" || mesh3d.options.profile === "beveled";
 
-    for (const strand of mesh3d.strands) {
-      const colorHex = strandColors[strand.strandIndex] ?? defaultInkColor;
-      const mat = new THREE.MeshStandardMaterial({
-        color: new THREE.Color(colorHex),
-        roughness: 0.42,
-        metalness: 0.08,
-        wireframe,
-      });
-      this.activeMaterials.push(mat);
-      this.strandMaterials.set(strand.strandIndex, mat);
-
-      for (const shell of strand.shells) {
-        if (shell.indices.length === 0) {
-          continue;
-        }
-        const geo = triangleMeshToBufferGeometry(shell, transform, flatStrandNormals);
-        this.activeGeometries.push(geo);
-        const mesh = new THREE.Mesh(geo, mat);
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        this.knotGroup.add(mesh);
+    meshes.forEach((mesh3d, bodyIndex) => {
+      const body = bodies[bodyIndex]!;
+      if (!mesh3d.bounds || mesh3d.strands.length === 0) {
+        return;
       }
-    }
+      const flatStrandNormals = mesh3d.options.profile === "flat" || mesh3d.options.profile === "beveled";
 
-    if (mesh3d.baseplate && mesh3d.baseplate.indices.length > 0) {
-      const baseMat = new THREE.MeshStandardMaterial({
-        color: new THREE.Color(resolveBaseplateColor(resolvedTheme)),
-        roughness: 0.72,
-        metalness: 0.05,
-        wireframe,
-      });
-      this.activeMaterials.push(baseMat);
-      this.baseplateMaterial = baseMat;
+      for (const strand of mesh3d.strands) {
+        const colorHex = body.strandColors[strand.strandIndex] ?? body.colors.inkColor;
+        const mat = new THREE.MeshStandardMaterial({
+          color: new THREE.Color(colorHex),
+          roughness: 0.42,
+          metalness: 0.08,
+          wireframe,
+        });
+        this.activeMaterials.push(mat);
+        this.strandMaterials.set(strandMaterialKey(bodyIndex, strand.strandIndex), mat);
 
-      const baseGeo = triangleMeshToBufferGeometry(mesh3d.baseplate, transform, true);
-      this.activeGeometries.push(baseGeo);
-      const baseMesh = new THREE.Mesh(baseGeo, baseMat);
-      baseMesh.castShadow = true;
-      baseMesh.receiveShadow = true;
-      this.knotGroup.add(baseMesh);
-    }
+        for (const shell of strand.shells) {
+          if (shell.indices.length === 0) {
+            continue;
+          }
+          const geo = triangleMeshToBufferGeometry(shell, transform, flatStrandNormals);
+          this.activeGeometries.push(geo);
+          const mesh = new THREE.Mesh(geo, mat);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          this.knotGroup.add(mesh);
+        }
+      }
+
+      if (mesh3d.baseplate && mesh3d.baseplate.indices.length > 0) {
+        const baseMat = new THREE.MeshStandardMaterial({
+          color: new THREE.Color(resolveBaseplateColor(resolvedTheme)),
+          roughness: 0.72,
+          metalness: 0.05,
+          wireframe,
+        });
+        this.activeMaterials.push(baseMat);
+        this.baseplateMaterials.push(baseMat);
+
+        const baseGeo = triangleMeshToBufferGeometry(mesh3d.baseplate, transform, true);
+        this.activeGeometries.push(baseGeo);
+        const baseMesh = new THREE.Mesh(baseGeo, baseMat);
+        baseMesh.castShadow = true;
+        baseMesh.receiveShadow = true;
+        this.knotGroup.add(baseMesh);
+      }
+    });
 
     const width = Math.max(1e-3, bounds.maxX - bounds.minX);
     const depth = Math.max(1e-3, bounds.maxY - bounds.minY);

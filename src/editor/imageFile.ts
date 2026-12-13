@@ -1,12 +1,13 @@
 import { rgbaToImageRaster } from "../core/index.ts";
-import type { ReferenceImage } from "./referenceImage.ts";
+import type { EncodedImage } from "./layerActions.ts";
+import type { DecodedPicture } from "./imageAssetStore.ts";
 
 /** Ample for the generator's grid, and small enough to resample on every live update. */
 const MAX_RASTER_SIDE = 512;
-/** Sharp enough for the canvas backdrop without holding a full-size photo in memory. */
+/** Sharp enough on the canvas without holding a full-size photo in memory or in the project file. */
 const MAX_PICTURE_SIDE = 1600;
 
-function drawScaled(bitmap: ImageBitmap, maxSide: number): { canvas: HTMLCanvasElement; context: CanvasRenderingContext2D } {
+function drawScaled(bitmap: ImageBitmap | HTMLImageElement, maxSide: number): { canvas: HTMLCanvasElement; context: CanvasRenderingContext2D } {
   const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(bitmap.width * scale));
@@ -20,8 +21,30 @@ function drawScaled(bitmap: ImageBitmap, maxSide: number): { canvas: HTMLCanvasE
   return { canvas, context };
 }
 
-/** Decode an image file in the browser; the file never leaves the device. */
-export async function loadReferenceImage(file: File): Promise<ReferenceImage> {
+/** Decode a stored picture for drawing, with a reduced copy of its pixels for the Image generator. */
+export function decodePicture(dataUrl: string): Promise<DecodedPicture> {
+  return new Promise((resolve, reject) => {
+    if (typeof Image === "undefined") {
+      reject(new Error("No picture decoder here"));
+      return;
+    }
+    const picture = new Image();
+    picture.onload = () => {
+      try {
+        const { canvas, context } = drawScaled(picture, MAX_RASTER_SIDE);
+        const { width, height } = canvas;
+        resolve({ picture, raster: rgbaToImageRaster(context.getImageData(0, 0, width, height).data, width, height) });
+      } catch (err) {
+        reject(err);
+      }
+    };
+    picture.onerror = () => reject(new Error("Could not decode the picture"));
+    picture.src = dataUrl;
+  });
+}
+
+/** Read an image file as a picture for an image layer, reduced to at most `MAX_PICTURE_SIDE` a side. */
+export async function encodeImageFile(file: File): Promise<EncodedImage> {
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(file);
@@ -29,16 +52,9 @@ export async function loadReferenceImage(file: File): Promise<ReferenceImage> {
     throw new Error("Could not read that file as an image");
   }
   try {
-    const { canvas, context } = drawScaled(bitmap, MAX_RASTER_SIDE);
-    const { width, height } = canvas;
-    return {
-      id: `image-${Date.now().toString(36)}`,
-      name: file.name,
-      width: bitmap.width,
-      height: bitmap.height,
-      raster: rgbaToImageRaster(context.getImageData(0, 0, width, height).data, width, height),
-      picture: drawScaled(bitmap, MAX_PICTURE_SIDE).canvas,
-    };
+    const { canvas } = drawScaled(bitmap, MAX_PICTURE_SIDE);
+    // Browsers that cannot write WebP fall back to PNG by themselves.
+    return { name: file.name, dataUrl: canvas.toDataURL("image/webp", 0.9), width: canvas.width, height: canvas.height };
   } finally {
     bitmap.close();
   }

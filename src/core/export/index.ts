@@ -32,3 +32,5 @@ export { DEFAULT_STL_TARGET_WIDTH_MM, exportToBinaryStl } from "./stl.ts";
 export type { BinaryStlExportOptions } from "./stl.ts";
 export { exportToSvg } from "./svg.ts";
 export type { SvgExportOptions } from "./svg.ts";
+export { combineSvgLayers } from "./svgLayers.ts";
+export type { CombineSvgOptions, SvgLayer } from "./svgLayers.ts";

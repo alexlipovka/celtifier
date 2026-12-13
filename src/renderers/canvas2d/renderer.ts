@@ -1,5 +1,12 @@
-import { DEFAULT_MITER_LIMIT, maxWidthScale, resolveRibbonStrokeStyle } from "../../core/index.ts";
+import {
+  DEFAULT_MITER_LIMIT,
+  getActiveLayer,
+  getEditedKnotLayer,
+  maxWidthScale,
+  resolveRibbonStrokeStyle,
+} from "../../core/index.ts";
 import type {
+  ImageLayer,
   BoundingBox,
   CornerJoin,
   CornerStyle,
@@ -16,13 +23,13 @@ import type {
   VertexCornerStyle,
 } from "../../core/index.ts";
 import type { EditorContext } from "../../editor/index.ts";
+import type { ImageAsset } from "../../editor/imageAssetStore.ts";
 import { getPassSpots } from "../../editor/pipeline.ts";
 import type { DerivedKnotState } from "../../editor/pipeline.ts";
-import { getImagePlacement } from "../../editor/referenceImage.ts";
-import type { ReferenceImage } from "../../editor/referenceImage.ts";
 import { resolveStrandColors, resolveUiCanvasColors } from "../../editor/theme.ts";
 import type { ResolvedCanvasColors, ResolvedTheme } from "../../editor/theme.ts";
 import { getCoonsDraftPreview, getCoonsHandlePoints } from "../../editor/tools/coonsStaging.ts";
+import { getImageCorners, getImageRotateGrip } from "../../editor/tools/imageTransform.ts";
 import { getSymmetryGizmoHandles } from "../../editor/tools/symmetryGizmo.ts";
 import type { SymmetryConfig } from "../../editor/tools/symmetry.ts";
 import { getStampError, getStampFrame, getStampGhost, getStampSeams } from "../../editor/tools/stampStaging.ts";
@@ -288,9 +295,11 @@ function drawKnotRibbons(
   ui: UiStoreState,
   transient: TransientStoreState,
   colors: ResolvedCanvasColors,
+  /** False for layers that are not being edited: the pinned and hovered strand belong to the edited one. */
+  canHighlight = true,
 ): void {
   const highlightedStrandId =
-    ui.activeTool === "select" ? (ui.pinnedStrandId ?? transient.hoveredStrandId) : null;
+    canHighlight && ui.activeTool === "select" ? (ui.pinnedStrandId ?? transient.hoveredStrandId) : null;
   const stroke = resolveRibbonStrokeStyle(derived.project.ribbonStroke);
   const interlaced =
     stroke.ribbonStyle === "interlaced"
@@ -1282,21 +1291,56 @@ function drawSketchOverlay(
   }
 }
 
-const REFERENCE_IMAGE_OPACITY = 0.35;
-
-function drawReferenceImage(
+/** Draw an image layer; one whose picture is missing or not decoded yet is drawn as a dashed frame. */
+function drawImageLayer(
   ctx2d: CanvasRenderingContext2D,
-  project: ProjectData,
-  image: ReferenceImage | null,
+  layer: ImageLayer,
+  asset: ImageAsset | undefined,
+  zoom: number,
+  palette: MeshOverlayPalette,
 ): void {
-  const placement = getImagePlacement(project);
-  if (image === null || placement?.imageId !== image.id) {
-    return;
-  }
-  const { width, height } = placement;
+  const { x, y, width, height, rotation, opacity } = layer;
   ctx2d.save();
-  ctx2d.globalAlpha = REFERENCE_IMAGE_OPACITY;
-  ctx2d.drawImage(image.picture, -width / 2, -height / 2, width, height);
+  ctx2d.translate(x, y);
+  ctx2d.rotate(rotation);
+  ctx2d.globalAlpha = opacity;
+  if (asset?.picture) {
+    ctx2d.drawImage(asset.picture, -width / 2, -height / 2, width, height);
+  } else {
+    ctx2d.strokeStyle = palette.gizmo;
+    ctx2d.lineWidth = 1 / zoom;
+    ctx2d.setLineDash([6 / zoom, 4 / zoom]);
+    ctx2d.strokeRect(-width / 2, -height / 2, width, height);
+  }
+  ctx2d.restore();
+}
+
+/** The frame of the active image layer, with a grip on each corner and one above it for rotating. */
+function drawImageGrips(
+  ctx2d: CanvasRenderingContext2D,
+  layer: ImageLayer,
+  zoom: number,
+  palette: MeshOverlayPalette,
+  backgroundColor: string,
+): void {
+  const corners = getImageCorners(layer);
+  const rotateGrip = getImageRotateGrip(layer, zoom);
+  const topMiddle = {
+    x: (corners[0]!.x + corners[1]!.x) / 2,
+    y: (corners[0]!.y + corners[1]!.y) / 2,
+  };
+  ctx2d.save();
+  ctx2d.strokeStyle = palette.gizmo;
+  ctx2d.fillStyle = backgroundColor;
+  ctx2d.lineWidth = 1.5 / zoom;
+  ctx2d.beginPath();
+  corners.forEach((corner, i) => (i === 0 ? ctx2d.moveTo(corner.x, corner.y) : ctx2d.lineTo(corner.x, corner.y)));
+  ctx2d.closePath();
+  ctx2d.stroke();
+  strokeSegment(ctx2d, topMiddle, rotateGrip);
+  for (const grip of [...corners, rotateGrip]) {
+    fillStrokeCircle(ctx2d, grip, 5 / zoom);
+  }
   ctx2d.restore();
 }
 
@@ -1308,7 +1352,9 @@ export class Canvas2DRenderer {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: EditorContext;
   private readonly ctx2d: CanvasRenderingContext2D | null;
-  private readonly pathCache = new Canvas2DPathCache();
+  private readonly pathCaches = new Map<string, Canvas2DPathCache>();
+  /** Where a knot layer that is not opaque is drawn before it is blended in; null until one is needed. */
+  private layerCanvas: HTMLCanvasElement | null = null;
   private readonly unsubscribers: Array<() => void> = [];
   private readonly resizeObserver: ResizeObserver | null = null;
   private cssWidth = 0;
@@ -1351,6 +1397,7 @@ export class Canvas2DRenderer {
       ctx.doc.subscribe(onStoreChange),
       ctx.transient.subscribe(onStoreChange),
       ctx.ui.subscribe(onStoreChange),
+      ctx.assets.subscribe(onStoreChange),
     );
 
     this.scheduleRender();
@@ -1440,16 +1487,44 @@ export class Canvas2DRenderer {
       this.dpr * camera.y,
     );
 
-    if (ui.showReferenceImage) {
-      drawReferenceImage(ctx2d, derived.project, transient.referenceImage);
-    }
-    if (ui.showGrid) {
-      drawGrid(ctx2d, camera, this.cssWidth, this.cssHeight, ui.gridSpacing, colors.resolvedTheme);
-    }
-
-    drawKnotRibbons(ctx2d, this.pathCache, derived, ui, transient, colors);
-
     const overlayPalette = getMeshOverlayPalette(colors.resolvedTheme);
+    const { layers } = doc.document;
+    const { assets } = this.ctx.assets.getState();
+    for (const id of this.pathCaches.keys()) {
+      if (!layers.some((layer) => layer.id === id)) {
+        this.pathCaches.delete(id);
+      }
+    }
+    // The grid lies over the images at the bottom, so it stays visible on a picture that is being traced.
+    let gridDrawn = !ui.showGrid;
+    const drawGridOnce = (): void => {
+      if (!gridDrawn) {
+        gridDrawn = true;
+        drawGrid(ctx2d, camera, this.cssWidth, this.cssHeight, ui.gridSpacing, colors.resolvedTheme);
+      }
+    };
+    for (const layer of layers) {
+      if (!layer.visible || layer.opacity <= 0) {
+        continue;
+      }
+      if (layer.kind === "image") {
+        drawImageLayer(ctx2d, layer, assets[layer.assetId], camera.zoom, overlayPalette);
+        continue;
+      }
+      drawGridOnce();
+      const layerDerived = doc.getLayerDerived(layer.id);
+      if (layerDerived === null) {
+        continue;
+      }
+      const isEdited = layerDerived === derived;
+      const layerColors = isEdited ? colors : resolveUiCanvasColors(ui, layer.project.style);
+      const target = layer.opacity < 1 ? this.beginLayerCanvas(ctx2d) : null;
+      drawKnotRibbons(target ?? ctx2d, this.pathCacheOf(layer.id), layerDerived, ui, transient, layerColors, isEdited);
+      if (target !== null) {
+        this.blendLayerCanvas(ctx2d, layer.opacity);
+      }
+    }
+    drawGridOnce();
     const viewBounds = getViewWorldBounds(camera, this.cssWidth, this.cssHeight);
     const { coonsDraft, stampDraft } = transient;
     // Symmetry is suspended while a Coons Patch or stamp is staged.
@@ -1528,6 +1603,52 @@ export class Canvas2DRenderer {
     if (stampDraft !== null) {
       drawStampStaging(ctx2d, stampDraft, doc.project, camera, overlayPalette);
     }
+
+    const activeLayer = getActiveLayer(doc.document);
+    if (activeLayer.kind === "image" && activeLayer.visible && !isStaging(transient)) {
+      drawImageGrips(ctx2d, activeLayer, camera.zoom, overlayPalette, colors.backgroundColor);
+    }
+  }
+
+  private pathCacheOf(layerId: string): Canvas2DPathCache {
+    let cache = this.pathCaches.get(layerId);
+    if (!cache) {
+      cache = new Canvas2DPathCache();
+      this.pathCaches.set(layerId, cache);
+    }
+    return cache;
+  }
+
+  /** A cleared canvas of the same size and transform as `main`, or null where one cannot be made. */
+  private beginLayerCanvas(main: CanvasRenderingContext2D): CanvasRenderingContext2D | null {
+    if (typeof document === "undefined") {
+      return null;
+    }
+    this.layerCanvas ??= document.createElement("canvas");
+    const canvas = this.layerCanvas;
+    const target = canvas.getContext("2d");
+    if (target === null) {
+      return null;
+    }
+    if (canvas.width !== this.canvas.width || canvas.height !== this.canvas.height) {
+      canvas.width = this.canvas.width;
+      canvas.height = this.canvas.height;
+    }
+    target.setTransform(1, 0, 0, 1, 0, 0);
+    target.clearRect(0, 0, canvas.width, canvas.height);
+    target.setTransform(main.getTransform());
+    return target;
+  }
+
+  private blendLayerCanvas(main: CanvasRenderingContext2D, opacity: number): void {
+    if (this.layerCanvas === null) {
+      return;
+    }
+    main.save();
+    main.setTransform(1, 0, 0, 1, 0, 0);
+    main.globalAlpha = opacity;
+    main.drawImage(this.layerCanvas, 0, 0);
+    main.restore();
   }
 
   private getCoonsPreview(draft: CoonsDraftState, ribbon: RibbonParams, stroke: RibbonStrokeStyle) {
@@ -1571,7 +1692,8 @@ export class Canvas2DRenderer {
       unsub();
     }
     this.unsubscribers.length = 0;
-    this.pathCache.clear();
+    this.pathCaches.clear();
+    this.layerCanvas = null;
     this.coonsPreview = null;
   }
 

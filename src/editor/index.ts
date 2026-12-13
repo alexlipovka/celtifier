@@ -1,4 +1,6 @@
 import type { ProjectData } from "../core/index.ts";
+import { createImageAssetStore, useImageAssetStore } from "./imageAssetStore.ts";
+import type { ImageAssetStore } from "./imageAssetStore.ts";
 import { createMotifStore, useMotifStore } from "./motifStore.ts";
 import type { MotifStore } from "./motifStore.ts";
 import { createDocumentStore, useDocumentStore } from "./documentStore.ts";
@@ -13,6 +15,7 @@ export interface EditorContext {
   readonly ui: UiStore;
   readonly transient: TransientStore;
   readonly motifs: MotifStore;
+  readonly assets: ImageAssetStore;
 }
 
 /** Create an isolated editor context (document, UI, transient, saved motifs). */
@@ -22,6 +25,7 @@ export function createEditorContext(initialProject?: ProjectData): EditorContext
     ui: createUiStore(),
     transient: createTransientStore(),
     motifs: createMotifStore(),
+    assets: createImageAssetStore(),
   };
 }
 
@@ -30,6 +34,7 @@ export const defaultEditorContext: EditorContext = {
   ui: useUiStore,
   transient: useTransientStore,
   motifs: useMotifStore,
+  assets: useImageAssetStore,
 };
 
 export type { ActionResult } from "./actionResult.ts";
@@ -40,10 +45,13 @@ export * from "./documentStore.ts";
 export * from "./uiStore.ts";
 export * from "./transientStore.ts";
 export * from "./motifStore.ts";
+export * from "./imageAssetStore.ts";
+export * from "./layerActions.ts";
 export * from "./projectEdits.ts";
 export * from "./sketchProject.ts";
 export * from "./persistence.ts";
 export * from "./exportController.ts";
+export * from "./knotBodies.ts";
 export * from "./imageFile.ts";
 export * from "./referenceImage.ts";
 export * from "./tools/index.ts";

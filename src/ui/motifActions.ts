@@ -1,4 +1,4 @@
-import { deserializeProject } from "../core/index.ts";
+import { deserializeProjectFile } from "../core/index.ts";
 import { getSelectionProject, startStampStaging } from "../editor/index.ts";
 import type { ActionResult, Motif, EditorContext } from "../editor/index.ts";
 import { withFileText } from "./studioHelpers.ts";
@@ -29,7 +29,7 @@ export function stampMotif(ctx: EditorContext, motif: Motif): void {
 /** Save the project in `file` under its file name; a bad or unreadable file only leaves a warning. */
 export async function addMotifFromFile(ctx: EditorContext, file: Pick<File, "name" | "text">): Promise<void> {
   await withFileText(ctx, file, (raw) => {
-    const project = deserializeProject(raw);
+    const project = deserializeProjectFile(raw);
     const name = file.name.replace(/\.json$/i, "").trim() || "Motif";
     report(ctx, ctx.motifs.getState().save(name, project));
   });

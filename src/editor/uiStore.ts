@@ -39,6 +39,7 @@ export type CornerBrushStyle = "default" | CornerStyle;
 export type VertexCornerBrushStyle = "default" | VertexCornerStyle;
 
 export const INSPECTOR_SECTION_IDS = [
+  "layers",
   "extrusion3d",
   "stamp",
   "generate",
@@ -54,6 +55,7 @@ export type InspectorSectionId = (typeof INSPECTOR_SECTION_IDS)[number];
 export type InspectorSections = Readonly<Record<InspectorSectionId, boolean>>;
 
 export const DEFAULT_INSPECTOR_SECTIONS: InspectorSections = {
+  layers: true,
   extrusion3d: true,
   stamp: true,
   generate: false,
@@ -139,7 +141,7 @@ export interface UiPreferences {
   readonly gridSpacing: number;
   readonly showMeshOverlay: boolean;
   readonly showGrid: boolean;
-  readonly showReferenceImage: boolean;
+  readonly allLayers3d: boolean;
   readonly showFabricationOutlines: boolean;
   readonly showTaitGraph: boolean;
   readonly showRedundantCrossings: boolean;
@@ -196,7 +198,7 @@ export interface UiStoreState extends UiPreferences {
   setShowMeshOverlay: (show: boolean) => void;
   toggleShowMeshOverlay: () => void;
   setShowGrid: (show: boolean) => void;
-  setShowReferenceImage: (show: boolean) => void;
+  setAllLayers3d: (show: boolean) => void;
   toggleShowGrid: () => void;
   setShowFabricationOutlines: (show: boolean) => void;
   toggleShowFabricationOutlines: () => void;
@@ -327,7 +329,7 @@ export function createUiStore() {
     gridSpacing: 25,
     showMeshOverlay: true,
     showGrid: true,
-    showReferenceImage: true,
+    allLayers3d: true,
     showFabricationOutlines: false,
     showTaitGraph: false,
     showRedundantCrossings: false,
@@ -369,7 +371,7 @@ export function createUiStore() {
     setShowMeshOverlay: (showMeshOverlay) => set({ showMeshOverlay }),
     toggleShowMeshOverlay: () => set((state) => ({ showMeshOverlay: !state.showMeshOverlay })),
     setShowGrid: (showGrid) => set({ showGrid }),
-    setShowReferenceImage: (showReferenceImage) => set({ showReferenceImage }),
+    setAllLayers3d: (allLayers3d) => set({ allLayers3d }),
     toggleShowGrid: () => set((state) => ({ showGrid: !state.showGrid })),
     setShowFabricationOutlines: (showFabricationOutlines) => set({ showFabricationOutlines }),
     toggleShowFabricationOutlines: () =>
@@ -425,7 +427,7 @@ export function createUiStore() {
         gridSpacing: s.gridSpacing,
         showMeshOverlay: s.showMeshOverlay,
         showGrid: s.showGrid,
-        showReferenceImage: s.showReferenceImage,
+        allLayers3d: s.allLayers3d,
         showFabricationOutlines: s.showFabricationOutlines,
         showTaitGraph: s.showTaitGraph,
         showRedundantCrossings: s.showRedundantCrossings,
@@ -450,7 +452,7 @@ export function createUiStore() {
       }
       if (prefs.showMeshOverlay !== undefined) next.showMeshOverlay = prefs.showMeshOverlay;
       if (prefs.showGrid !== undefined) next.showGrid = prefs.showGrid;
-      if (prefs.showReferenceImage !== undefined) next.showReferenceImage = prefs.showReferenceImage;
+      if (prefs.allLayers3d !== undefined) next.allLayers3d = prefs.allLayers3d;
       if (prefs.showFabricationOutlines !== undefined) {
         next.showFabricationOutlines = prefs.showFabricationOutlines;
       }

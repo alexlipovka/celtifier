@@ -6,7 +6,9 @@ import {
   defaultEditorContext,
   DARK_THEME_COLORS,
   flushOnPageHide,
+  getBrowserImageAssetDatabase,
   getBrowserStorage,
+  getUsedAssetIds,
   LIGHT_THEME_COLORS,
   loadWorkspace,
   resolveTheme,
@@ -19,6 +21,7 @@ import { ActionStrip } from "./ui/ActionStrip.tsx";
 import { CanvasViewport } from "./ui/CanvasViewport.tsx";
 import type { CanvasViewportHandle } from "./ui/CanvasViewport.tsx";
 import { Inspector } from "./ui/Inspector.tsx";
+import { useImageDropAndPaste } from "./ui/LayersSection.tsx";
 import { StatusPill } from "./ui/StatusPill.tsx";
 import { PHONE_MAX_WIDTH, defaultInspectorOpen, defaultToolbarsOpen } from "./ui/studioHelpers.ts";
 import { ToolRail } from "./ui/ToolRail.tsx";
@@ -88,7 +91,8 @@ export function App({ ctx = defaultEditorContext }: AppProps) {
         ctx.ui.getState().setActionBarOpen(defaultToolbarsOpen(env));
       }
       ctx.ui.getState().applyUiPreferences(loaded.uiPrefs);
-      ctx.doc.getState().replaceProjectAndClearHistory(loaded.project);
+      ctx.doc.getState().replaceDocumentAndClearHistory(loaded.document);
+      void ctx.assets.getState().open(getBrowserImageAssetDatabase(), getUsedAssetIds(loaded.document));
       const warnings = [loaded.warning, ctx.motifs.getState().open(storage)].filter((w) => w !== null);
       if (warnings.length > 0) {
         ctx.ui.getState().setWarningMessage(warnings.join(" "));
@@ -150,6 +154,7 @@ export function App({ ctx = defaultEditorContext }: AppProps) {
   }, [themePreference, systemDark]);
 
   useKeyboardShortcuts(ctx, getShortcutActions);
+  useImageDropAndPaste(ctx);
 
   return (
     <main className="studio-shell">

@@ -1,10 +1,19 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import { useStore } from "zustand";
-import { MAX_IMAGE_CELLS, imageGridSize, imageWorldSize, maxImageDetail } from "../core/index.ts";
-import type { ImageMeshStyle } from "../core/index.ts";
-import { getAppliedImageOptions, loadReferenceImage } from "../editor/index.ts";
-import type { EditorContext, ImageGeneratorOptions } from "../editor/index.ts";
+import {
+  MAX_IMAGE_CELLS,
+  addLayerBelow,
+  createImageLayer,
+  getEditedKnotLayer,
+  imageGridSize,
+  imageWorldSize,
+  maxImageDetail,
+  withImageTransform,
+} from "../core/index.ts";
+import type { DocumentData, ImageMeshStyle } from "../core/index.ts";
+import { encodeImageFile, getAppliedImageOptions, getImagePlacement, getReferenceImage } from "../editor/index.ts";
+import type { EditorContext, ImageGeneratorOptions, ReferenceImage } from "../editor/index.ts";
 import { createImageLiveUpdater } from "./imageLiveUpdate.ts";
 import type { ImageLiveUpdater } from "./imageLiveUpdate.ts";
 import { CommittedNumberField, Segmented, SliderRow } from "./inspectorControls.tsx";
@@ -60,9 +69,31 @@ interface ImageGeneratorControlsProps {
   readonly onApplied: () => void;
 }
 
+/** The image layer the generator reads: the chosen one, else the one the knot was generated over, else the active or top image. */
+function pickSourceLayerId(document: DocumentData, chosenId: string | null, generatedOverId: string | null): string | null {
+  const images = document.layers.filter((layer) => layer.kind === "image");
+  const has = (id: string | null): boolean => images.some((layer) => layer.id === id);
+  if (has(chosenId)) {
+    return chosenId;
+  }
+  if (has(generatedOverId)) {
+    return generatedOverId;
+  }
+  return has(document.activeLayerId) ? document.activeLayerId : (images.at(-1)?.id ?? null);
+}
+
 export function ImageGeneratorControls({ ctx, options, setOptions, onApplied }: ImageGeneratorControlsProps) {
-  const image = useStore(ctx.transient, (s) => s.referenceImage);
-  const showReferenceImage = useStore(ctx.ui, (s) => s.showReferenceImage);
+  const document = useStore(ctx.doc, (s) => s.document);
+  const generator = useStore(ctx.doc, (s) => s.project.generator);
+  // The pixels of a picture arrive after it is decoded.
+  useStore(ctx.assets, (s) => s.assets);
+  const [chosenId, setChosenId] = useState<string | null>(null);
+  const imageLayers = document.layers.filter((layer) => layer.kind === "image").toReversed();
+  const generatedOverId = getImagePlacement(ctx.doc.getState().project)?.imageId ?? null;
+  const sourceId = pickSourceLayerId(document, chosenId, generatedOverId);
+  const image = getReferenceImage(ctx, sourceId);
+  const imageId = image?.id ?? null;
+
   const updater = useImageLiveUpdater(ctx);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const latestLoadRef = useRef(0);
@@ -70,16 +101,21 @@ export function ImageGeneratorControls({ ctx, options, setOptions, onApplied }: 
   optionsRef.current = options;
 
   // Undo and redo change what the mesh was built with; mid-drag the mesh lags behind the slider instead.
-  const generator = useStore(ctx.doc, (s) => s.project.generator);
   useEffect(() => {
-    const applied = getAppliedImageOptions(ctx.doc.getState().project, image);
+    const applied = getAppliedImageOptions(ctx.doc.getState().project, getReferenceImage(ctx, imageId));
     if (applied !== null && !updater.isDragging()) {
       setOptions(applied);
     }
-  }, [ctx, generator, image, setOptions, updater]);
+  }, [ctx, generator, imageId, setOptions, updater]);
+
+  /** The options with the size the layer has now, as it may have been resized on the canvas. */
+  const optionsFor = (source: ReferenceImage, base: ImageGeneratorOptions): ImageGeneratorOptions => ({
+    ...base,
+    size: Math.max(source.width, source.height),
+  });
 
   const update = (patch: Partial<ImageGeneratorOptions>): void => {
-    const next = { ...options, ...patch };
+    const next = { ...(image === null ? options : optionsFor(image, options)), ...patch };
     setOptions(next);
     if (image !== null) {
       updater.update(image, next);
@@ -87,12 +123,19 @@ export function ImageGeneratorControls({ ctx, options, setOptions, onApplied }: 
   };
 
   const shape = image ?? SQUARE;
-  const world = imageWorldSize(shape, options.size);
+  const world = image ?? imageWorldSize(SQUARE, options.size);
   const resize = (side: "width" | "height", length: number): void => {
     const wanted = (length * Math.max(shape.width, shape.height)) / shape[side];
     const size = Math.min(MAX_SIZE, Math.max(MIN_SIZE, wanted));
-    if (size !== options.size) {
+    if (image === null || size === Math.max(image.width, image.height)) {
+      return;
+    }
+    const doc = ctx.doc.getState();
+    if (getImagePlacement(doc.project)?.imageId === image.id) {
       update({ size });
+    } else {
+      setOptions({ ...options, size });
+      doc.setDocument(withImageTransform(doc.document, image.id, imageWorldSize(image, size)));
     }
   };
 
@@ -110,13 +153,27 @@ export function ImageGeneratorControls({ ctx, options, setOptions, onApplied }: 
     }
     const load = ++latestLoadRef.current;
     try {
-      const loaded = await loadReferenceImage(file);
+      const encoded = await encodeImageFile(file);
+      const assetId = await ctx.assets.getState().add({ name: encoded.name, dataUrl: encoded.dataUrl });
+      const loadedRaster = ctx.assets.getState().assets[assetId]?.raster;
       if (load !== latestLoadRef.current) {
         return;
       }
-      ctx.transient.getState().setReferenceImage(loaded);
-      if (updater.generate(loaded, optionsRef.current)) {
+      if (!loadedRaster) {
+        throw new Error("Could not read that file as an image");
+      }
+      const current = ctx.doc.getState().document;
+      const size = imageWorldSize(encoded, optionsRef.current.size);
+      const name = encoded.name.replace(/\.[a-z0-9]+$/i, "").trim() || undefined;
+      const layer = createImageLayer({ assetId, x: 0, y: 0, ...size }, current, name);
+      // Under the knot being edited, so the knot is drawn on top of its picture.
+      const withLayer = (doc: DocumentData): DocumentData => addLayerBelow(doc, layer, getEditedKnotLayer(doc).id);
+      const source: ReferenceImage = { id: layer.id, name: layer.name, ...size, raster: loadedRaster };
+      setChosenId(layer.id);
+      if (updater.generate(source, optionsRef.current, withLayer)) {
         onApplied();
+      } else {
+        ctx.doc.getState().setDocument(withLayer(ctx.doc.getState().document));
       }
     } catch (err) {
       ctx.ui.getState().setWarningMessage(err instanceof Error ? err.message : String(err));
@@ -125,13 +182,30 @@ export function ImageGeneratorControls({ ctx, options, setOptions, onApplied }: 
 
   return (
     <>
+      {imageLayers.length > 0 && (
+        <label className="studio-field-row">
+          <span className="studio-field-label">Image layer</span>
+          <select
+            className="studio-select"
+            aria-label="Image layer to generate from"
+            value={sourceId ?? ""}
+            onChange={(e) => setChosenId(e.target.value)}
+          >
+            {imageLayers.map((layer) => (
+              <option key={layer.id} value={layer.id}>
+                {layer.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <button
         type="button"
         className="studio-btn studio-btn-subtle studio-btn-block studio-file-btn"
-        title={image?.name ?? "Choose an image"}
+        title="Add a picture as a new image layer and generate from it"
         onClick={() => fileInputRef.current?.click()}
       >
-        <span>{image?.name ?? "Choose Image…"}</span>
+        <span>{imageLayers.length > 0 ? "Add Image…" : "Choose Image…"}</span>
       </button>
       <input
         ref={fileInputRef}
@@ -142,14 +216,9 @@ export function ImageGeneratorControls({ ctx, options, setOptions, onApplied }: 
         aria-label="Image file"
         onChange={handleFileChange}
       />
-      <label className="studio-switch-row">
-        <span>Show Image</span>
-        <input
-          type="checkbox"
-          checked={showReferenceImage}
-          onChange={(e) => ctx.ui.getState().setShowReferenceImage(e.target.checked)}
-        />
-      </label>
+      <p className="studio-note">
+        The knot is generated over the image layer. Move, resize or rotate the layer, then generate again.
+      </p>
       <Segmented
         label="Style"
         options={STYLE_OPTIONS}
@@ -199,7 +268,7 @@ export function ImageGeneratorControls({ ctx, options, setOptions, onApplied }: 
         disabled={image === null}
         title="Rebuild the mesh from the image, replacing any edits"
         onClick={() => {
-          if (image !== null && updater.generate(image, options)) {
+          if (image !== null && updater.generate(image, optionsFor(image, options))) {
             onApplied();
           }
         }}

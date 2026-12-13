@@ -74,7 +74,7 @@ Open **Generate** in the inspector, pick a pattern, set its numbers and press **
 | Coons Patch | A grid stretched between four editable curves | Rows, Cols, Preset (Rectangle, Arch, Wave, Lens, Banner) |
 | Image | A mesh that is denser where a picture is darker | Style (Rings, Dots, Stipple), Width, Height, Detail, Invert |
 
-Coons Patch opens a staging step where you drag the boundary curves before applying. Image updates live as you change its controls, and shows the picture faintly behind the mesh.
+Coons Patch opens a staging step where you drag the boundary curves before applying. Image generates over an image layer: pick one under **Image layer**, or add a picture, which becomes a new image layer under the knot. The mesh follows the layer's position, size and rotation, so move or resize the layer and generate again. It updates live as you change its controls.
 
 ### 2. Sketch a graph
 
@@ -156,6 +156,25 @@ A moved turn stays where you put it when you change the ribbon width or its Bend
 - **Make Single Strand** flips edges until the knot is one continuous strand.
 - **Open doors** and **Close doors** appear when the project has welded seams. They join the stamped pieces through their seams, or wall the seams up again.
 
+### Layers
+
+A design is a stack of layers, listed top first. There are two kinds:
+
+- A **knot layer** is one independent knot with its own ribbon, colours and shape settings. Strands of different layers never weave with each other; to join two knots into one, use Stamp.
+- An **image layer** is a picture to trace over. Add one with **Add image…**, or drop or paste a picture onto the page. It is reduced to at most 1600 px a side and saved inside the project file.
+
+Click a layer to make it the active one. The tools and the rest of the inspector work on the active knot layer; the others are only drawn. While an image layer is active, drag it to move it, drag a corner to resize it, and drag the grip above it to rotate it (Shift snaps to 15°). Until you pick a knot layer again, inspector edits go to the nearest knot layer below the image.
+
+| Control | Effect |
+| --- | --- |
+| Eye | Shows or hides the layer |
+| Opacity | How see-through the active layer is. A new image starts at 50% |
+| Up / Down | Moves the active layer in the stack |
+| Duplicate, Delete | A design always keeps at least one knot layer |
+| Double-click a name | Renames the layer |
+
+The background colour is shared by the whole design.
+
 ### Ribbon
 
 | Control | Effect |
@@ -235,6 +254,7 @@ Switch to **3D** in the action bar. Drag to orbit, right-drag or `Shift`-drag to
 | Baseplate | None, Silhouette, Rectangle, Circle, with Thickness and Margin |
 | Quality | Draft, Standard, Fine |
 | Wireframe | Shows the triangles |
+| All layers | With several knot layers: shows and exports every visible one as its own body. Off shows only the layer being edited |
 
 ## Saving and exporting
 
@@ -242,10 +262,10 @@ Switch to **3D** in the action bar. Drag to orbit, right-drag or `Shift`-drag to
 
 | Output | Where | Use |
 | --- | --- | --- |
-| Project JSON | **Save** / **Load** | The whole project. Also what Stamp and Motifs read |
-| Visual SVG | **Export** | The styled knot as you see it |
-| Fabrication SVG | **Export** | Closed cut contours, as hairlines or filled shapes, in px, mm or in, scaled to a target width |
-| 3D Mesh | **Export** | STL or GLB for printing or rendering |
+| Project JSON | **Save** / **Load** | The whole project, with every layer and its pictures. Stamp and Motifs read the knot layer that was active |
+| Visual SVG | **Export** | The styled knot as you see it. With several visible knot layers, one group per layer; images are left out |
+| Fabrication SVG | **Export** | Closed cut contours, as hairlines or filled shapes, in px, mm or in, scaled to a target width. One group per visible knot layer |
+| 3D Mesh | **Export** | STL or GLB for printing or rendering. Each visible knot layer is its own body, unless **All layers** is off |
 
 ## Shortcut reference
 

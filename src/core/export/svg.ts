@@ -16,6 +16,8 @@ export interface SvgExportOptions {
   /** Ink color; overrides `style.inkColor` and the theme ink. */
   readonly strokeColor?: string;
   readonly backgroundColor?: string;
+  /** Colour of the gap round an over strand; by default the background, or white without one. */
+  readonly haloColor?: string;
   readonly padding?: number;
   readonly ribbonStroke?: Partial<RibbonStrokeStyle>;
   /** Resolves strand colors from color mode, palette and per-strand overrides. */
@@ -132,9 +134,10 @@ export function exportToSvg(geometry: KnotGeometry, options?: SvgExportOptions):
   const defaultStroke = options?.strokeColor ?? style?.inkColor ?? THEME_INK[theme];
   const backgroundColor = options?.backgroundColor;
   const haloColor =
-    backgroundColor && backgroundColor !== "none" && backgroundColor !== "transparent"
+    options?.haloColor ??
+    (backgroundColor && backgroundColor !== "none" && backgroundColor !== "transparent"
       ? backgroundColor
-      : DEFAULT_HALO_COLOR;
+      : DEFAULT_HALO_COLOR);
 
   const bounds = computeGeometryBounds(geometry);
   const widestScale = maxWidthScale(geometry);

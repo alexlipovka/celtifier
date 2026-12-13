@@ -1,7 +1,7 @@
 import {
   boundaryOutline,
   clamp,
-  deserializeProject,
+  deserializeProjectFile,
   dist,
   findSharedEdges,
   findStampSnap,
@@ -185,7 +185,7 @@ export function startStampStaging(ctx: EditorContext, source: ProjectData): Acti
 export function startStampStagingFromJson(ctx: EditorContext, raw: string): ActionResult {
   let source: ProjectData;
   try {
-    source = deserializeProject(raw);
+    source = deserializeProjectFile(raw);
   } catch (err) {
     return fail(ctx, err);
   }

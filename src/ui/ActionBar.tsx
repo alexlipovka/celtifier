@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import { useStore } from "zustand";
 import {
-  exportProjectJson,
+  exportDocumentJson,
   getBrowserStorage,
   importProjectJson,
   isHistoryLocked,
@@ -105,7 +105,7 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
   }, [openMenu]);
 
   const handleSaveJson = (): void => {
-    const json = exportProjectJson(ctx.doc.getState().project);
+    const json = exportDocumentJson(ctx);
     downloadTextFile("celtifier-project.json", json, "application/json;charset=utf-8");
   };
 

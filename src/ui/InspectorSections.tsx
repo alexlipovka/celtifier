@@ -7,6 +7,7 @@ import {
   STRAND_PALETTES,
   STRAND_PALETTE_IDS,
   hasAutoCrossingAngles,
+  getKnotLayers,
 } from "../core/index.ts";
 import type {
   BaseplateMode,
@@ -746,6 +747,8 @@ const QUALITY_OPTIONS: readonly { readonly id: MeshQuality; readonly label: stri
 
 export function Extrusion3dSection({ ctx }: SectionProps) {
   const ext = useStore(ctx.ui, (s) => s.extrusion3d);
+  const allLayers3d = useStore(ctx.ui, (s) => s.allLayers3d);
+  const knotLayerCount = useStore(ctx.doc, (s) => getKnotLayers(s.document).length);
   const setExtrusion3d = ctx.ui.getState().setExtrusion3d;
 
   const isDefault =
@@ -836,6 +839,17 @@ export function Extrusion3dSection({ ctx }: SectionProps) {
             onChange={(e) => setExtrusion3d({ wireframe: e.target.checked })}
           />
         </label>
+
+        {knotLayerCount > 1 && (
+          <label className="studio-switch-row" title="Off: only the layer being edited is shown and exported in 3D">
+            <span>All layers</span>
+            <input
+              type="checkbox"
+              checked={allLayers3d}
+              onChange={(e) => ctx.ui.getState().setAllLayers3d(e.target.checked)}
+            />
+          </label>
+        )}
 
         <button
           type="button"

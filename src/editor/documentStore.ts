@@ -3,15 +3,20 @@ import type { Mutate, StoreApi, UseBoundStore } from "zustand";
 import { temporal } from "zundo";
 import type { TemporalState } from "zundo";
 import {
+  createDocument,
+  getEditedKnotLayer,
+  getKnotLayers,
   projectDataToMesh,
   resolveProjectStyle,
   resolveRibbonParams,
   resolveRibbonStrokeStyle,
   solveSingleStrand,
   subdivideCatmullClark,
+  withLayerProject,
 } from "../core/index.ts";
 import type {
   CatmullClarkOptions,
+  DocumentData,
   HalfEdgeMesh,
   KnotFabricationResult,
   ProjectData,
@@ -24,11 +29,11 @@ import type {
 import { FabricationOutlineCache } from "./fabricationCache.ts";
 import type { FabricationCacheOptions } from "./fabricationCache.ts";
 import { withMesh, withoutProjectTurnPositions, withoutWidthOverrides } from "./projectEdits.ts";
-import { KnotPipeline, createInitialProject } from "./pipeline.ts";
+import { KnotPipeline, createInitialProject, createVersionClock } from "./pipeline.ts";
 import type { DerivedKnotState } from "./pipeline.ts";
 
 export interface DocumentTemporalSlice {
-  readonly project: ProjectData;
+  readonly document: DocumentData;
 }
 
 export type SubdivisionResult =
@@ -36,11 +41,18 @@ export type SubdivisionResult =
   | { readonly ok: false; readonly error: string };
 
 export interface DocumentStoreState {
+  readonly document: DocumentData;
+  /** The project of the knot layer that edits go to; always the same object as in `document`. */
   readonly project: ProjectData;
   readonly inTransaction: boolean;
   getDerived: () => DerivedKnotState;
+  /** Derived state of knot layer `layerId`, or null when there is no such knot layer. */
+  getLayerDerived: (layerId: string) => DerivedKnotState | null;
   getFabricationOutlines: (options?: FabricationCacheOptions) => KnotFabricationResult;
+  getLayerFabricationOutlines: (layerId: string, options?: FabricationCacheOptions) => KnotFabricationResult | null;
   setProject: (next: ProjectData) => void;
+  /** Replace the layers as one undo step. Changing only the active layer is not a step. */
+  setDocument: (next: DocumentData) => void;
   setRibbonParams: (patch: Partial<RibbonParams>) => void;
   setProjectStyle: (patch: Partial<ProjectStyle>) => void;
   setStrandColorOverride: (strandIndex: number, color: string | null) => void;
@@ -57,12 +69,14 @@ export interface DocumentStoreState {
   applyCatmullClarkSubdivision: (options?: CatmullClarkOptions) => SubdivisionResult;
   beginTransaction: () => void;
   updateProjectLive: (next: ProjectData) => void;
+  updateDocumentLive: (next: DocumentData) => void;
   updateRibbonParamsLive: (patch: Partial<RibbonParams>) => void;
   updateProjectStyleLive: (patch: Partial<ProjectStyle>) => void;
   updateRibbonStrokeLive: (patch: Partial<RibbonStrokeStyle>) => void;
   commitTransaction: () => void;
   cancelTransaction: () => void;
   replaceProjectAndClearHistory: (next: ProjectData) => void;
+  replaceDocumentAndClearHistory: (next: DocumentData) => void;
   undo: () => void;
   redo: () => void;
   canUndo: () => boolean;
@@ -98,27 +112,69 @@ function withStrandColorOverride(project: ProjectData, strandIndex: number, colo
   return withStylePatch(project, { strandColors: color === null ? rest : { ...rest, [key]: color } });
 }
 
+interface LayerCaches {
+  readonly pipeline: KnotPipeline;
+  readonly fabrication: FabricationOutlineCache;
+}
+
+function documentState(document: DocumentData): Pick<DocumentStoreState, "document" | "project"> {
+  return { document, project: getEditedKnotLayer(document).project };
+}
+
 /** Create an undoable canonical document store backed by Zundo temporal history and an internal KnotPipeline. */
 export function createDocumentStore(initialProject?: ProjectData): DocumentStore {
-  const pipeline = new KnotPipeline();
-  const fabricationCache = new FabricationOutlineCache();
-  const initial = initialProject ?? createInitialProject();
-  let txStartProject: ProjectData | null = null;
+  const layerCaches = new Map<string, LayerCaches>();
+  const versions = createVersionClock();
+  const initial = createDocument(initialProject ?? createInitialProject());
+  let txStartDocument: DocumentData | null = null;
 
   const store: DocumentStore = create<DocumentStoreState>()(
     temporal(
       (set, get) => {
         const getTemporal = (): TemporalState<DocumentTemporalSlice> => store.temporal.getState();
 
-        const setPausedProject = (next: ProjectData, extra?: Partial<DocumentStoreState>): void => {
+        const setPausedDocument = (next: DocumentData): void => {
           const temporalStore = getTemporal();
           const wasTracking = temporalStore.isTracking;
           if (wasTracking) {
             temporalStore.pause();
           }
-          set(extra ? { project: next, ...extra } : { project: next });
+          set(documentState(next));
           if (wasTracking) {
             temporalStore.resume();
+          }
+        };
+
+        const cachesOf = (layerId: string): LayerCaches | null => {
+          const document = get().document;
+          for (const id of layerCaches.keys()) {
+            if (!document.layers.some((layer) => layer.id === id)) {
+              layerCaches.delete(id);
+            }
+          }
+          if (!getKnotLayers(document).some((layer) => layer.id === layerId)) {
+            return null;
+          }
+          let caches = layerCaches.get(layerId);
+          if (!caches) {
+            caches = { pipeline: new KnotPipeline(versions), fabrication: new FabricationOutlineCache() };
+            layerCaches.set(layerId, caches);
+          }
+          return caches;
+        };
+
+        const layerDerived = (layerId: string): DerivedKnotState | null => {
+          const layer = getKnotLayers(get().document).find((l) => l.id === layerId);
+          return layer ? cachesOf(layerId)!.pipeline.evaluate(layer.project) : null;
+        };
+
+        const editedLayerId = (): string => getEditedKnotLayer(get().document).id;
+
+        /** Zundo restores `document` alone, so `project` is brought back in step with it. */
+        const syncProject = (): void => {
+          const project = getEditedKnotLayer(get().document).project;
+          if (project !== get().project) {
+            set({ project });
           }
         };
 
@@ -135,16 +191,24 @@ export function createDocumentStore(initialProject?: ProjectData): DocumentStore
         };
 
         return {
-          project: initial,
+          ...documentState(initial),
           inTransaction: false,
-          getDerived: (): DerivedKnotState => pipeline.evaluate(get().project),
+          getDerived: (): DerivedKnotState => layerDerived(editedLayerId())!,
+          getLayerDerived: layerDerived,
           getFabricationOutlines: (options?: FabricationCacheOptions): KnotFabricationResult =>
-            fabricationCache.getOutlines(get().getDerived(), options),
+            get().getLayerFabricationOutlines(editedLayerId(), options)!,
+          getLayerFabricationOutlines: (layerId, options): KnotFabricationResult | null => {
+            const derived = layerDerived(layerId);
+            return derived ? cachesOf(layerId)!.fabrication.getOutlines(derived, options) : null;
+          },
           setProject: (next: ProjectData): void => {
-            if (next === get().project) {
+            get().setDocument(withLayerProject(get().document, editedLayerId(), next));
+          },
+          setDocument: (next: DocumentData): void => {
+            if (next === get().document) {
               return;
             }
-            set({ project: next });
+            set(documentState(next));
           },
           setRibbonParams: (patch: Partial<RibbonParams>): void => {
             get().setProject(withResolvedRibbonPatch(get().project, patch));
@@ -199,15 +263,18 @@ export function createDocumentStore(initialProject?: ProjectData): DocumentStore
             if (get().inTransaction) {
               return;
             }
-            txStartProject = get().project;
+            txStartDocument = get().document;
             getTemporal().pause();
             set({ inTransaction: true });
           },
           updateProjectLive: (next: ProjectData): void => {
-            if (next === get().project) {
+            get().updateDocumentLive(withLayerProject(get().document, editedLayerId(), next));
+          },
+          updateDocumentLive: (next: DocumentData): void => {
+            if (next === get().document) {
               return;
             }
-            setPausedProject(next);
+            setPausedDocument(next);
           },
           updateRibbonParamsLive: (patch: Partial<RibbonParams>): void => {
             get().updateProjectLive(withResolvedRibbonPatch(get().project, patch));
@@ -219,54 +286,59 @@ export function createDocumentStore(initialProject?: ProjectData): DocumentStore
             get().updateProjectLive(withStrokePatch(get().project, patch));
           },
           commitTransaction: (): void => {
-            if (!get().inTransaction || txStartProject === null) {
+            if (!get().inTransaction || txStartDocument === null) {
               return;
             }
-            const startProject = txStartProject;
-            const finalProject = get().project;
-            txStartProject = null;
+            const startDocument = txStartDocument;
+            const finalDocument = get().document;
+            txStartDocument = null;
 
-            if (finalProject === startProject) {
+            if (finalDocument === startDocument) {
               set({ inTransaction: false });
               getTemporal().resume();
               return;
             }
 
-            // Rewind to txStartProject while paused, then commit finalProject once so Zundo records 1 step.
-            set({ project: startProject, inTransaction: false });
+            // Rewind to the start while paused, then commit the result once so Zundo records 1 step.
+            set({ ...documentState(startDocument), inTransaction: false });
             getTemporal().resume();
-            set({ project: finalProject });
+            set(documentState(finalDocument));
           },
           cancelTransaction: (): void => {
-            if (!get().inTransaction || txStartProject === null) {
+            if (!get().inTransaction || txStartDocument === null) {
               return;
             }
-            const startProject = txStartProject;
-            txStartProject = null;
-            set({ project: startProject, inTransaction: false });
+            const startDocument = txStartDocument;
+            txStartDocument = null;
+            set({ ...documentState(startDocument), inTransaction: false });
             getTemporal().resume();
           },
           replaceProjectAndClearHistory: (next: ProjectData): void => {
+            get().replaceDocumentAndClearHistory(createDocument(next));
+          },
+          replaceDocumentAndClearHistory: (next: DocumentData): void => {
             const temporalStore = getTemporal();
-            txStartProject = null;
+            txStartDocument = null;
             temporalStore.pause();
-            set({ project: next, inTransaction: false });
+            set({ ...documentState(next), inTransaction: false });
             temporalStore.clear();
             temporalStore.resume();
           },
           undo: (): void => {
             getTemporal().undo();
+            syncProject();
           },
           redo: (): void => {
             getTemporal().redo();
+            syncProject();
           },
           canUndo: (): boolean => getTemporal().pastStates.length > 0,
           canRedo: (): boolean => getTemporal().futureStates.length > 0,
         };
       },
       {
-        partialize: (state): DocumentTemporalSlice => ({ project: state.project }),
-        equality: (past, curr) => past.project === curr.project,
+        partialize: (state): DocumentTemporalSlice => ({ document: state.document }),
+        equality: (past, curr) => past.document.layers === curr.document.layers,
       },
     ),
   );

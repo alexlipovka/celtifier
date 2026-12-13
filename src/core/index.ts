@@ -1,4 +1,5 @@
 export * from "./curves/index.ts";
+export * from "./document/index.ts";
 export * from "./export/index.ts";
 export * from "./fabrication/index.ts";
 export * from "./generators/index.ts";

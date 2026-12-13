@@ -1,6 +1,7 @@
 import {
   DEFAULT_MESH_TARGET_WIDTH_MM,
   computeMesh3dCenterAndScale,
+  unionBounds3d,
   validateTargetWidthMm,
 } from "../mesh3d/index.ts";
 import type { KnotMesh3d, TriangleMesh } from "../mesh3d/index.ts";
@@ -81,25 +82,29 @@ function writeTriangle(
 }
 
 /**
- * Serialize a `KnotMesh3d` to a pure-binary STL `Uint8Array`,
+ * Serialize a `KnotMesh3d`, or several as separate bodies of one file, to a pure-binary STL `Uint8Array`,
  * scaled uniformly to `targetWidthMm`, centered in XY, and grounded at `z = 0`.
  */
 export function exportToBinaryStl(
-  mesh: KnotMesh3d,
+  mesh: KnotMesh3d | readonly KnotMesh3d[],
   options?: BinaryStlExportOptions,
 ): Uint8Array {
+  const bodies: readonly KnotMesh3d[] = "strands" in mesh ? [mesh] : mesh;
+  const bounds = unionBounds3d(bodies.map((body) => body.bounds));
   const targetWidthMm = validateTargetWidthMm(options?.targetWidthMm, DEFAULT_STL_TARGET_WIDTH_MM);
 
   const meshes: TriangleMesh[] = [];
-  for (const strand of mesh.strands) {
-    for (const shell of strand.shells) {
-      if (shell.indices.length > 0) {
-        meshes.push(shell);
+  for (const body of bodies) {
+    for (const strand of body.strands) {
+      for (const shell of strand.shells) {
+        if (shell.indices.length > 0) {
+          meshes.push(shell);
+        }
       }
     }
-  }
-  if (mesh.baseplate && mesh.baseplate.indices.length > 0) {
-    meshes.push(mesh.baseplate);
+    if (body.baseplate && body.baseplate.indices.length > 0) {
+      meshes.push(body.baseplate);
+    }
   }
 
   let totalTriangles = 0;
@@ -129,12 +134,12 @@ export function exportToBinaryStl(
 
   view.setUint32(STL_HEADER_BYTES, totalTriangles, true);
 
-  if (totalTriangles === 0 || !mesh.bounds) {
+  if (totalTriangles === 0 || !bounds) {
     return bytes;
   }
 
   const { offsetX, offsetY, offsetZ, scale } = computeMesh3dCenterAndScale(
-    mesh.bounds,
+    bounds,
     targetWidthMm,
   );
 

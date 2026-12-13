@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import {
+  addLayerBelow,
+  createImageLayer,
+  withLayerProps,
   DEFAULT_RIBBON_PARAMS,
   HalfEdgeMesh,
   STRAND_PALETTES,
@@ -16,6 +19,7 @@ import {
 import type { VertexPair } from "../../../core/index.ts";
 import { bodyOverLegKnot } from "../../../core/__tests__/referenceKnots.ts";
 import { exportProjectSvg } from "../../../editor/exportController.ts";
+import { createImageAssetStore } from "../../../editor/imageAssetStore.ts";
 import { clearCanvas } from "../../../editor/persistence.ts";
 import { readProjectSketch } from "../../../editor/sketchProject.ts";
 import { createInitialProject } from "../../../editor/pipeline.ts";
@@ -278,6 +282,12 @@ function createMockCanvas2DContext() {
     fillRect(...args: unknown[]) {
       calls.push({ op: "fillRect", args, state: this.snapshot() });
     },
+    translate(...args: unknown[]) {
+      calls.push({ op: "translate", args, state: this.snapshot() });
+    },
+    rotate(...args: unknown[]) {
+      calls.push({ op: "rotate", args, state: this.snapshot() });
+    },
     drawImage(...args: unknown[]) {
       calls.push({ op: "drawImage", args, state: this.snapshot() });
     },
@@ -364,16 +374,11 @@ function createMockCanvas(width = 800, height = 600) {
 }
 
 describe("Canvas2DRenderer", () => {
-  test("draws the reference image faintly behind its own mesh only, and respects the toggle", () => {
-    const ctx = createEditorContext(createInitialProject());
-    const image: ReferenceImage = {
-      id: "image-1",
-      name: "black.png",
-      width: 2,
-      height: 1,
-      raster: { width: 2, height: 1, darkness: new Float32Array(2).fill(1), alpha: new Float32Array(2).fill(1) },
-      picture: {} as CanvasImageSource,
-    };
+  test("draws a visible image layer at its place and opacity, under a knot layer above it", async () => {
+    const picture = {} as CanvasImageSource;
+    const raster = { width: 2, height: 1, darkness: new Float32Array(2).fill(1), alpha: new Float32Array(2).fill(1) };
+    const ctx = { ...createEditorContext(createInitialProject()), assets: createImageAssetStore(async () => ({ picture, raster })) };
+    const assetId = await ctx.assets.getState().add({ name: "black.png", dataUrl: "data:image/png;base64,AAAA" });
     const { canvas, calls } = createMockCanvas(800, 600);
     const renderer = new Canvas2DRenderer(canvas, ctx);
     const imageCalls = () => {
@@ -381,18 +386,19 @@ describe("Canvas2DRenderer", () => {
       renderer.renderNow();
       return calls.filter((c) => c.op === "drawImage");
     };
-
-    ctx.transient.getState().setReferenceImage(image);
     expect(imageCalls()).toHaveLength(0);
 
-    applyImageGenerator(ctx, image, { ...DEFAULT_IMAGE_GENERATOR_OPTIONS, style: "rings", detail: 10, size: 500 });
+    const doc = ctx.doc.getState();
+    const layer = createImageLayer({ assetId, x: 30, y: 40, width: 500, height: 250, opacity: 0.35 }, doc.document);
+    doc.setDocument(addLayerBelow(doc.document, layer, "knot-1"));
     const [drawn, ...others] = imageCalls();
     expect(others).toHaveLength(0);
-    expect(drawn!.args).toEqual([image.picture, -250, -125, 500, 250]);
-    expect(drawn!.state.globalAlpha).toBeLessThan(0.5);
+    expect(drawn!.args).toEqual([picture, -250, -125, 500, 250]);
+    expect(drawn!.state.globalAlpha).toBe(0.35);
+    expect(calls.find((c) => c.op === "translate")!.args).toEqual([30, 40]);
     expect(calls.indexOf(drawn!)).toBeLessThan(calls.findIndex((c) => c.op === "stroke"));
 
-    ctx.ui.getState().setShowReferenceImage(false);
+    ctx.doc.getState().setDocument(withLayerProps(ctx.doc.getState().document, layer.id, { visible: false }));
     expect(imageCalls()).toHaveLength(0);
     renderer.dispose();
   });

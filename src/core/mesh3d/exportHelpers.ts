@@ -51,3 +51,19 @@ export function computeMesh3dCenterAndScale(
     scale,
   };
 }
+
+/** The box round all of `boxes`, or null when none has one. */
+export function unionBounds3d(boxes: readonly (BoundingBox3d | null)[]): BoundingBox3d | null {
+  const present = boxes.filter((box) => box !== null);
+  if (present.length === 0) {
+    return null;
+  }
+  return {
+    minX: Math.min(...present.map((b) => b.minX)),
+    minY: Math.min(...present.map((b) => b.minY)),
+    minZ: Math.min(...present.map((b) => b.minZ)),
+    maxX: Math.max(...present.map((b) => b.maxX)),
+    maxY: Math.max(...present.map((b) => b.maxY)),
+    maxZ: Math.max(...present.map((b) => b.maxZ)),
+  };
+}

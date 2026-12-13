@@ -4,6 +4,7 @@ export {
   DEFAULT_MESH_TARGET_WIDTH_MM,
   computeMesh3dCenterAndScale,
   validateTargetWidthMm,
+  unionBounds3d,
 } from "./exportHelpers.ts";
 export type { MeshCenterAndScale3d } from "./exportHelpers.ts";
 export { computeTriangleMeshSignedVolume } from "./sweep.ts";

@@ -24,6 +24,7 @@ import type {
   GeneratorOptionsMap,
 } from "../editor/index.ts";
 import { ChevronRightIcon, InspectorToggleIcon } from "./Icons.tsx";
+import { LayersSection } from "./LayersSection.tsx";
 import { MotifsSection } from "./MotifsSection.tsx";
 import { ImageGeneratorControls } from "./ImageGeneratorControls.tsx";
 import { canMakeSingleStrand, closeSeamDoors, hasSeams, makeSingleStrand, openSeamDoors } from "./inspectorActions.ts";
@@ -585,6 +586,8 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
 
       <div className="studio-inspector-body">
         {viewMode === "3d" && <Extrusion3dSection ctx={ctx} />}
+
+        <LayersSection ctx={ctx} />
 
         <StampSection ctx={ctx} />
         <GeneratorControls ctx={ctx} fitToView={fitToView} />

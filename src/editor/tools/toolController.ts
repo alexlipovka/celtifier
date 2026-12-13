@@ -54,6 +54,7 @@ import {
   SYMMETRY_GIZMO_PICK_RADIUS_PX,
 } from "./symmetryGizmo.ts";
 import { pickLinkEdge } from "./strandLinks.ts";
+import { IMAGE_GRIP_PICK_RADIUS_PX, ImageTransformTool } from "./imageTransform.ts";
 import { TURN_HANDLE_PICK_RADIUS_PX, TurnAdjustTool } from "./turnAdjust.ts";
 import type { TurnPointerOptions } from "./turnAdjust.ts";
 import {
@@ -111,7 +112,6 @@ function pickRadiusPx(basePx: number, modifiers: PointerModifiers): number {
   return modifiers.pointerType === "touch" ? basePx * TOUCH_PICK_RADIUS_SCALE : basePx;
 }
 
-/** A press on empty space with Select: a strand click until it moves, then a selection rectangle. */
 /** Snap settings whose vertex radius is widened for a finger, to match the larger snap ring drawn for it. */
 function snapSettingsFor(ui: UiStoreState, modifiers: PointerModifiers): SnapUiSettings {
   return {
@@ -122,6 +122,7 @@ function snapSettingsFor(ui: UiStoreState, modifiers: PointerModifiers): SnapUiS
   };
 }
 
+/** A press on empty space with Select: a strand click until it moves, then a selection rectangle. */
 interface PendingStrandClick {
   readonly startScreen: Vec2;
   readonly startWorld: Vec2;
@@ -364,11 +365,13 @@ export class EditorToolController {
   private groupDrag: GroupDrag | null = null;
   private linkPressed = false;
   private readonly turnAdjust: TurnAdjustTool;
+  private readonly imageTransform: ImageTransformTool;
 
   /** `now` gives the time in milliseconds: two presses on a turn's handle close in time reset it. */
   constructor(ctx: EditorContext, now: () => number = () => performance.now()) {
     this.ctx = ctx;
     this.turnAdjust = new TurnAdjustTool(ctx, now);
+    this.imageTransform = new ImageTransformTool(ctx);
   }
 
   onPointerDown(screenPt: Vec2, modifiers: PointerModifiers = {}): void {
@@ -442,6 +445,14 @@ export class EditorToolController {
           coonsPointerDown(this.ctx, screenPt, pickRadiusPx(COONS_HANDLE_PICK_RADIUS_PX, modifiers)),
         move: (_screenPt, worldPt) => coonsPointerMove(this.ctx, worldPt),
         up: () => coonsPointerUp(this.ctx),
+      };
+    }
+    if (this.imageTransform.activeImage() !== null) {
+      return {
+        down: (_screenPt, worldPt, modifiers) =>
+          this.imageTransform.down(worldPt, pickRadiusPx(IMAGE_GRIP_PICK_RADIUS_PX, modifiers)),
+        move: (_screenPt, worldPt, modifiers) => this.imageTransform.move(worldPt, modifiers.shiftKey === true),
+        up: () => this.imageTransform.up(),
       };
     }
     const tool = this.ctx.ui.getState().activeTool;
@@ -674,6 +685,7 @@ export class EditorToolController {
     this.dragBaseProject = null;
     this.pendingStrandClick = null;
     this.turnAdjust.cancel();
+    this.imageTransform.cancel();
     this.groupDrag = null;
     const transient = this.ctx.transient.getState();
     const { coonsDraft, stampDraft } = transient;
@@ -717,6 +729,7 @@ export class EditorToolController {
     screenPt: Vec2,
     worldPt: Vec2,
     points: readonly DrawDraftPoint[],
+    modifiers: PointerModifiers,
   ): void {
     const doc = this.ctx.doc.getState();
     const ui = this.ctx.ui.getState();
@@ -729,7 +742,6 @@ export class EditorToolController {
     const previewPoints = closingOnStart
       ? points
       : [...points, { position: snap.position, snappedVertexId: snap.snappedVertexId }];
-    modifiers: PointerModifiers,
 
     let previewValid = false;
     let previewError: string | null = null;

@@ -162,19 +162,24 @@ export function computeMeshVertexBounds(mesh: HalfEdgeMesh): BoundingBox | null 
   return computePointBounds(mesh.getVertices());
 }
 
-/** What Fit to View frames: every control point of a staged Coons Patch, else the knot (or its mesh) with any staged stamp. */
+/**
+ * What Fit to View frames: every control point of a staged Coons Patch, else the knot (or its mesh) with any
+ * staged stamp and `otherPoints`, which mark out the other visible layers.
+ */
 export function computeFitBounds(
   derived: { readonly bounds: BoundingBox | null; readonly mesh: HalfEdgeMesh },
   coonsDraft: CoonsDraftState | null,
   stampDraft: StampDraftState | null = null,
+  otherPoints: readonly Vec2[] = [],
 ): BoundingBox | null {
   if (coonsDraft !== null) {
     return computePointBounds(getCoonsHandlePoints(coonsDraft.controls).map((p) => p.position));
   }
   const knot = derived.bounds ?? computeMeshVertexBounds(derived.mesh);
-  if (stampDraft === null) {
+  if (stampDraft === null && otherPoints.length === 0) {
     return knot;
   }
   const corners = knot === null ? [] : [{ x: knot.minX, y: knot.minY }, { x: knot.maxX, y: knot.maxY }];
-  return computePointBounds([...corners, ...getStampGhost(stampDraft).boundary.flat()]);
+  const stamp = stampDraft === null ? [] : getStampGhost(stampDraft).boundary.flat();
+  return computePointBounds([...corners, ...otherPoints, ...stamp]);
 }

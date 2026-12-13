@@ -8,12 +8,16 @@ import {
   generatePolarRingMesh,
   generatePrimeKnotMesh,
   generateTriangularMesh,
+  getEditedKnotLayer,
   imageWorldSize,
   maxImageDetail,
   meshToProjectData,
+  withImageTransform,
+  withLayerProject,
 } from "../../core/index.ts";
 import type {
   BraidFriezeMeshOptions,
+  DocumentData,
   HalfEdgeMesh,
   HexagonalMeshOptions,
   ImageMeshOptions,
@@ -24,6 +28,7 @@ import type {
   PrimeKnotMeshOptions,
   ProjectData,
   ProjectGeneratorMetadata,
+  ProjectVertex,
   RibbonParams,
   RibbonStrokeStyle,
   TriangularMeshOptions,
@@ -158,6 +163,15 @@ function scaleStroke(stroke: RibbonStrokeStyle, scale: number): RibbonStrokeStyl
   return { ...stroke, outlineWidth: stroke.outlineWidth * scale };
 }
 
+interface CommitMeshOptions {
+  readonly live?: boolean;
+  readonly ribbonScale?: number;
+  /** Where each vertex of the generated mesh goes; it must keep the faces convex and wound the same way. */
+  readonly place?: (vertex: ProjectVertex) => ProjectVertex;
+  /** A change to the layers that belongs to the same undo step. */
+  readonly prepare?: (document: DocumentData) => DocumentData;
+}
+
 /**
  * Commit the mesh from `build` as a single undoable step, scale the ribbon's lengths by `ribbonScale`,
  * and clear transient/pin/warning state. A failing `build` becomes an inline warning.
@@ -167,7 +181,7 @@ function commitGeneratedMesh(
   ctx: EditorContext,
   build: () => HalfEdgeMesh,
   generator: ProjectGeneratorMetadata,
-  { live = false, ribbonScale = 1 }: { readonly live?: boolean; readonly ribbonScale?: number } = {},
+  { live = false, ribbonScale = 1, place, prepare }: CommitMeshOptions = {},
 ): ApplyGeneratorResult {
   try {
     const mesh = build();
@@ -180,16 +194,19 @@ function commitGeneratedMesh(
       doc.cancelTransaction();
     }
 
-    const nextProject = meshToProjectData(
+    const generated = meshToProjectData(
       mesh,
       scaleRibbon(doc.project.ribbon, ribbonScale),
       generator,
       { ...doc.project, ribbonStroke: scaleStroke(doc.project.ribbonStroke, ribbonScale) },
     );
+    const nextProject = place ? { ...generated, vertices: generated.vertices.map(place) } : generated;
+    const document = prepare?.(doc.document) ?? doc.document;
+    const nextDocument = withLayerProject(document, getEditedKnotLayer(document).id, nextProject);
     if (joinsTransaction) {
-      doc.updateProjectLive(nextProject);
+      doc.updateDocumentLive(nextDocument);
     } else {
-      doc.setProject(nextProject);
+      doc.setDocument(nextDocument);
     }
     ui.setPinnedStrandId(null);
     ui.clearWarning();
@@ -271,25 +288,39 @@ export interface ApplyImageOptions {
   /** Join the open transaction, for updates while a control is being dragged. */
   readonly live?: boolean;
   readonly draft?: boolean;
+  /** A change to the layers that belongs to the same undo step, such as adding the image's layer. */
+  readonly prepare?: (document: DocumentData) => DocumentData;
 }
 
-/** Build a mesh from `image`, with the ribbon scaled to suit its cells, and commit it to the document. */
+/**
+ * Build a mesh over `image`, with the ribbon scaled to suit its cells, and commit it to the knot layer being
+ * edited. The image's layer is resized so that its longer side is `size`, and the mesh follows the layer's
+ * position and rotation.
+ */
 export function applyImageGenerator(
   ctx: EditorContext,
   image: ReferenceImage,
   requested: ImageGeneratorOptions,
-  { live = false, draft = false }: ApplyImageOptions = {},
+  { live = false, draft = false, prepare }: ApplyImageOptions = {},
 ): ApplyGeneratorResult {
   const { project } = ctx.doc.getState();
   // A detail set for one image can be too high for another of different proportions.
   const options = { ...requested, detail: Math.min(requested.detail, maxImageDetail(image.raster)) };
   const world = imageWorldSize(image, options.size);
   const placement: ImagePlacement = { imageId: image.id, ...world };
+  const { x: cx = 0, y: cy = 0, rotation = 0 } = image;
+  const cos = Math.cos(rotation);
+  const sin = Math.sin(rotation);
 
   return commitGeneratedMesh(
     ctx,
     () => generateImageMesh(image.raster, { ...options, ...world, draft }),
     { kind: "image", options: { ...options, ...placement } },
-    { live, ribbonScale: imageRibbonScale(project, options) },
+    {
+      live,
+      ribbonScale: imageRibbonScale(project, options),
+      place: ({ id, x, y }) => ({ id, x: cx + x * cos - y * sin, y: cy + x * sin + y * cos }),
+      prepare: (document) => withImageTransform(prepare?.(document) ?? document, image.id, world),
+    },
   );
 }

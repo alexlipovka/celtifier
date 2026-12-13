@@ -674,6 +674,82 @@ form.studio-motif-main {
   gap: 4px;
 }
 
+.studio-layer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-layer {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+}
+
+.studio-layer.is-active {
+  border-color: var(--studio-border);
+  background: var(--studio-badge-bg);
+}
+
+.studio-layer.is-hidden .studio-layer-name {
+  opacity: 0.55;
+}
+
+.studio-layer-name {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 8px 6px 2px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.studio-layer-name > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-layer-kind {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--studio-text-muted);
+}
+
+.studio-layer-rename {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 4px 2px 0;
+}
+
+.studio-layer-rename .studio-input {
+  width: 100%;
+}
+
+.studio-layer-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.studio-layer-add {
+  flex: 1;
+}
+
 .studio-topology-readout {
   display: flex;
   flex-direction: column;

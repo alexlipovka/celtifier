@@ -669,7 +669,6 @@ function flatImage(darkness: number): ReferenceImage {
       darkness: new Float32Array(100).fill(darkness),
       alpha: new Float32Array(100).fill(1),
     },
-    picture: {} as CanvasImageSource,
   };
 }
 

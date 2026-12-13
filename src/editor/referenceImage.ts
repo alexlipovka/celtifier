@@ -1,24 +1,42 @@
+import { findLayer } from "../core/index.ts";
 import type { ImageRaster, ProjectData } from "../core/index.ts";
+import type { EditorContext } from "./index.ts";
 
-/** An image opened in this session, as a source for the Image generator and a backdrop on the canvas. */
+/** An image layer as the Image generator reads it. */
 export interface ReferenceImage {
+  /** Id of the image layer. */
   readonly id: string;
   readonly name: string;
-  /** Pixel size of the file; the raster's own size is reduced and rounded. */
+  /** Proportions of the picture; for a layer, its world size. */
   readonly width: number;
   readonly height: number;
   readonly raster: ImageRaster;
-  readonly picture: CanvasImageSource;
+  /** Where the layer's centre is and how it is turned; the origin and unturned when left out. */
+  readonly x?: number;
+  readonly y?: number;
+  readonly rotation?: number;
 }
 
-/** World-space size of the image behind a generated mesh; it is centered on the world origin. */
+/** The image layer `layerId` for the Image generator, or null while its picture is missing or still decoding. */
+export function getReferenceImage(ctx: EditorContext, layerId: string | null): ReferenceImage | null {
+  const layer = layerId === null ? null : findLayer(ctx.doc.getState().document, layerId);
+  if (layer?.kind !== "image") {
+    return null;
+  }
+  const raster = ctx.assets.getState().assets[layer.assetId]?.raster;
+  const { id, name, width, height, x, y, rotation } = layer;
+  return raster ? { id, name, width, height, raster, x, y, rotation } : null;
+}
+
+/** World-space size of the image layer a mesh was generated over. */
 export interface ImagePlacement {
+  /** Id of the image layer. */
   readonly imageId: string;
   readonly width: number;
   readonly height: number;
 }
 
-/** Where the source image sits behind `project`, or null when it was not generated from an image. */
+/** The image layer `project` was generated over and its size then, or null when it was not generated from an image. */
 export function getImagePlacement(project: ProjectData): ImagePlacement | null {
   if (project.generator?.kind !== "image") {
     return null;

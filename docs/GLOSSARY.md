@@ -91,6 +91,11 @@ Terms as the app uses them, with the name used in the code and in the papers whe
 
 | Term | Meaning |
 | --- | --- |
+| **Layer** | One entry in the design's stack: a knot or an image, with its own visibility and opacity (`Layer`) |
+| **Knot layer** | A layer holding one independent knot. Its strands never weave with another layer's |
+| **Image layer** | A layer holding a picture to trace over |
+| **Active layer** | The layer picked in the Layers section. Tools edit it |
+| **Document** | All the layers of a design, as saved in a project file (`DocumentData`) |
 | **Tool rail** | The toolbar at the top left |
 | **Mode pill** | The row under the tool rail with the active tool's modes |
 | **Action bar** | The toolbar at the top right |

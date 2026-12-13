@@ -20,7 +20,7 @@ bun start    # serve in production mode
 
 ## Features
 
-**Mesh generators**: Matrix, Polar Ring, Perspective, Hexagonal, and Coons Patch (Rectangle, Arch, Wave, Lens and Banner presets). *Image* turns a picture into a mesh that is denser where the picture is darker, as Rings (Floyd-Steinberg dots as cells), Dots (dots joined as vertices) or Stipple (evenly spaced points joined as vertices). Width and Height set its size in the image's proportions, and Detail sets how many grid cells cover the image (up to 3600), with the ribbon scaled to match. It updates live as you change its controls, with the picture shown faintly behind the mesh. Any mesh can be Catmull-Clark subdivided, with the boundary pinned at its corners or smoothed.
+**Mesh generators**: Matrix, Polar Ring, Perspective, Hexagonal, and Coons Patch (Rectangle, Arch, Wave, Lens and Banner presets). *Image* turns a picture into a mesh that is denser where the picture is darker, as Rings (Floyd-Steinberg dots as cells), Dots (dots joined as vertices) or Stipple (evenly spaced points joined as vertices). Width and Height set its size in the image's proportions, and Detail sets how many grid cells cover the image (up to 3600), with the ribbon scaled to match. It generates over an image layer, following the layer's position, size and rotation, and updates live as you change its controls. Any mesh can be Catmull-Clark subdivided, with the boundary pinned at its corners or smoothed.
 
 **Tools**
 
@@ -66,7 +66,7 @@ Other shortcuts: `F` fit to view, `M` toggle mesh overlay, `G` toggle grid, `Ctr
 - *Visual SVG*: the styled knot as you see it.
 - *Fabrication SVG*: closed cut contours as hairlines or filled shapes, in px, mm or in, scaled to a target width.
 - *3D Mesh*: STL or GLB.
-- *Project JSON*: save and load the whole project. The current project and UI preferences also autosave to `localStorage`.
+- *Project JSON*: save and load the whole project. The current project and UI preferences also autosave to `localStorage`; pictures of image layers are kept in IndexedDB.
 
 Every inspector section collapses, and remembers whether it was open. Works with touch: toolbars collapse and stack on narrow screens. On the 2D canvas, two fingers pan and zoom, a two-finger tap undoes and a three-finger tap redoes; while you draw a face, a two-finger tap takes back the last corner. Once you use a pen on the canvas, the pen edits and fingers only navigate: one finger pans, and a palm resting beside the pen is ignored. To edit with fingers again, turn on **Finger drawing** below the toolbar.
 

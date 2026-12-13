@@ -11,7 +11,6 @@ import type {
   Vec2,
   VertexPair,
 } from "../core/index.ts";
-import type { ReferenceImage } from "./referenceImage.ts";
 import type { PaintTarget } from "./uiStore.ts";
 
 export interface CameraState {
@@ -225,8 +224,6 @@ export interface TransientStoreState extends HoverState {
   readonly symmetryGizmoDrag: SymmetryGizmoDragState | null;
   readonly toolDrag: ToolDragState | null;
   readonly widthPinch: WidthPinchState | null;
-  /** The image last chosen in the Image generator; gone after a page reload. */
-  readonly referenceImage: ReferenceImage | null;
   setCamera: (camera: CameraState) => void;
   setViewportSize: (viewportSize: ViewportSize) => void;
   setPointer: (pointerScreen: Vec2 | null, pointerWorld: Vec2 | null) => void;
@@ -251,7 +248,6 @@ export interface TransientStoreState extends HoverState {
   setSymmetryGizmoDrag: (symmetryGizmoDrag: SymmetryGizmoDragState | null) => void;
   setToolDrag: (toolDrag: ToolDragState | null) => void;
   setWidthPinch: (widthPinch: WidthPinchState | null) => void;
-  setReferenceImage: (referenceImage: ReferenceImage | null) => void;
   resetTransientInteractions: () => void;
 }
 
@@ -335,7 +331,6 @@ export function createTransientStore() {
     symmetryGizmoDrag: null,
     toolDrag: null,
     widthPinch: null,
-    referenceImage: null,
 
     setCamera: (camera) => set({ camera: assertValidCamera(camera) }),
     setViewportSize: (viewportSize) => set({ viewportSize }),
@@ -362,7 +357,6 @@ export function createTransientStore() {
     setSymmetryGizmoDrag: (symmetryGizmoDrag) => set({ symmetryGizmoDrag }),
     setToolDrag: (toolDrag) => set({ toolDrag }),
     setWidthPinch: (widthPinch) => set({ widthPinch }),
-    setReferenceImage: (referenceImage) => set({ referenceImage }),
     resetTransientInteractions: () =>
       set({
         ...NO_HOVER,
