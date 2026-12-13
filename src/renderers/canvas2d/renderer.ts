@@ -27,7 +27,7 @@ import { getSymmetryGizmoHandles } from "../../editor/tools/symmetryGizmo.ts";
 import type { SymmetryConfig } from "../../editor/tools/symmetry.ts";
 import { getStampError, getStampFrame, getStampGhost, getStampSeams } from "../../editor/tools/stampStaging.ts";
 import { getVisibleWidthPinch, isStaging } from "../../editor/transientStore.ts";
-import type { CameraState, CoonsDraftState, StampDraftState, TransientStoreState } from "../../editor/transientStore.ts";
+import type { CameraState, CoonsDraftState, MarqueeState, StampDraftState, TransientStoreState } from "../../editor/transientStore.ts";
 import { getPaintTarget } from "../../editor/uiStore.ts";
 import type { UiStoreState } from "../../editor/uiStore.ts";
 import {
@@ -978,8 +978,9 @@ function drawMeshOverlay(
 
   const drag = transient.vertexDrag;
   const activeVertexId = drag !== null ? (drag.mergeTargetId ?? drag.vertexId) : transient.hoveredVertexId;
+  const selected = new Set(transient.selectedVertexIds);
   for (const v of mesh.getVertices()) {
-    const highlighted = activeVertexId === v.id;
+    const highlighted = activeVertexId === v.id || selected.has(v.id);
     const radius = (highlighted ? 6 : 4) / zoom;
     ctx2d.beginPath();
     ctx2d.arc(v.x, v.y, radius, 0, Math.PI * 2);
@@ -1186,6 +1187,19 @@ function drawToolOverlays(
   ) {
     drawDrawPreview(ctx2d, mesh, zoom, transient);
   }
+}
+
+function drawMarquee(
+  ctx2d: CanvasRenderingContext2D,
+  { start, end }: MarqueeState,
+  zoom: number,
+  palette: MeshOverlayPalette,
+): void {
+  ctx2d.setLineDash([4 / zoom, 3 / zoom]);
+  ctx2d.lineWidth = 1 / zoom;
+  ctx2d.strokeStyle = palette.vertexHighlightFill;
+  ctx2d.strokeRect(start.x, start.y, end.x - start.x, end.y - start.y);
+  ctx2d.setLineDash([]);
 }
 
 function drawSketchOverlay(
@@ -1426,6 +1440,9 @@ export class Canvas2DRenderer {
 
     drawToolOverlays(ctx2d, derived.mesh, camera.zoom, ui, transient, overlayPalette);
     drawLinkDraft(ctx2d, derived.mesh, camera.zoom, transient);
+    if (transient.marquee !== null) {
+      drawMarquee(ctx2d, transient.marquee, camera.zoom, overlayPalette);
+    }
 
     if (ui.activeTool === "sketch" && !isStaging(transient)) {
       drawSketchOverlay(ctx2d, getSketchOverlayModel(derived.project, ui, transient), camera.zoom, overlayPalette);

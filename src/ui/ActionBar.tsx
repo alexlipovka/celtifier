@@ -323,16 +323,6 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
           <span className="studio-btn-label">Clear</span>
         </button>
 
-        <button
-          type="button"
-          className="studio-btn studio-secondary-action"
-          title="Reset to the starting pattern and forget undo history"
-          onClick={handleReset}
-        >
-          <ResetIcon />
-          <span className="studio-btn-label">Reset</span>
-        </button>
-
         <span className="studio-divider studio-secondary-action" aria-hidden="true" />
         <button
           type="button"
@@ -345,7 +335,7 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
           <ChevronUpIcon />
         </button>
 
-        {/* Phone widths fold the secondary actions above into this menu. */}
+        {/* Phone widths also fold the secondary actions above into this menu. */}
         <div className="studio-popover-anchor studio-more-anchor" ref={moreWrapRef}>
           <button
             type="button"
@@ -360,60 +350,63 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
 
           {openMenu === "more" && (
             <div className="studio-panel studio-popover studio-menu" role="menu" aria-label="More actions">
-              <ThemeChoices value={themePreference} onChange={handleSetTheme} />
-              <span className="studio-menu-divider" aria-hidden="true" />
+              <div className="studio-menu-phone-only">
+                <ThemeChoices value={themePreference} onChange={handleSetTheme} />
+                <span className="studio-menu-divider" aria-hidden="true" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="studio-btn studio-menu-item"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    handleSaveJson();
+                  }}
+                >
+                  <SaveIcon />
+                  <span>Save project</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="studio-btn studio-menu-item"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    fileInputRef.current?.click();
+                  }}
+                >
+                  <LoadIcon />
+                  <span>Load project</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="studio-btn studio-menu-item"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    stampInputRef.current?.click();
+                  }}
+                >
+                  <StampIcon />
+                  <span>Stamp from file…</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="studio-btn studio-menu-item"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    clearCanvas(ctx);
+                  }}
+                >
+                  <ClearIcon />
+                  <span>Clear canvas</span>
+                </button>
+              </div>
               <button
                 type="button"
                 role="menuitem"
                 className="studio-btn studio-menu-item"
-                onClick={() => {
-                  setOpenMenu(null);
-                  handleSaveJson();
-                }}
-              >
-                <SaveIcon />
-                <span>Save project</span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="studio-btn studio-menu-item"
-                onClick={() => {
-                  setOpenMenu(null);
-                  fileInputRef.current?.click();
-                }}
-              >
-                <LoadIcon />
-                <span>Load project</span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="studio-btn studio-menu-item"
-                onClick={() => {
-                  setOpenMenu(null);
-                  stampInputRef.current?.click();
-                }}
-              >
-                <StampIcon />
-                <span>Stamp from file…</span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="studio-btn studio-menu-item"
-                onClick={() => {
-                  setOpenMenu(null);
-                  clearCanvas(ctx);
-                }}
-              >
-                <ClearIcon />
-                <span>Clear canvas</span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="studio-btn studio-menu-item"
+                title="Back to the starting pattern; forgets undo history"
                 onClick={() => {
                   setOpenMenu(null);
                   handleReset();
@@ -422,10 +415,12 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
                 <ResetIcon />
                 <span>Reset workspace</span>
               </button>
-              <button type="button" role="menuitem" className="studio-btn studio-menu-item" onClick={handleCollapse}>
-                <ChevronUpIcon />
-                <span>Hide toolbar</span>
-              </button>
+              <div className="studio-menu-phone-only">
+                <button type="button" role="menuitem" className="studio-btn studio-menu-item" onClick={handleCollapse}>
+                  <ChevronUpIcon />
+                  <span>Hide toolbar</span>
+                </button>
+              </div>
             </div>
           )}
         </div>

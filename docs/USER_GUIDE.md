@@ -28,7 +28,7 @@ Everything else, such as ribbon width, corner shapes, colours and 3D height, is 
 | --- | --- | --- |
 | **Tool rail** | Top left | The nine tools, each with its shortcut key |
 | **Mode pill** | Below the tool rail | The active tool's modes and brush settings |
-| **Action bar** | Top right | 2D / 3D switch, undo, redo, Fit, Theme, Save, Load, Stamp, Export, Clear, Reset |
+| **Action bar** | Top right | 2D / 3D switch, undo, redo, Fit, Theme, Save, Load, Stamp, Export, Clear, More (Reset) |
 | **Inspector** | Right | Collapsible sections for generating, styling and analysing the knot |
 | **Status pill** | Bottom centre | Zoom, the knot's name or crossing count, and a hint for the current tool |
 | **Canvas** | Everything else | The knot, with the mesh overlay and grid on top |
@@ -38,7 +38,7 @@ Things worth knowing:
 - The tool rail, action bar and inspector each collapse with their chevron. On a narrow screen the bars stack, and the inspector becomes a bottom sheet.
 - Every inspector section collapses and remembers its state.
 - The status pill always says what the current tool expects. Warnings appear above it and can be dismissed.
-- The project and your preferences save themselves in the browser. **Clear** empties the canvas and can be undone. **Reset** brings back the starting pattern and forgets the undo history.
+- The project and your preferences save themselves in the browser. **Clear** empties the canvas and can be undone. **Reset**, in the More menu, brings back the starting pattern and forgets the undo history.
 - Undo and redo cover every change to the project. They do not cover the view, the theme or the capsule library.
 
 ### Navigating
@@ -58,7 +58,7 @@ After you use a pen on the canvas, the pen edits and fingers only navigate, so a
 
 ### 1. Generate a mesh
 
-Open **Generate** in the inspector, pick a pattern, set its numbers and press **Generate**.
+Open **Generate** in the inspector, pick a pattern, set its numbers and press **Generate**. That replaces what is on the canvas. **Add** places the pattern as a stamp instead: move, rotate or scale it beside your design, or onto its edge to weld it, then apply.
 
 ![The eight generators](./images/generators.png)
 
@@ -99,7 +99,7 @@ The **Draw** tool (`D`) adds faces one at a time, as **Quad** or free **Polygon*
 
 | Tool | Key | Modes | Use it to |
 | --- | --- | --- | --- |
-| Select | `V` | | Drag vertices. Click a strand to pin it, which shows its colour swatch in the inspector. With symmetry on, move the symmetry gizmo |
+| Select | `V` | | Drag vertices. Drag a box over empty space to select several, then drag any one of them to move them all; `Shift` adds a box or toggles one vertex, `Esc` or a click on empty space deselects. Click a strand to pin it, which shows its colour swatch in the inspector. With symmetry on, move the symmetry gizmo |
 | Draw | `D` | Quad, Polygon | Add faces |
 | Sketch | `S` | Freehand, Line, Erase | Draw a graph whose strokes become crossings |
 | Breakline | `B` | Toggle, Wall, Cross, Straight, Flip | Set edge states, or flip which strand goes over |
