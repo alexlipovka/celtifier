@@ -18,8 +18,8 @@ import type {
 } from "../core/index.ts";
 
 /**
- * Set the state of the interior edge `pair`. Leaving `wall` drops its corner override and the vertex
- * overrides of endpoints left without a `wall -> wall` corner.
+ * Set the state of the interior edge `pair`. Leaving `wall` drops its corner override, its moved turns and the
+ * vertex overrides of endpoints left without a `wall -> wall` corner.
  */
 export function withProjectEdgeState(project: ProjectData, pair: VertexPair, state: EdgeState): ProjectData {
   let found = false;
@@ -46,7 +46,7 @@ export function withProjectEdgeState(project: ProjectData, pair: VertexPair, sta
   const cornerOverrides =
     state === "wall" ? project.cornerOverrides : project.cornerOverrides.filter((o) => !sameVertexPair(o.vertices, pair));
   const next: ProjectData = {
-    ...project,
+    ...(state === "wall" ? project : withoutProjectTurnPositions(project, [pair])),
     edgeStates,
     cornerOverrides: cornerOverrides.length === project.cornerOverrides.length ? project.cornerOverrides : cornerOverrides,
   };
@@ -75,7 +75,7 @@ export function withoutProjectLink(project: ProjectData, pair: VertexPair): Proj
 
 /**
  * Set (or clear with `false`) the `cut` flag on boundary edge `pair`. Clearing it also removes a link there.
- * Cutting drops any wall corner override on `pair` and prunes vertex corner overrides left invalid.
+ * Cutting drops any wall corner override and moved turn on `pair` and prunes vertex corner overrides left invalid.
  */
 export function withProjectEdgeCut(project: ProjectData, pair: VertexPair, cut: boolean): ProjectData {
   if (!cut) {
@@ -106,7 +106,7 @@ export function withProjectEdgeCut(project: ProjectData, pair: VertexPair, cut: 
   }
   const cornerOverrides = project.cornerOverrides.filter((o) => !sameVertexPair(o.vertices, pair));
   const next: ProjectData = {
-    ...project,
+    ...withoutProjectTurnPositions(project, [pair]),
     edgeStates,
     cornerOverrides: cornerOverrides.length === project.cornerOverrides.length ? project.cornerOverrides : cornerOverrides,
   };
@@ -262,6 +262,19 @@ function withQuarterWidth(
 export function withoutWidthOverrides(project: ProjectData): ProjectData {
   const { widthOverrides, ...rest } = project;
   return widthOverrides === undefined ? project : rest;
+}
+
+/** `project` without the moved turns on the edges `pairs` (all of them when omitted), on both sides. */
+export function withoutProjectTurnPositions(project: ProjectData, pairs?: readonly VertexPair[]): ProjectData {
+  const { turnPositions, ...rest } = project;
+  if (turnPositions === undefined) {
+    return project;
+  }
+  const kept = pairs ? turnPositions.filter((t) => !pairs.some((pair) => sameVertexPair(t.vertices, pair))) : [];
+  if (kept.length === turnPositions.length) {
+    return project;
+  }
+  return kept.length > 0 ? { ...rest, turnPositions: kept } : rest;
 }
 
 /** `project` rebuilt from an edited `mesh`, keeping its ribbon, generator and appearance. */
