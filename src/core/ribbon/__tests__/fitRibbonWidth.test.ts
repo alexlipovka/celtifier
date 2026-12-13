@@ -13,7 +13,10 @@ import {
   generateHexagonalMesh,
   generateMatrixMesh,
   generateTriangularMesh,
+  getApproachedVertices,
   getStrandPasses,
+  getTurns,
+  pointToTurnPosition,
   setPassWidthScale,
   solveKnot,
   widthScaleAt,
@@ -317,5 +320,87 @@ describe("fitRibbonWidth", () => {
         }
       }
     }
+  });
+});
+
+describe("fitRibbonWidth with moved turns", () => {
+  const roomy = (): HalfEdgeMesh => generateMatrixMesh({ rows: 3, cols: 4, width: 400, height: 300 });
+  const vertexAt = (mesh: HalfEdgeMesh, x: number, y: number) => mesh.getVertices().find((v) => Math.hypot(v.x - x, v.y - y) < 1e-6)!;
+  /** The top boundary edge of the second cell, whose turn has a crossing on either side. */
+  const topSide = (mesh: HalfEdgeMesh): string =>
+    mesh.getInnerHalfEdge(mesh.findEdgeBetween(vertexAt(mesh, 100, 0).id, vertexAt(mesh, 200, 0).id)!.id).id;
+
+  test("a turn dragged up to an end of its edge does not shrink the ribbon", () => {
+    const mesh = roomy();
+    expect(fit(mesh)).toEqual({ ribbonWidth: 36, pinch: null });
+
+    const side = topSide(mesh);
+    mesh.setTurnPosition(side, pointToTurnPosition(mesh, side, { x: 195, y: 3 }));
+    expect(fit(mesh)).toEqual({ ribbonWidth: 36, pinch: null });
+    // The strand now passes 6 from that vertex, and still clears every other one.
+    const clearances = vertexClearances(mesh, { ribbonWidth: 36 }).sort((a, b) => a - b);
+    expect(clearances[0]).toBeLessThan(6);
+    expect(clearances[1]).toBeGreaterThanOrEqual(18);
+  });
+
+  test("only the steps at the turn skip the vertex, and only the one it moved nearer to", () => {
+    const mesh = roomy();
+    const side = topSide(mesh);
+    const approachedBy = (point: { x: number; y: number }): string[][] => {
+      mesh.setTurnPosition(side, pointToTurnPosition(mesh, side, point));
+      return solveKnot(mesh).strands.flatMap((strand) =>
+        getApproachedVertices(mesh, strand).filter((vertices) => vertices.length > 0).map((vertices) => vertices.map((v) => v.id)),
+      );
+    };
+    const right = vertexAt(mesh, 200, 0).id;
+    expect(approachedBy({ x: 180, y: 7 })).toEqual([[right], [right]]);
+    // Deeper into the face is further from both ends, and on the edge itself is nearer to both.
+    expect(approachedBy({ x: 150, y: 30 })).toEqual([]);
+    expect(approachedBy({ x: 150, y: 0 }).map((ids) => ids.sort())).toEqual([[vertexAt(mesh, 100, 0).id, right].sort(), [vertexAt(mesh, 100, 0).id, right].sort()]);
+    mesh.setTurnPosition(side, undefined);
+    expect(solveKnot(mesh).strands.flatMap((strand) => getApproachedVertices(mesh, strand)).every((v) => v.length === 0)).toBe(true);
+  });
+
+  test("a turn moved away from a vertex still has to clear it", () => {
+    // The vertices of the inner ring stop the ribbon here, each between the turns of its two short edges.
+    const mesh = generatePolarRingMesh({ rings: 3, sectors: 12 });
+    const atRest = fit(mesh);
+    const inner = vertexAt(mesh, -50, 0);
+    expect(atRest.pinch?.kind).toBe("vertex");
+
+    const turn = getTurns(mesh, solveKnot(mesh)).find((t) => mesh.getEdgeEndpoints(t.edgeId).some((v) => v.id === inner.id))!;
+    const away = mesh.getHalfEdgeDest(turn.halfEdgeId).id === inner.id ? -1 : 1;
+    mesh.setTurnPosition(turn.halfEdgeId, { along: 0.1 * away, inward: turn.restPosition.inward });
+    // The strand now runs along the edge for longer before it bends away from the vertex.
+    const moved = fit(mesh);
+    expect(moved.ribbonWidth).toBeLessThan(atRest.ribbonWidth!);
+    expect(moved.pinch?.kind).toBe("vertex");
+    expect(dist(moved.pinch!.point, inner)).toBeLessThan(1e-9);
+    // Only the other end of the edge, which the turn moved towards, may be closer than half a ribbon.
+    const approached = mesh.getEdgeEndpoints(turn.edgeId).find((v) => v.id !== inner.id)!;
+    const clearances = vertexClearances(mesh, { ribbonWidth: moved.ribbonWidth! });
+    mesh.getVertices().forEach((v, i) => {
+      if (v.id !== approached.id) {
+        expect(clearances[i]).toBeGreaterThanOrEqual(moved.ribbonWidth! / 2 - 0.02);
+      }
+    });
+  });
+
+  test("turns moved up to the two sides of a wall are stopped by each other", () => {
+    const mesh = roomy();
+    const wall = mesh.findEdgeBetween(vertexAt(mesh, 200, 100).id, vertexAt(mesh, 200, 200).id)!;
+    mesh.setEdgeState(wall.id, "wall");
+    expect(fit(mesh)).toEqual({ ribbonWidth: 36, pinch: null });
+
+    const [left, right] = mesh
+      .getHalfEdges()
+      .filter((h) => h.edge === wall.id)
+      .sort((a, b) => mesh.getFaceCentroid(a.face!).x - mesh.getFaceCentroid(b.face!).x);
+    mesh.setTurnPosition(left!.id, pointToTurnPosition(mesh, left!.id, { x: 198, y: 180 }));
+    mesh.setTurnPosition(right!.id, pointToTurnPosition(mesh, right!.id, { x: 203, y: 180 }));
+    const result = fit(mesh);
+    expect(result.ribbonWidth).toBe(5);
+    expect(result.pinch?.kind).toBe("strands");
+    expect(result.pinch!.point.y).toBeCloseTo(180, 1);
   });
 });
