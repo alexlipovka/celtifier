@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useStore } from "zustand";
 import {
   BRAID_FRIEZE_PRESETS,
@@ -8,10 +8,8 @@ import {
   MIN_BRAID_ROWS,
   PRIME_KNOT_PRESETS,
 } from "../core/index.ts";
-import type { BraidFriezePreset, CoonsPatchPreset, PrimeKnotId } from "../core/index.ts";
+import type { BraidFriezePreset, PrimeKnotId } from "../core/index.ts";
 import {
-  DEFAULT_GENERATOR_OPTIONS,
-  DEFAULT_IMAGE_GENERATOR_OPTIONS,
   MAX_VERTEX_SNAP_RADIUS_PX,
   MIN_VERTEX_SNAP_RADIUS_PX,
   applyGenerator,
@@ -19,9 +17,12 @@ import {
   startCoonsStaging,
 } from "../editor/index.ts";
 import type {
+  CoonsSetup,
   EditorContext,
   GeneratorKind,
   GeneratorOptionsMap,
+  ImageGeneratorOptions,
+  PatternKind,
 } from "../editor/index.ts";
 import { ChevronRightIcon, InspectorToggleIcon } from "./Icons.tsx";
 import { LayersSection } from "./LayersSection.tsx";
@@ -48,12 +49,6 @@ export interface InspectorProps {
   readonly fitToView: () => void;
 }
 
-type GeneratorOptionsState = {
-  [K in GeneratorKind]: GeneratorOptionsMap[K];
-};
-
-export type PatternKind = GeneratorKind | "coonsPatch" | "image";
-
 export const PATTERN_KINDS: readonly { readonly id: PatternKind; readonly label: string }[] = [
   { id: "matrix", label: "Matrix" },
   { id: "polarRing", label: "Polar Ring" },
@@ -69,49 +64,38 @@ export const PATTERN_KINDS: readonly { readonly id: PatternKind; readonly label:
 /** Matches the `max-width: 640px` phone layout in studio.css. */
 const PHONE_WIDTH_QUERY = "(max-width: 640px)";
 
-interface CoonsSetup {
-  readonly rows: number;
-  readonly cols: number;
-  readonly preset: CoonsPatchPreset;
-}
-
 export interface GeneratorControlsProps {
   readonly ctx: EditorContext;
   readonly fitToView?: () => void;
-  readonly initialKind?: PatternKind;
-  readonly initialGenOptions?: Partial<GeneratorOptionsState>;
 }
 
-export function GeneratorControls({
-  ctx,
-  fitToView = () => {},
-  initialKind = "matrix",
-  initialGenOptions,
-}: GeneratorControlsProps) {
+export function GeneratorControls({ ctx, fitToView = () => {} }: GeneratorControlsProps) {
   const coonsStaging = useStore(ctx.transient, (s) => s.coonsDraft !== null);
-  const [generatorKind, setGeneratorKind] = useState<PatternKind>(initialKind);
-  const [coonsSetup, setCoonsSetup] = useState<CoonsSetup>({ rows: 4, cols: 6, preset: "rectangle" });
-  const [imageOptions, setImageOptions] = useState(DEFAULT_IMAGE_GENERATOR_OPTIONS);
-  const [genOptions, setGenOptions] = useState<GeneratorOptionsState>(() => ({
-    matrix: { ...DEFAULT_GENERATOR_OPTIONS.matrix, ...initialGenOptions?.matrix },
-    polarRing: { ...DEFAULT_GENERATOR_OPTIONS.polarRing, ...initialGenOptions?.polarRing },
-    perspective: { ...DEFAULT_GENERATOR_OPTIONS.perspective, ...initialGenOptions?.perspective },
-    hexagonal: { ...DEFAULT_GENERATOR_OPTIONS.hexagonal, ...initialGenOptions?.hexagonal },
-    triangular: { ...DEFAULT_GENERATOR_OPTIONS.triangular, ...initialGenOptions?.triangular },
-    primeKnot: { ...DEFAULT_GENERATOR_OPTIONS.primeKnot, ...initialGenOptions?.primeKnot },
-    braidFrieze: { ...DEFAULT_GENERATOR_OPTIONS.braidFrieze, ...initialGenOptions?.braidFrieze },
-  }));
+  const {
+    pattern: generatorKind,
+    options: genOptions,
+    coons: coonsSetup,
+    image: imageOptions,
+  } = useStore(ctx.ui, (s) => s.generatorSettings);
+  const { setGeneratorSettings } = ctx.ui.getState();
 
-  const updateGenField = <K extends GeneratorKind, F extends keyof GeneratorOptionsState[K]>(
+  const updateGenField = <K extends GeneratorKind, F extends keyof GeneratorOptionsMap[K]>(
     kind: K,
     field: F,
-    value: GeneratorOptionsState[K][F],
+    value: GeneratorOptionsMap[K][F],
   ): void => {
-    setGenOptions((prev) => ({
-      ...prev,
-      [kind]: { ...prev[kind], [field]: value },
-    }));
+    const { options } = ctx.ui.getState().generatorSettings;
+    setGeneratorSettings({ options: { ...options, [kind]: { ...options[kind], [field]: value } } });
   };
+
+  const updateCoons = (patch: Partial<CoonsSetup>): void => {
+    setGeneratorSettings({ coons: { ...ctx.ui.getState().generatorSettings.coons, ...patch } });
+  };
+
+  const setImageOptions = useCallback(
+    (image: ImageGeneratorOptions): void => ctx.ui.getState().setGeneratorSettings({ image }),
+    [ctx],
+  );
 
   const handleApplyGenerator = (): void => {
     if (generatorKind === "coonsPatch") {
@@ -141,7 +125,7 @@ export function GeneratorControls({
               className="studio-select"
               value={generatorKind}
               disabled={coonsStaging}
-              onChange={(e) => setGeneratorKind(e.target.value as PatternKind)}
+              onChange={(e) => setGeneratorSettings({ pattern: e.target.value as PatternKind })}
             >
               {PATTERN_KINDS.map((g) => (
                 <option key={g.id} value={g.id}>
@@ -405,14 +389,14 @@ export function GeneratorControls({
                   min={1}
                   max={24}
                   value={coonsSetup.rows}
-                  onChange={(rows) => setCoonsSetup((prev) => ({ ...prev, rows }))}
+                  onChange={(rows) => updateCoons({ rows })}
                 />
                 <NumberField
                   label="Cols"
                   min={1}
                   max={24}
                   value={coonsSetup.cols}
-                  onChange={(cols) => setCoonsSetup((prev) => ({ ...prev, cols }))}
+                  onChange={(cols) => updateCoons({ cols })}
                 />
               </div>
               <Segmented
@@ -420,7 +404,7 @@ export function GeneratorControls({
                 options={COONS_PRESET_OPTIONS}
                 columns={3}
                 value={coonsSetup.preset}
-                onChange={(preset) => setCoonsSetup((prev) => ({ ...prev, preset }))}
+                onChange={(preset) => updateCoons({ preset })}
               />
             </>
           )}

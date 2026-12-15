@@ -1157,10 +1157,8 @@ describe("Inspector GeneratorControls", () => {
   test("renders all 15 Rolfsen-formatted prime knot presets and Size control when primeKnot is selected", () => {
     const ctx = createEditorContext(createInitialProject());
     ctx.ui.getState().setInspectorSectionOpen("generate", true);
-    const html = renderWithLiveState(
-      ctx,
-      createElement(GeneratorControls, { ctx, initialKind: "primeKnot" }),
-    );
+    ctx.ui.getState().setGeneratorSettings({ pattern: "primeKnot" });
+    const html = renderWithLiveState(ctx, createElement(GeneratorControls, { ctx }));
     expect(html).toContain('<span class="studio-field-label">Knot</span>');
     expect(html).toContain("Hopf link (2²₁)");
     expect(html).toContain("Trefoil (3₁)");
@@ -1179,10 +1177,8 @@ describe("Inspector GeneratorControls", () => {
     const ctx = createEditorContext(createInitialProject());
     ctx.ui.getState().setInspectorSectionOpen("generate", true);
 
-    const mercatHtml = renderWithLiveState(
-      ctx,
-      createElement(GeneratorControls, { ctx, initialKind: "braidFrieze" }),
-    );
+    ctx.ui.getState().setGeneratorSettings({ pattern: "braidFrieze" });
+    const mercatHtml = renderWithLiveState(ctx, createElement(GeneratorControls, { ctx }));
     expect(mercatHtml).toContain('<span class="studio-field-label">Preset</span>');
     for (const p of BRAID_FRIEZE_PRESETS) {
       expect(mercatHtml).toContain(`<option value="${p.id}"`);
@@ -1195,30 +1191,24 @@ describe("Inspector GeneratorControls", () => {
     expect(mercatHtml).toContain(">Offset<");
     expect(mercatHtml).not.toContain(">Period<");
 
-    const periodicHtml = renderWithLiveState(
-      ctx,
-      createElement(GeneratorControls, {
-        ctx,
-        initialKind: "braidFrieze",
-        initialGenOptions: {
-          braidFrieze: { ...DEFAULT_GENERATOR_OPTIONS.braidFrieze, preset: "periodic" },
-        },
-      }),
-    );
+    ctx.ui.getState().setGeneratorSettings({
+      options: {
+        ...DEFAULT_GENERATOR_OPTIONS,
+        braidFrieze: { ...DEFAULT_GENERATOR_OPTIONS.braidFrieze, preset: "periodic" },
+      },
+    });
+    const periodicHtml = renderWithLiveState(ctx, createElement(GeneratorControls, { ctx }));
     expect(periodicHtml).toContain(">Period<");
     expect(periodicHtml).toContain(`min="${MIN_BRAID_PERIOD}" max="12"`);
     expect(periodicHtml).toContain(">Offset<");
 
-    const fullHtml = renderWithLiveState(
-      ctx,
-      createElement(GeneratorControls, {
-        ctx,
-        initialKind: "braidFrieze",
-        initialGenOptions: {
-          braidFrieze: { ...DEFAULT_GENERATOR_OPTIONS.braidFrieze, preset: "full" },
-        },
-      }),
-    );
+    ctx.ui.getState().setGeneratorSettings({
+      options: {
+        ...DEFAULT_GENERATOR_OPTIONS,
+        braidFrieze: { ...DEFAULT_GENERATOR_OPTIONS.braidFrieze, preset: "full" },
+      },
+    });
+    const fullHtml = renderWithLiveState(ctx, createElement(GeneratorControls, { ctx }));
     expect(fullHtml).not.toContain(">Period<");
     expect(fullHtml).not.toContain(">Offset<");
   });
@@ -1226,10 +1216,8 @@ describe("Inspector GeneratorControls", () => {
   test("renders triangular Rows, Cols, and Side controls", () => {
     const ctx = createEditorContext(createInitialProject());
     ctx.ui.getState().setInspectorSectionOpen("generate", true);
-    const html = renderWithLiveState(
-      ctx,
-      createElement(GeneratorControls, { ctx, initialKind: "triangular" }),
-    );
+    ctx.ui.getState().setGeneratorSettings({ pattern: "triangular" });
+    const html = renderWithLiveState(ctx, createElement(GeneratorControls, { ctx }));
     expect(html).toContain("Rows");
     expect(html).toContain("Cols");
     expect(html).toContain('min="1" max="16"');

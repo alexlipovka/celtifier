@@ -9,6 +9,7 @@ import {
   sanitizeExtrusion3dOptions,
 } from "../core/index.ts";
 import type {
+  CoonsPatchPreset,
   CornerJoin,
   CornerStyle,
   FabricationSvgAppearance,
@@ -17,6 +18,8 @@ import type {
   VertexCornerStyle,
 } from "../core/index.ts";
 import type { ThemePreference } from "./theme.ts";
+import { DEFAULT_GENERATOR_OPTIONS, DEFAULT_IMAGE_GENERATOR_OPTIONS } from "./tools/generators.ts";
+import type { GeneratorKind, GeneratorOptionsMap, ImageGeneratorOptions } from "./tools/generators.ts";
 import { DEFAULT_SYMMETRY_CONFIG, resolveSymmetryConfig } from "./tools/symmetry.ts";
 import type { SymmetryConfig } from "./tools/symmetry.ts";
 
@@ -133,6 +136,29 @@ export const DEFAULT_EXPORT_OPTIONS: ExportOptionsState = {
   meshWidthText: String(DEFAULT_STL_TARGET_WIDTH_MM),
 };
 
+export type PatternKind = GeneratorKind | "coonsPatch" | "image";
+
+export interface CoonsSetup {
+  readonly rows: number;
+  readonly cols: number;
+  readonly preset: CoonsPatchPreset;
+}
+
+/** What the Generate panel is set to, for every pattern. */
+export interface GeneratorSettings {
+  readonly pattern: PatternKind;
+  readonly options: GeneratorOptionsMap;
+  readonly coons: CoonsSetup;
+  readonly image: ImageGeneratorOptions;
+}
+
+export const DEFAULT_GENERATOR_SETTINGS: GeneratorSettings = {
+  pattern: "matrix",
+  options: DEFAULT_GENERATOR_OPTIONS,
+  coons: { rows: 4, cols: 6, preset: "rectangle" },
+  image: DEFAULT_IMAGE_GENERATOR_OPTIONS,
+};
+
 export interface UiPreferences {
   readonly themePreference: ThemePreference;
   readonly vertexSnapEnabled: boolean;
@@ -172,6 +198,7 @@ export interface UiStoreState extends UiPreferences {
   readonly pinnedStrandId: string | null;
   readonly systemDark: boolean;
   readonly exportOptions: ExportOptionsState;
+  readonly generatorSettings: GeneratorSettings;
   readonly warningMessage: string | null;
   setViewMode: (mode: ViewMode) => void;
   setActiveTool: (tool: EditorTool) => void;
@@ -218,6 +245,7 @@ export interface UiStoreState extends UiPreferences {
   setExtrusion3d: (patch: Partial<Extrusion3dPreferences>) => void;
   resetExtrusion3d: () => void;
   setExportOptions: (patch: Partial<ExportOptionsState>) => void;
+  setGeneratorSettings: (patch: Partial<GeneratorSettings>) => void;
   setWarningMessage: (message: string | null) => void;
   clearWarning: () => void;
   extractUiPreferences: () => UiPreferences;
@@ -340,6 +368,7 @@ export function createUiStore() {
     symmetry: DEFAULT_SYMMETRY_CONFIG,
     extrusion3d: DEFAULT_EXTRUSION_3D_PREFERENCES,
     exportOptions: DEFAULT_EXPORT_OPTIONS,
+    generatorSettings: DEFAULT_GENERATOR_SETTINGS,
     warningMessage: null,
 
     setViewMode: (viewMode) => set({ viewMode }),
@@ -414,6 +443,8 @@ export function createUiStore() {
           },
         };
       }),
+    setGeneratorSettings: (patch) =>
+      set((state) => ({ generatorSettings: { ...state.generatorSettings, ...patch } })),
     setWarningMessage: (warningMessage) => set({ warningMessage }),
     clearWarning: () => set({ warningMessage: null }),
 
