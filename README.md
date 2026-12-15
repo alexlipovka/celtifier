@@ -96,11 +96,15 @@ src/
   renderers/   canvas2d (2D studio), three3d (3D viewport and GLB export)
   ui/          React studio chrome: tool rail, inspector, action bar, export popover
   icons/       app icons; the PNGs are rendered from icon.svg
-scripts/       build step that adds the offline worker to dist/
+scripts/       build steps that add the offline worker and third-party licenses to dist/
 ```
 
 The editor derives everything from the project document in stages: mesh → topology → geometry, each with its own version number so that only stale stages recompute. `docs/ARCHITECTURE_REVIEW.md` records the original design research and roadmap.
 
 ## Deploy
 
-Pushes to `main` run `.github/workflows/deploy.yml`: typecheck, test, `bun run build`, then publish `dist/` to GitHub Pages. Offline use is only set up in this build, not by `bun dev` or `bun start`; to try it locally, serve `dist/` with a static file server on `localhost`. Pages must be set to deploy from GitHub Actions (Settings → Pages → Source).
+Pushes to `main` run `.github/workflows/deploy.yml`: typecheck, test, `bun run build`, then publish `dist/` to [celtifier.com](https://celtifier.com/) on Cloudflare Workers, set up in `wrangler.jsonc`. The workflow needs the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, and the domain must be in the same Cloudflare account.
+
+The same build then goes to the old GitHub Pages address, where it shows a notice to move to the new one.
+
+Offline use is only set up in this build, not by `bun dev` or `bun start`; to try it locally, serve `dist/` with a static file server on `localhost`. The build also writes `licenses.txt`, the licenses of the bundled packages.
