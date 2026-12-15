@@ -307,6 +307,7 @@
   justify-content: flex-start;
   width: 100%;
   gap: 8px;
+  text-decoration: none;
 }
 
 .studio-menu-group {
@@ -898,6 +899,16 @@ form.studio-motif-main {
   gap: 8px;
   padding: 4px 4px 4px 12px;
   font-size: 12px;
+}
+
+.studio-moved-notice {
+  line-height: 1.45;
+}
+
+.studio-moved-notice a {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
 }
 
 .studio-warning-text {

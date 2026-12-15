@@ -1,6 +1,7 @@
-/** Add what `bun build` leaves out of an installable, offline app: the manifest's icons and the offline worker. */
+/** Add what `bun build` leaves out: the manifest's icons, the third-party licenses and the offline worker. */
 import { join } from "node:path";
 import type { Release } from "../src/pwa/offlineWorker.ts";
+import { thirdPartyNotices } from "./thirdPartyNotices.ts";
 
 const dist = process.argv[2];
 if (dist === undefined) {
@@ -14,7 +15,9 @@ for (const icon of manifest.icons) {
   await Bun.write(join(dist, icon.src), Bun.file(join(src, icon.src)));
 }
 
-const files = [...new Bun.Glob("**/*").scanSync(dist)].filter((f) => !f.endsWith(".map") && f !== "sw.js").sort();
+await Bun.write(join(dist, "licenses.txt"), await thirdPartyNotices(join(import.meta.dir, "..")));
+
+const files = [...new Bun.Glob("**/*").scanSync(dist)].filter((f) => f !== "sw.js").sort();
 const hash = new Bun.CryptoHasher("sha256");
 // A changed worker gets its own cache too, so that a failed install cannot damage the one in use.
 hash.update(await Bun.file(join(src, "pwa/offlineWorker.ts")).arrayBuffer());

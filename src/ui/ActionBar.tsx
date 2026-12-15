@@ -415,6 +415,16 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
                 <ResetIcon />
                 <span>Reset workspace</span>
               </button>
+              <a
+                role="menuitem"
+                className="studio-btn studio-menu-item"
+                href="./licenses.txt"
+                target="_blank"
+                rel="noopener"
+                onClick={() => setOpenMenu(null)}
+              >
+                <span>Third-party licenses</span>
+              </a>
               <div className="studio-menu-phone-only">
                 <button type="button" role="menuitem" className="studio-btn studio-menu-item" onClick={handleCollapse}>
                   <ChevronUpIcon />
