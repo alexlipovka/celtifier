@@ -1,0 +1,10 @@
+{
+  "$schema": "https://unpkg.com/wrangler@4.173.1/config-schema.json",
+  "name": "celtifier",
+  "compatibility_date": "2026-12-15",
+  "assets": { "directory": "./dist" },
+  "routes": [{ "pattern": "celtifier.com", "custom_domain": true }],
+  // Work is stored per address, so the app must not be reachable at a second one.
+  "workers_dev": false,
+  "preview_urls": false
+}

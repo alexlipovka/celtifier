@@ -53,16 +53,28 @@ describe("offline build", () => {
     expect(code.includes("Download the React DevTools")).toBe(false);
   });
 
-  test("the worker lists the page and every chunk, but not source maps or itself", async () => {
+  test("the worker lists the page and every chunk, but not itself", async () => {
     const files = [...new Bun.Glob("**/*").scanSync(dist)];
-    const needed = files.filter((f) => !f.endsWith(".map") && f !== "sw.js");
+    const needed = files.filter((f) => f !== "sw.js");
     expect(needed).toContain("index.html");
     expect(needed.some((f) => f.startsWith("Viewport3D-"))).toBe(true);
     for (const file of needed) {
       expect(worker).toContain(`"${file}"`);
     }
-    expect(worker).not.toContain('.map"');
     expect(worker).not.toContain('"sw.js"');
+  });
+
+  test("the build publishes no source maps", () => {
+    expect([...new Bun.Glob("**/*.map").scanSync(dist)]).toEqual([]);
+  });
+
+  test("the licenses of direct and indirect dependencies ship with the app", async () => {
+    const notices = await Bun.file(join(dist, "licenses.txt")).text();
+    for (const name of ["react", "react-dom", "scheduler", "three", "zundo", "zustand", "clipper2-ts", "delaunator"]) {
+      expect(notices).toMatch(new RegExp(`^${name} \\d`, "m"));
+    }
+    expect(notices).toContain("Boost Software License");
+    expect(notices).toContain("Copyright © 2010-");
   });
 
   test("the worker changes only when the app does", async () => {
