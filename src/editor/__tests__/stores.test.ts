@@ -580,6 +580,20 @@ describe("uiStore", () => {
     expect(ui.getState().exportOptions.unit).toBe("mm");
     expect(ui.getState().extractUiPreferences()).not.toHaveProperty("exportOptions");
   });
+
+  test("generatorSettings keep the pattern and its options apart, and stay outside UiPreferences", () => {
+    const ui = createUiStore();
+    const { options, coons, image } = ui.getState().generatorSettings;
+    ui.getState().setGeneratorSettings({ options: { ...options, polarRing: { ...options.polarRing, sectors: 12 } } });
+    ui.getState().setGeneratorSettings({ pattern: "polarRing" });
+    expect(ui.getState().generatorSettings).toEqual({
+      pattern: "polarRing",
+      options: { ...options, polarRing: { ...options.polarRing, sectors: 12 } },
+      coons,
+      image,
+    });
+    expect(ui.getState().extractUiPreferences()).not.toHaveProperty("generatorSettings");
+  });
 });
 
 describe("transientStore", () => {
