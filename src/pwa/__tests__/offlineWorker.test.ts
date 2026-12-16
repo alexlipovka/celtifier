@@ -99,15 +99,20 @@ describe("offline worker", () => {
     expect(worker.calls).toEqual(["claim"]);
   });
 
-  test("serves a folder's page offline", async () => {
-    const site = { "index.html": "app", "help/index.html": "help", "help/theory/index.html": "theory" };
+  test("leaves help to the network, also when an older release has it cached", async () => {
+    const site = { ...V1, "help/index.html": "old help", "help/help.css": "old style" };
     const browser = createBrowser(site);
-    const worker = browser.start("1", Object.keys(site));
-    await worker.install();
-    browser.online = false;
+    const first = browser.start("1", Object.keys(site));
+    await first.install();
+    await first.activate();
+    browser.site = V2;
+    const second = browser.start("2", Object.keys(V2));
+    await second.install();
+    await second.activate();
 
-    expect(await worker.request("help/", { mode: "navigate" })).toBe("help");
-    expect(await worker.request("help/theory/#anchor", { mode: "navigate" })).toBe("theory");
+    expect(await second.request("help", { mode: "navigate" })).toBeNull();
+    expect(await second.request("help/?from=studio", { mode: "navigate" })).toBeNull();
+    expect(await second.request("help/help.css")).toBeNull();
   });
 
   test("leaves writes, other origins and other pages of the site to the network", async () => {

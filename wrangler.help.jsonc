@@ -1,0 +1,10 @@
+{
+  "$schema": "https://unpkg.com/wrangler@4.173.1/config-schema.json",
+  "name": "celtifier-help",
+  "compatibility_date": "2026-12-15",
+  "assets": { "directory": "./dist-help", "base_path": "/help" },
+  // A route wins over the app's custom domain. No slash before the star, so that /help and /help?x match too.
+  "routes": [{ "pattern": "celtifier.com/help*", "zone_name": "celtifier.com" }],
+  "workers_dev": false,
+  "preview_urls": false
+}

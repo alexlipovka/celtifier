@@ -1,0 +1,35 @@
+name: Deploy help
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - docs/**
+      - scripts/help/**
+      - src/icons/icon.svg
+      - wrangler.help.jsonc
+      - .github/workflows/deploy-help.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: help-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cloudflare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun test scripts/__tests__/renderHelp.test.ts
+      - run: bun run build:help
+      - run: bunx wrangler@4.173.1 deploy --config wrangler.help.jsonc
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

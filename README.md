@@ -15,6 +15,7 @@ bun install
 bun dev      # dev server with hot reload
 bun test     # unit and end-to-end tests
 bun run build  # production bundle in dist/, with the offline worker
+bun run build:help  # help pages in dist-help/
 bun start    # serve in production mode
 ```
 
@@ -70,7 +71,7 @@ Other shortcuts: `F` fit to view, `M` toggle mesh overlay, `G` toggle grid, `Ctr
 
 The inspector has three tabs, Design, Style and Info; it remembers the tab, and which sections were open. Works with touch: on a phone the tools and inspector tabs dock at the bottom. On the 2D canvas, two fingers pan and zoom, a two-finger tap undoes and a three-finger tap redoes; while you draw a face, a two-finger tap takes back the last corner. Once you use a pen on the canvas, the pen edits and fingers only navigate: one finger pans, and a palm resting beside the pen is ignored. To edit with fingers again, turn on **Finger drawing** beside the tools.
 
-**Install and offline use**: The published site can be installed as an app, and works fully offline after the first visit, 3D view and exports included.
+**Install and offline use**: The published site can be installed as an app, and works fully offline after the first visit, 3D view and exports included. The help pages need a connection.
 - *iPad*: in Safari, Share → Add to Home Screen. *Chrome or Edge*: the install button in the address bar.
 - On iPad the installed app keeps its own storage, apart from Safari's. To bring a project over, save it as Project JSON in Safari and load it in the app. Motifs do not carry over: save each one's design as a project file and add it to *Motifs* in the app.
 - A new version downloads in the background and offers a *Reload*. Reloading keeps the project but clears the undo history. Otherwise the new version starts once every Celtifier window is closed.
@@ -96,7 +97,7 @@ src/
   renderers/   canvas2d (2D studio), three3d (3D viewport and GLB export)
   ui/          React studio chrome: tool rail, inspector, action bar, export popover
   icons/       app icons; the PNGs are rendered from icon.svg
-scripts/       build steps that add the help pages, offline worker and third-party licenses to dist/
+scripts/       build steps that add the offline worker and third-party licenses to dist/, and make the help pages
 ```
 
 The editor derives everything from the project document in stages: mesh → topology → geometry, each with its own version number so that only stale stages recompute. `docs/ARCHITECTURE_REVIEW.md` records the original design research and roadmap.
@@ -105,6 +106,8 @@ The editor derives everything from the project document in stages: mesh → topo
 
 Pushes to `main` run `.github/workflows/deploy.yml`: typecheck, test, `bun run build`, then publish `dist/` to [celtifier.com](https://celtifier.com/) on Cloudflare Workers, set up in `wrangler.jsonc`. The workflow needs the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, and the domain must be in the same Cloudflare account.
 
-The same build then goes to the old GitHub Pages address, where it shows a notice to move to the new one.
+The help pages are a second Worker, `celtifier-help`, set up in `wrangler.help.jsonc`. `.github/workflows/deploy-help.yml` publishes it only when the docs or `scripts/help/` change, and a push that changes nothing else skips the app's workflow. Its route `celtifier.com/help*` takes precedence over the app's custom domain, so help keeps its address and its origin, through which it follows the studio's theme. The API token therefore also needs *Workers Routes: Edit* on the zone.
+
+The app's build, with a copy of the help pages, then goes to the old GitHub Pages address, where it shows a notice to move to the new one.
 
 Offline use is only set up in this build, not by `bun dev` or `bun start`; to try it locally, serve `dist/` with a static file server on `localhost`. The build also writes `licenses.txt`, the licenses of the bundled packages.

@@ -1,5 +1,6 @@
 node_modules/
 dist/
+dist-help/
 
 .kata.local.toml
 .wrangler/

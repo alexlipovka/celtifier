@@ -30,11 +30,12 @@ export const SKIP_WAITING_MESSAGE = "skip-waiting";
 /** Cache storage is shared by every site on the origin, so only names with this prefix are ours. */
 const CACHE_PREFIX = "celtifier-";
 
-/** Serve `release` from a cache filled at install, so the whole app works offline after one visit. */
+/** Serve `release` from a cache filled at install, so the whole app works offline after one visit. Help is online only. */
 export function startOfflineWorker(scope: WorkerScope, release: Release): void {
   const cacheName = CACHE_PREFIX + release.version;
   const root = scope.registration.scope;
   const resolve = (file: string): string => new URL(file, root).href;
+  const helpRoot = resolve("help");
   /** Entry marking a cache whose release has run, unlike one replaced while still waiting. */
   const usedMarkerUrl = resolve(".used");
 
@@ -86,6 +87,10 @@ export function startOfflineWorker(scope: WorkerScope, release: Release): void {
     const { request } = event;
     const url = request.url.split(/[?#]/, 1)[0]!;
     if (request.method !== "GET" || !url.startsWith(root)) {
+      return;
+    }
+    // Help is published apart from the app, and caches of releases that included it would answer with old pages.
+    if (url === helpRoot || url.startsWith(`${helpRoot}/`)) {
       return;
     }
     event.respondWith(answer(request, url.endsWith("/") ? `${url}index.html` : url));
