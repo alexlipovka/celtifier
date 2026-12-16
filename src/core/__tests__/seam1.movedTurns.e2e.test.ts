@@ -91,6 +91,22 @@ describe("Seam 1 E2E — moved turns", () => {
     }
   });
 
+  test("a sharp turn runs straight into its tip however far it is dragged", () => {
+    for (const inward of [-0.9, -0.5, -0.2, 0.2]) {
+      const mesh = walledMatrix();
+      const { boundary } = singleTurns(mesh);
+      const position = { along: 0.05, inward };
+      mesh.setTurnPosition(boundary, position);
+      const point = pointOf(mesh, boundary, position);
+      const { geometry } = renderChecked(mesh, { cornerStyle: "sharp" });
+      const { p1, p2, p3 } = segmentsEndingAt(geometry, point)[0]!;
+      const next = segmentsStartingAt(geometry, point)[0]!;
+      // Handles in line with the tip leave the curve no curvature there.
+      expect(cross(normalize(sub(p3, p2)), normalize(sub(p3, p1)))).toBeCloseTo(0, 9);
+      expect(cross(normalize(sub(next.p1, next.p0)), normalize(sub(next.p2, next.p0)))).toBeCloseTo(0, 9);
+    }
+  });
+
   test("an arc turn bulges by its own amount until it is moved, then sits where it was put", () => {
     const mesh = walledMatrix();
     const { boundary } = singleTurns(mesh);

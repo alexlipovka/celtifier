@@ -11,7 +11,6 @@ import {
   serializeProject,
 } from "../core/index.ts";
 import type {
-  CornerJoin,
   DocumentAssets,
   DocumentData,
   FabricationSvgAppearance,
@@ -37,7 +36,6 @@ export interface ExportSvgOptions {
 
 export interface ExportFabricationSvgOptions {
   readonly appearance?: FabricationSvgAppearance;
-  readonly cornerJoin?: CornerJoin;
   readonly mergeSilhouette?: boolean;
   readonly padding?: number;
   readonly transparentBackground?: boolean;
@@ -174,14 +172,11 @@ export function exportProjectFabricationSvg(
   const svgs = layers.map(({ layer, derived }): SvgLayer => {
     const { project } = layer;
     const colors = resolveUiCanvasColors(ui, project.style);
-    const cornerJoin = options?.cornerJoin ?? project.ribbonStroke.cornerJoin;
     const fabrication = docState.getLayerFabricationOutlines(layer.id, {
-      cornerJoin,
       mergeSilhouette: options?.mergeSilhouette,
     })!;
     const svg = formatFabricationResultToSvg(fabrication, derived.geometry.params.ribbonWidth, {
       appearance,
-      cornerJoin,
       mergeSilhouette: options?.mergeSilhouette,
       padding,
       // The size of a combined document is set once, for all the layers together.

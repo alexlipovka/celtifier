@@ -151,6 +151,7 @@ describe("Seam 2 Phase 4 E2E — lazy fabrication cache & Fabrication SVG export
       ribbonStyle: "outlined",
       outlineWidth: 2,
       outlineColor: "#222222",
+      cornerJoin: "miter",
     });
     const outlinedFab = ctx.doc.getState().getFabricationOutlines();
     expect(outlinedFab).not.toBe(docFab1);
@@ -158,7 +159,6 @@ describe("Seam 2 Phase 4 E2E — lazy fabrication cache & Fabrication SVG export
 
     const hairlineMmSvg = exportProjectFabricationSvg(ctx, {
       appearance: "hairline",
-      cornerJoin: "miter",
       unit: "mm",
       targetWidth: 120,
     });

@@ -9,7 +9,7 @@ import type {
 import type { KnotTopology } from "../knot/index.ts";
 import type { Vec2 } from "../math/index.ts";
 import type { KnotGeometry } from "../ribbon/index.ts";
-import { resolveStrandColor, THEME_INK } from "../style/index.ts";
+import { plainLineJoin, resolveStrandColor, THEME_INK } from "../style/index.ts";
 import type { ProjectStyle, ResolvedTheme, RibbonStrokeStyle } from "../style/index.ts";
 import { escapeXmlAttr, formatSvgNumber, validateSvgPadding } from "./svgShared.ts";
 
@@ -106,7 +106,7 @@ export function formatFabricationResultToSvg(
   const defaultStroke = options?.strokeColor ?? style?.inkColor ?? THEME_INK[theme];
   const backgroundColor = options?.backgroundColor;
   const strokeStyle = fabrication.options.ribbonStroke;
-  const joinAttr = fabrication.options.cornerJoin;
+  const joinAttr = plainLineJoin(fabrication.options.cornerJoin);
 
   const bounds = fabrication.bounds;
   const vbMinX = bounds ? bounds.minX - padding : 0;

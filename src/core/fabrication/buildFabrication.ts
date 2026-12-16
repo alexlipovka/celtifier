@@ -19,6 +19,7 @@ import {
   buildEarPatch,
   buildInterlacedRailGeometry,
   buildTaperedOutline,
+  hasCorner,
   hasEar,
   needsOutline,
   lerpRibbonPoint,
@@ -38,7 +39,7 @@ import type {
   KnotGeometry,
   RibbonPoint,
 } from "../ribbon/index.ts";
-import { computeRailMetrics } from "../style/index.ts";
+import { computeRailMetrics, needsDrawnJoin } from "../style/index.ts";
 import type { CornerJoin, EndCapStyle, RailMetrics } from "../style/index.ts";
 import {
   booleanPaths64,
@@ -54,7 +55,7 @@ import {
   unionPolygons,
 } from "./clipperBridge.ts";
 import { flattenBezierSegments, flattenStrandCurve } from "./flatten.ts";
-import { resolveFabricationOptions } from "./params.ts";
+import { DEFAULT_FABRICATION_MITER_LIMIT, resolveFabricationOptions } from "./params.ts";
 import type {
   FabricationContourLayer,
   FabricationOptions,
@@ -68,6 +69,11 @@ import type {
 const MID_STEP = 0.5;
 /** How far a tapering slit runs past the end of its ribbon, in units of the integer grid. */
 const SLIT_OVERRUN_UNITS = 8;
+
+/** Miter limit for offsetting a finished outline, whose notches and tips can be far sharper than any corner of the ribbon. */
+function contourMiterLimit(miterLimit: number): number {
+  return Math.min(miterLimit, DEFAULT_FABRICATION_MITER_LIMIT);
+}
 
 interface RibbonOffsetContext {
   readonly scale: number;
@@ -85,6 +91,11 @@ interface RibbonOffsetContext {
   readonly splitByStep: boolean;
 }
 
+/** Whether Clipper's own offset falls short of `cornerJoin` somewhere along `pts`. */
+function needsDrawnCorners(pts: readonly RibbonPoint[], closed: boolean, cornerJoin: CornerJoin): boolean {
+  return needsDrawnJoin(cornerJoin, true) && hasCorner(pts, closed);
+}
+
 /** The ribbon along `pts`, to be filled by the nonzero rule; `halfWidth64At` gives half its scaled width at a width scale. */
 function ribbonPaths64(
   pts: readonly RibbonPoint[],
@@ -93,13 +104,13 @@ function ribbonPaths64(
   { scale, cornerJoin, joinType, miterLimit, chordTolerance }: Omit<RibbonOffsetContext, "halfWidth64">,
   halfWidth64At: (widthScale: number) => number,
 ): Paths64 {
-  if (needsOutline(pts)) {
+  if (needsOutline(pts) || needsDrawnCorners(pts, closed, cornerJoin)) {
     return buildTaperedOutline(pts, (widthScale) => halfWidth64At(widthScale) / scale, {
       closed,
       cornerJoin,
       miterLimit,
       chordTolerance,
-      roundCaps: endCap === "round",
+      endCap,
     })
       .map((ring) => toPath64(ring, scale, true))
       .filter((ring) => ring.length >= 3);
@@ -114,6 +125,21 @@ function ribbonPaths64(
   return out;
 }
 
+/** How far the piece of a ribbon at a free end runs past `end`. */
+function openEndReach(end: RibbonPoint, { endCap, extendOpenEnds = 0, halfWidth64, scale }: RibbonOffsetContext): number {
+  return endCap === "square" ? (halfWidth64 / scale) * (end.widthScale ?? 1) : extendOpenEnds;
+}
+
+/** `pts` run on past the ends of a strand that are free. */
+function extendFreeEnds(pts: readonly RibbonPoint[], atStart: boolean, atEnd: boolean, offsetCtx: RibbonOffsetContext): RibbonPoint[] {
+  if (pts.length < 2) return [...pts];
+  return extendPolylineEnds(
+    pts,
+    atStart ? openEndReach(pts[0]!, offsetCtx) : 0,
+    atEnd ? openEndReach(pts[pts.length - 1]!, offsetCtx) : 0,
+  );
+}
+
 function extendPolylineEnds(pts: readonly RibbonPoint[], extendStart: number, extendEnd: number): RibbonPoint[] {
   if (pts.length < 2 || (extendStart <= 0 && extendEnd <= 0)) {
     return [...pts];
@@ -124,7 +150,7 @@ function extendPolylineEnds(pts: readonly RibbonPoint[], extendStart: number, ex
     const b = out[1]!;
     const d = dist(a, b);
     if (d > 1e-12) {
-      out[0] = { ...a, x: a.x + ((a.x - b.x) / d) * extendStart, y: a.y + ((a.y - b.y) / d) * extendStart };
+      out.unshift({ ...a, x: a.x + ((a.x - b.x) / d) * extendStart, y: a.y + ((a.y - b.y) / d) * extendStart });
     }
   }
   if (extendEnd > 0) {
@@ -133,14 +159,14 @@ function extendPolylineEnds(pts: readonly RibbonPoint[], extendStart: number, ex
     const b = out[n - 1]!;
     const d = dist(a, b);
     if (d > 1e-12) {
-      out[n - 1] = { ...b, x: b.x + ((b.x - a.x) / d) * extendEnd, y: b.y + ((b.y - a.y) / d) * extendEnd };
+      out.push({ ...b, x: b.x + ((b.x - a.x) / d) * extendEnd, y: b.y + ((b.y - a.y) / d) * extendEnd });
     }
   }
   return out;
 }
 
 function endCapToClipperEndType(endCap: EndCapStyle): EndType {
-  return endCap === "round" ? EndType.Round : EndType.Butt;
+  return { flat: EndType.Butt, round: EndType.Round, square: EndType.Square }[endCap];
 }
 
 function roundCapDiskPaths64(
@@ -544,8 +570,7 @@ function buildStrandSolidPaths64(
         overCrossingsBySegment,
       );
       const rawPts = flattenBezierSegments(segs, offsetCtx.chordTolerance, false);
-      const ext = offsetCtx.extendOpenEnds ?? 0;
-      const pts = ext > 0 ? extendPolylineEnds(rawPts, cStart === null ? ext : 0, cEnd === null ? ext : 0) : rawPts;
+      const pts = extendFreeEnds(rawPts, cStart === null, cEnd === null, offsetCtx);
       accumulatedPaths64.push(
         ...offsetAndSubtractMask(pts, offsetCtx, [...startMasks, ...endMasks]),
       );
@@ -632,16 +657,9 @@ function buildStrandSolidPaths64(
     }
 
     // Three overlapping sub-polylines sharing 1 chord at kStart and kEnd for a seamless union.
-    const ext = offsetCtx.extendOpenEnds ?? 0;
-    const startPts =
-      ext > 0 && cStart === null
-        ? extendPolylineEnds(spanPts.slice(0, kStart + 2), ext, 0)
-        : spanPts.slice(0, kStart + 2);
+    const startPts = extendFreeEnds(spanPts.slice(0, kStart + 2), cStart === null, false, offsetCtx);
     const midPts = spanPts.slice(kStart, kEnd + 2);
-    const endPts =
-      ext > 0 && cEnd === null
-        ? extendPolylineEnds(spanPts.slice(kEnd), 0, ext)
-        : spanPts.slice(kEnd);
+    const endPts = extendFreeEnds(spanPts.slice(kEnd), false, cEnd === null, offsetCtx);
 
     accumulatedPaths64.push(
       ...offsetAndSubtractMask(startPts, offsetCtx, startMasks),
@@ -716,7 +734,7 @@ function buildOutlinedLayers(
     -outlineWidth * offsetCtx.scale,
     offsetCtx.joinType,
     EndType.Polygon,
-    offsetCtx.miterLimit,
+    contourMiterLimit(offsetCtx.miterLimit),
   );
   const innerPolygons = polyTreeToFabricationPolygons(innerTree, offsetCtx.scale);
   if (innerPolygons.length === 0) {
@@ -953,7 +971,8 @@ function buildInterlacedRailPaths64(
     const endMasks = endCutout ? maskFor(endCutout) : [];
     if (firstOverArcLen === null || lastOverArcLen === null) {
       const spanPts = railPointsBetween(rail, sStart, sEnd);
-      out.push(...offsetAndSubtractMask(spanPts, railCtx, [...startMasks, ...endMasks]));
+      const pts = extendFreeEnds(spanPts, startCutout === null, endCutout === null, railCtx);
+      out.push(...offsetAndSubtractMask(pts, railCtx, [...startMasks, ...endMasks]));
       if (railCtx.endCap === "round") {
         if (startCutout === null && rail.points.length > 0) {
           out.push(...roundCapDiskPaths64(rail.points[0]!, railCtx, endMasks));
@@ -988,7 +1007,8 @@ function buildInterlacedRailPaths64(
     if (startCutout !== null) {
       out.push(...offsetAndSubtractMask(railPointsBetween(rail, sStart, cutEnd + overlap), railCtx, startMasks));
     }
-    out.push(...offsetAndSubtractMask(railPointsBetween(rail, cutEnd, cutStart), railCtx, []));
+    const midPts = extendFreeEnds(railPointsBetween(rail, cutEnd, cutStart), startCutout === null, endCutout === null, railCtx);
+    out.push(...offsetAndSubtractMask(midPts, railCtx, []));
     if (endCutout !== null) {
       out.push(...offsetAndSubtractMask(railPointsBetween(rail, cutStart - overlap, sEnd), railCtx, endMasks));
     }
@@ -1047,6 +1067,7 @@ function buildInterlacedFabricationOutlines(
   const interlaced = buildInterlacedRailGeometry(geometry, {
     doubleGapRatio: resolvedOptions.ribbonStroke.doubleGapRatio,
     cornerJoin: resolvedOptions.cornerJoin,
+    miterLimit: resolvedOptions.miterLimit,
     chordTolerance: resolvedOptions.chordTolerance,
     topology,
   });
@@ -1346,13 +1367,14 @@ export function buildKnotSilhouettePolygons(
       ...earPatches64(strand.segments, params.ribbonWidth / 2, { scale, chordTolerance, ribbonWidth: params.ribbonWidth }),
     );
     const pts = flattenStrandCurve(strand, resolvedOptions.chordTolerance);
-    if (needsOutline(pts)) {
+    const { cornerJoin, miterLimit } = resolvedOptions;
+    if (needsOutline(pts) || needsDrawnCorners(pts, strand.closed, cornerJoin)) {
       const rings = buildTaperedOutline(pts, (widthScale) => params.ribbonWidth * 0.5 * widthScale, {
         closed: strand.closed,
-        cornerJoin: resolvedOptions.cornerJoin,
-        miterLimit: resolvedOptions.miterLimit,
+        cornerJoin,
+        miterLimit,
         chordTolerance: resolvedOptions.chordTolerance,
-        roundCaps: resolvedOptions.ribbonStroke.endCap === "round",
+        endCap: resolvedOptions.ribbonStroke.endCap,
       }).map((ring) => toPath64(ring, scale, true));
       // Growing by the margin below needs an outline that does not overlap itself.
       collectTreePaths64(booleanPaths64(ClipType.Union, rings, null, FillRule.NonZero), basePaths64);
@@ -1399,7 +1421,7 @@ export function buildKnotSilhouettePolygons(
     margin * scale,
     joinType,
     EndType.Polygon,
-    resolvedOptions.miterLimit,
+    contourMiterLimit(resolvedOptions.miterLimit),
   );
   return polyTreeToFabricationPolygons(expandedTree, scale);
 }

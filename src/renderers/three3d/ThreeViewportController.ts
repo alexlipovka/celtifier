@@ -239,8 +239,8 @@ export class ThreeViewportController {
     const nextKey: GeometryCacheKey = {
       bodies: bodies
         .map(({ layer, derived }) => {
-          const { ribbonStyle, doubleGapRatio } = layer.project.ribbonStroke;
-          return `${layer.id}:${derived.geometryVersion}:${ribbonStyle}:${doubleGapRatio}`;
+          const { ribbonStyle, doubleGapRatio, cornerJoin, miterLimit, endCap } = layer.project.ribbonStroke;
+          return [layer.id, derived.geometryVersion, ribbonStyle, doubleGapRatio, cornerJoin, miterLimit, endCap].join(":");
         })
         .join("|"),
       profile: ext.profile,

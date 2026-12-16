@@ -20,11 +20,11 @@ export type {
   InterlacedRailSubCrossing,
   RailSide,
 } from "./interlacedRails.ts";
-export { lerpRibbonPoint, ribbonPoint } from "./ribbonPoint.ts";
+export { lerpRibbonPoint, ribbonPoint, withCorner } from "./ribbonPoint.ts";
 export type { RibbonPoint } from "./ribbonPoint.ts";
-export { buildLayerOutline } from "./layerOutline.ts";
+export { buildLayerOutline, flattenLayer } from "./layerOutline.ts";
 export type { LayerPaint, LayerPath } from "./layerOutline.ts";
-export { buildTaperedOutline, needsOutline, maxWidthScale } from "./taperedOutline.ts";
+export { buildTaperedOutline, hasCorner, needsOutline, maxWidthScale } from "./taperedOutline.ts";
 export type { TaperedOutlineOptions } from "./taperedOutline.ts";
 export { pointAtArcLen, sampleArcRange, wrapArcLen } from "./railSampling.ts";
 export type { ArcLengthLoop, ArcSample } from "./railSampling.ts";

@@ -30,9 +30,9 @@ export interface StrandFabricationResult {
 export interface FabricationOptions {
   /** Chord-error tolerance for adaptive cubic Bezier flattening (world units, default `0.05`). */
   readonly chordTolerance?: number;
-  /** Corner join style for ribbon offsetting (`"round"` | `"miter"`, default `"round"`). */
+  /** Corner join style for ribbon offsetting (default: that of `ribbonStroke`). */
   readonly cornerJoin?: CornerJoin;
-  /** Clamped miter limit when `cornerJoin === "miter"` (default `2.5`). */
+  /** Miter limit of the `"miter"`, `"miter-clip"` and `"arcs"` joins (default: that of `ribbonStroke`). */
   readonly miterLimit?: number;
   /** Ribbon stroke style (`solid` | `outlined` | `double` | `interlaced`). */
   readonly ribbonStroke?: Partial<RibbonStrokeStyle>;

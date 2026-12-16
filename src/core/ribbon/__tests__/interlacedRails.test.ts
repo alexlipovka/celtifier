@@ -270,7 +270,7 @@ describe("buildInterlacedRailGeometry — knots & links", () => {
 
   test("sharp, pike, pinched, arc, and bevel corners with round and miter joins stay finite and valid", () => {
     for (const cornerStyle of ["sharp", "pike", "pinched", "arc"] as const) {
-      for (const cornerJoin of ["round", "miter"] as const) {
+      for (const cornerJoin of ["round", "miter", "miter-clip", "bevel", "arcs"] as const) {
         const mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 220, height: 220 });
         const topo = solveKnot(mesh);
         const geom = buildKnotGeometry(mesh, topo, {
@@ -303,7 +303,7 @@ describe("buildInterlacedRailGeometry — knots & links", () => {
     const jogs: string[] = [];
     for (const strandStyle of STRAND_STYLES) {
       for (const cornerStyle of ["sharp", "pinched", "pike"] as const) {
-        for (const cornerJoin of ["round", "miter"] as const) {
+        for (const cornerJoin of ["round", "miter", "miter-clip", "bevel", "arcs"] as const) {
           const geometry = buildKnotGeometry(mesh, topology, {
             ribbonWidth: 10,
             crossingGap: 4,
@@ -535,8 +535,8 @@ describe("buildInterlacedRailGeometry — tight corners", () => {
 
   test("an inner rail that turns back over itself before the corner starts at the corner", () => {
     const { inner, outer } = railsFromCutCorner("e10", false, { cornerStyle: "sharp", ribbonWidth: 23.2 });
-    expect(dist(inner[0]!, { x: 370.65, y: 19.21 })).toBeLessThan(0.05);
-    expect(dist(outer[0]!, { x: 364.94, y: 1.34 })).toBeLessThan(0.05);
+    expect(dist(inner[0]!, { x: 370.38, y: 19 })).toBeLessThan(0.05);
+    expect(dist(outer[0]!, { x: 364.88, y: 1.27 })).toBeLessThan(0.05);
   });
 
   test("an inner rail with room before the corner keeps its leg from the free end", () => {

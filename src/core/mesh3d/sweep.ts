@@ -823,6 +823,22 @@ function appendOpenEndCap(
     return idx;
   };
 
+  if (endCap === "square") {
+    const endBase = positions.length / 3;
+    for (const { u, v } of profile) {
+      pushCapVertex((uOffset + u) * ring.widthScale, v, capRadius);
+    }
+    for (let j = 0; j < profCount; j++) {
+      const nextJ = (j + 1) % profCount;
+      pushTri(ringBaseIdx + j, ringBaseIdx + nextJ, endBase + j);
+      pushTri(ringBaseIdx + nextJ, endBase + nextJ, endBase + j);
+    }
+    for (let j = 1; j < profCount - 1; j++) {
+      pushTri(endBase, endBase + j, endBase + j + 1);
+    }
+    return;
+  }
+
   let prevBase = ringBaseIdx;
   for (let step = 1; step < steps; step++) {
     const alpha = (Math.PI * 0.5 * step) / steps;

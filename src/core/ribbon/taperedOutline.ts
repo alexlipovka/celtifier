@@ -1,7 +1,7 @@
 import { add, cross, dist, dot, normalize, perp, rotate, scale, sub } from "../math/index.ts";
 import type { CubicBezier, Vec2 } from "../math/index.ts";
-import type { CornerJoin } from "../style/index.ts";
-import { buildOuterCorner } from "./interlacedRails.ts";
+import type { CornerJoin, EndCapStyle } from "../style/index.ts";
+import { buildOuterCorner, isCornerTurn, leaveCorner } from "./outerCorner.ts";
 import type { RibbonPoint } from "./ribbonPoint.ts";
 import type { KnotGeometry } from "./types.ts";
 
@@ -10,8 +10,8 @@ export interface TaperedOutlineOptions {
   readonly cornerJoin: CornerJoin;
   readonly chordTolerance: number;
   readonly miterLimit?: number;
-  /** Round off both ends of an open path, which are cut square otherwise. */
-  readonly roundCaps?: boolean;
+  /** How both ends of an open path finish (default `"flat"`). */
+  readonly endCap?: EndCapStyle;
 }
 
 type Ring = readonly Vec2[];
@@ -23,6 +23,18 @@ const MIN_SPACING = 1e-9;
 /** Whether the ribbon along `points` is more than a stroke of one width and one corner join. */
 export function needsOutline(points: readonly RibbonPoint[]): boolean {
   return points.some((p) => p.widthScale !== undefined || p.isTip);
+}
+
+/** Whether `points` have a corner that turns by more than 30 degrees. */
+export function hasCorner(points: readonly RibbonPoint[], closed: boolean): boolean {
+  const path = withoutRepeats(points, closed);
+  const n = path.length;
+  return path.some((p, i) => {
+    if (n < 3 || (!closed && (i === 0 || i === n - 1))) return false;
+    const before = normalize(sub(p, path[(i - 1 + n) % n]!));
+    const after = normalize(sub(path[(i + 1) % n]!, p));
+    return isCornerTurn(before, after);
+  });
 }
 
 /** The largest width scale anywhere on `geometry`'s strands, at least 1. */
@@ -68,6 +80,13 @@ function roundCap(center: Vec2, from: Vec2, chordTolerance: number): Vec2[] {
   return Array.from({ length: steps - 1 }, (_, k) => add(center, rotate(spoke, ((k + 1) / steps) * Math.PI)));
 }
 
+/** Corners of a cap that runs on past `center` by half the width, from the outline's point `from` on its edge. */
+function squareCap(center: Vec2, from: Vec2): Vec2[] {
+  const spoke = sub(from, center);
+  const onward = perp(spoke);
+  return [add(from, onward), add(sub(center, spoke), onward)];
+}
+
 /**
  * Outline of a ribbon whose width follows the scales of `points`, as rings to fill together by the nonzero rule.
  * `halfWidthAt` gives half the width at a scale. Rings overlap where the ribbon does.
@@ -75,7 +94,7 @@ function roundCap(center: Vec2, from: Vec2, chordTolerance: number): Vec2[] {
 export function buildTaperedOutline(
   points: readonly RibbonPoint[],
   halfWidthAt: (widthScale: number) => number,
-  { closed, cornerJoin, chordTolerance, miterLimit, roundCaps = false }: TaperedOutlineOptions,
+  { closed, cornerJoin, chordTolerance, miterLimit, endCap = "flat" }: TaperedOutlineOptions,
 ): Ring[] {
   const path = withoutRepeats(points, closed);
   const n = path.length;
@@ -109,16 +128,20 @@ export function buildTaperedOutline(
     const edgePoint = (normal: Vec2, side: 1 | -1): Vec2 => add(center, scale(normal, side * halfWidth));
     const outer = -inner as 1 | -1;
     const innerPoints = [edgePoint(normIn, inner), edgePoint(normOut, inner)];
+    const pointAt = (k: number): RibbonPoint | undefined => path[closed ? (k + n) % n : k];
+    const back = leaveCorner((k) => pointAt(i - k));
+    const ahead = leaveCorner((k) => pointAt(i + k));
+    const { tanIn, tanOut } = center.corner ?? { tanIn: scale(back.dir, -1), tanOut: ahead.dir };
     const fill = buildOuterCorner(
       center,
-      { tan: before, norm: normIn },
-      { tan: after, norm: normOut },
+      { tan: tanIn, norm: perp(tanIn), curvature: -back.curvature },
+      { tan: tanOut, norm: perp(tanOut), curvature: ahead.curvature },
       outer * halfWidth,
       center.isTip ? "miter" : cornerJoin,
       chordTolerance,
       center.isTip ? Infinity : miterLimit,
     );
-    const outerPoints = [edgePoint(normIn, outer), ...fill, edgePoint(normOut, outer)];
+    const outerPoints = [edgePoint(perp(tanIn), outer), ...fill, edgePoint(perp(tanOut), outer)];
     left.push(inner === 1 ? innerPoints : outerPoints);
     right.push(inner === 1 ? outerPoints : innerPoints);
     patch([center, ...innerPoints]);
@@ -138,7 +161,12 @@ export function buildTaperedOutline(
   if (closed) {
     return [rightEdge, leftEdge, ...patches];
   }
-  const endCap = roundCaps ? roundCap(path[n - 1]!, rightEdge.at(-1)!, chordTolerance) : [];
-  const startCap = roundCaps ? roundCap(path[0]!, leftEdge.at(-1)!, chordTolerance) : [];
-  return [[...rightEdge, ...endCap, ...leftEdge, ...startCap], ...patches];
+  const capPoints = (center: Vec2, from: Vec2): Vec2[] => {
+    if (endCap === "round") return roundCap(center, from, chordTolerance);
+    return endCap === "square" ? squareCap(center, from) : [];
+  };
+  return [
+    [...rightEdge, ...capPoints(path[n - 1]!, rightEdge.at(-1)!), ...leftEdge, ...capPoints(path[0]!, leftEdge.at(-1)!)],
+    ...patches,
+  ];
 }

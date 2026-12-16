@@ -1,7 +1,7 @@
 import type { StrandCurve } from "../curves/index.ts";
 import { isFlatCubicBezier, splitCubicBezier } from "../math/index.ts";
 import type { CubicBezier, Vec2 } from "../math/index.ts";
-import { ribbonPoint } from "../ribbon/index.ts";
+import { ribbonPoint, withCorner } from "../ribbon/index.ts";
 import type { RibbonPoint } from "../ribbon/index.ts";
 import { DEFAULT_FABRICATION_CHORD_TOLERANCE } from "./params.ts";
 
@@ -95,6 +95,7 @@ export function flattenBezierSegments(
     const seg = segments[i]!;
     assertFiniteBezier(seg);
     flattenBezierRecursive(seg, tolSq, 0, out);
+    out.push(withCorner(out.pop()!, seg, segments[i + 1]));
   }
 
   if (closed && out.length > 1) {
@@ -105,6 +106,7 @@ export function flattenBezierSegments(
     if (dx * dx + dy * dy <= DUPLICATE_EPS_SQ) {
       out.pop();
     }
+    out[0] = withCorner(out[0]!, segments.at(-1), first);
   }
 
   return out;

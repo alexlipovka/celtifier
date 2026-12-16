@@ -1,6 +1,5 @@
 import { bridgeSegments, buildInterlacedRailGeometry, buildLayerOutline, trimStrandCurveEnds } from "../../core/index.ts";
 import type {
-  CornerJoin,
   CubicBezier,
   KnotGeometry,
   KnotTopology,
@@ -41,10 +40,12 @@ export interface InterlacedKnotPaths {
   }[];
 }
 
+/** What the path of an interlaced rail depends on. */
+export type RailStroke = Pick<RibbonStrokeStyle, "doubleGapRatio" | "cornerJoin" | "miterLimit">;
+
 export interface CachedInterlacedKnotPaths extends InterlacedKnotPaths {
   readonly geometryVersion: number;
-  readonly doubleGapRatio: number;
-  readonly cornerJoin: CornerJoin;
+  readonly stroke: RailStroke;
 }
 
 function buildBezierPath(segments: readonly CubicBezier[]): Path2D {
@@ -121,13 +122,13 @@ export function buildKnotPaths(geometry: KnotGeometry): Omit<CachedKnotPaths, "g
 /** `Path2D`s for every interlaced border rail and over-rail bridge of `geometry`. */
 export function buildInterlacedKnotPaths(
   geometry: KnotGeometry,
-  doubleGapRatio: number,
-  cornerJoin: CornerJoin,
+  { doubleGapRatio, cornerJoin, miterLimit }: RailStroke,
   topology?: KnotTopology,
 ): InterlacedKnotPaths & { readonly railClosed: readonly boolean[] } {
   const interlaced = buildInterlacedRailGeometry(geometry, {
     doubleGapRatio,
     cornerJoin,
+    miterLimit,
     topology,
   });
   return {
@@ -167,7 +168,7 @@ export class Canvas2DPathCache {
     readonly paths: Map<string, Path2D | null>;
   } | null = null;
 
-  /** The area to fill for `layer` where its ribbon changes width or has a cat's ear, or null where a plain stroke paints it. */
+  /** The area to fill for `layer` where its ribbon changes width or has a cat's ear or a drawn join, or null where a plain stroke paints it. */
   getTaperedFill(
     derived: Pick<DerivedKnotState, "geometry" | "geometryVersion">,
     interlaced: InterlacedKnotPaths | null,
@@ -192,8 +193,8 @@ export class Canvas2DPathCache {
           ? trimStrandCurveEnds(strand, stroke.outlineWidth)
           : strand
         : (rail ?? interlaced?.bridges[index] ?? { segments: bridgeSegments(geometry.bridges[index]!) });
-      const roundCaps = pass !== "bridge" && stroke.endCap === "round";
-      const rings = source && buildLayerOutline(source, closed, role, { params: geometry.params, stroke }, roundCaps);
+      const endCap = pass === "bridge" ? "flat" : stroke.endCap;
+      const rings = source && buildLayerOutline(source, closed, role, { params: geometry.params, stroke }, endCap);
       path = rings && buildRingsPath(rings);
       cached.paths.set(key, path);
     }
@@ -234,22 +235,21 @@ export class Canvas2DPathCache {
 
   getInterlacedPaths(
     derived: DerivedKnotState,
-    doubleGapRatio: number,
-    cornerJoin: CornerJoin,
+    stroke: RailStroke,
   ): CachedInterlacedKnotPaths & { readonly railClosed: readonly boolean[] } {
     if (
       this.cachedInterlaced !== null &&
       this.cachedInterlaced.geometryVersion === derived.geometryVersion &&
-      this.cachedInterlaced.doubleGapRatio === doubleGapRatio &&
-      this.cachedInterlaced.cornerJoin === cornerJoin
+      this.cachedInterlaced.stroke.doubleGapRatio === stroke.doubleGapRatio &&
+      this.cachedInterlaced.stroke.cornerJoin === stroke.cornerJoin &&
+      this.cachedInterlaced.stroke.miterLimit === stroke.miterLimit
     ) {
       return this.cachedInterlaced;
     }
     this.cachedInterlaced = {
       geometryVersion: derived.geometryVersion,
-      doubleGapRatio,
-      cornerJoin,
-      ...buildInterlacedKnotPaths(derived.geometry, doubleGapRatio, cornerJoin, derived.topology),
+      stroke,
+      ...buildInterlacedKnotPaths(derived.geometry, stroke, derived.topology),
     };
     return this.cachedInterlaced;
   }

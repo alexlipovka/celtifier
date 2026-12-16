@@ -227,7 +227,7 @@ describe("project schema v2", () => {
       deserializeProject({ ...base, ribbonStroke: { ...base.ribbonStroke, cornerJoin: null } }),
     ).toThrow(/cornerJoin/);
     expect(() =>
-      deserializeProject({ ...base, ribbonStroke: { ...base.ribbonStroke, cornerJoin: "bevel" } }),
+      deserializeProject({ ...base, ribbonStroke: { ...base.ribbonStroke, cornerJoin: "notched" } }),
     ).toThrow(/cornerJoin/);
 
     expect(() => deserializeProject({ ...base, vertexCornerOverrides: null })).toThrow(/vertexCornerOverrides/);

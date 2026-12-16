@@ -23,12 +23,13 @@ import {
   widthScaleAt,
 } from "../math/index.ts";
 import type { Vec2 } from "../math/index.ts";
-import { computeRailMetrics, DEFAULT_MITER_LIMIT, resolveRibbonStrokeStyle } from "../style/index.ts";
-import type { CornerJoin, RailMetrics } from "../style/index.ts";
+import { computeRailMetrics, resolveRibbonStrokeStyle } from "../style/index.ts";
+import type { CornerJoin, RailMetrics, RibbonStrokeStyle } from "../style/index.ts";
 import { buildEarLine, hasEar, sampleEar } from "./catsEar.ts";
 import type { EarSegment } from "./catsEar.ts";
 import { resolveBridgeSegmentIndices } from "./crossingLookup.ts";
 import { cutFolds } from "./cutFolds.ts";
+import { buildOuterCorner, leaveCorner } from "./outerCorner.ts";
 import { buildArcLengthLoop, sampleArcRange, wrapArcLen } from "./railSampling.ts";
 import type { ArcLengthLoop, ArcSample } from "./railSampling.ts";
 import { ribbonPoint } from "./ribbonPoint.ts";
@@ -78,6 +79,7 @@ export interface InterlacedKnotGeometry {
 export interface InterlacedRailOptions {
   readonly doubleGapRatio?: number;
   readonly cornerJoin?: CornerJoin;
+  readonly miterLimit?: number;
   readonly chordTolerance?: number;
   readonly topology?: KnotTopology;
 }
@@ -159,32 +161,6 @@ function flattenStrandSpans(strand: StrandCurve, chordTolerance: number): Center
   });
 }
 
-/** Points that fill the gap between the offsets on the outside of a corner: one miter tip or an arc. */
-export function buildOuterCorner(
-  corner: Vec2,
-  before: Pick<CenterSample, "tan" | "norm">,
-  after: Pick<CenterSample, "tan" | "norm">,
-  offset: number,
-  cornerJoin: CornerJoin,
-  chordTolerance: number,
-  miterLimit: number = DEFAULT_MITER_LIMIT,
-): Vec2[] {
-  const cosTheta = clamp(dot(before.tan, after.tan), -1, 1);
-  const turnAngle = Math.acos(cosTheta);
-  const miterFactor = cosTheta > -1 + 1e-9 ? 1 / Math.cos(turnAngle * 0.5) : Infinity;
-  if (cornerJoin === "miter" && miterFactor <= miterLimit) {
-    return [add(corner, scale(add(before.norm, after.norm), offset / (1 + cosTheta)))];
-  }
-  const radius = Math.abs(offset);
-  const maxStepAngle =
-    radius > 1e-9 ? 2 * Math.acos(clamp(1 - chordTolerance / radius, -1, 1)) : Math.PI / 6;
-  const steps = clamp(Math.ceil(turnAngle / Math.max(0.05, maxStepAngle)), 2, 24);
-  const spoke = scale(before.norm, offset);
-  return Array.from({ length: steps - 1 }, (_, k) =>
-    add(corner, rotate(spoke, -Math.sign(offset) * ((k + 1) / steps) * turnAngle)),
-  );
-}
-
 function isInnerSide(
   side: RailSide,
   spanIn: readonly CenterSample[],
@@ -218,7 +194,7 @@ function buildRailForStrandSide(
   side: RailSide,
   spans: readonly (readonly CenterSample[])[],
   { railOffset, railHalfWidth }: RailMetrics,
-  cornerJoin: CornerJoin,
+  { cornerJoin, miterLimit }: Pick<RibbonStrokeStyle, "cornerJoin" | "miterLimit">,
   chordTolerance: number,
 ): BuiltRailData {
   const offsetAt = ({ widthScale = 1 }: CenterSample): number => side * railOffset * widthScale;
@@ -242,11 +218,13 @@ function buildRailForStrandSide(
     const after = span[0]!;
     if (dot(before.tan, after.tan) >= CORNER_COS_THRESHOLD) return null;
     const isInner = isInnerSide(side, spanIn, span);
+    const sideBefore = { ...before, curvature: -leaveCorner((k) => spanIn[spanIn.length - 1 - k]?.pt).curvature };
+    const sideAfter = { ...after, curvature: leaveCorner((k) => span[k]?.pt).curvature };
     return {
       isInner,
       fill: isInner
         ? []
-        : buildOuterCorner(after.pt, before, after, offsetAt(after), cornerJoin, chordTolerance).map((pt) =>
+        : buildOuterCorner(after.pt, sideBefore, sideAfter, offsetAt(after), cornerJoin, chordTolerance, miterLimit).map((pt) =>
             ribbonPoint(pt, after.widthScale),
           ),
     };
@@ -514,6 +492,7 @@ export function buildInterlacedRailGeometry(
   const stroke = resolveRibbonStrokeStyle({
     doubleGapRatio: options?.doubleGapRatio,
     cornerJoin: options?.cornerJoin,
+    miterLimit: options?.miterLimit,
   });
   const chordTolerance =
     options?.chordTolerance ?? Math.max(1e-4, Math.min(0.05, geometry.params.ribbonWidth * 0.02));
@@ -543,7 +522,7 @@ export function buildInterlacedRailGeometry(
       1,
       spans,
       metrics,
-      stroke.cornerJoin,
+      stroke,
       chordTolerance,
     );
     const minusData = buildRailForStrandSide(
@@ -552,7 +531,7 @@ export function buildInterlacedRailGeometry(
       -1,
       spans,
       metrics,
-      stroke.cornerJoin,
+      stroke,
       chordTolerance,
     );
     builtByStrandAndSide.set(strand.strandId, [plusData, minusData]);

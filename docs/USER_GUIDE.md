@@ -213,7 +213,21 @@ The background colour is shared by the whole design.
 ![Ribbon styles](./images/ribbon-styles.webp)
 
 - **Ribbon Style**: Solid, Outlined, Double (a slit down the middle) or Interlaced (each edge of the ribbon weaves as its own thread).
-- **Outline Width**, **Outline Color**, **Inner Gap Ratio**, **Line Join** and **End Cap** refine the chosen style.
+- **Outline Width**, **Outline Color** and **Inner Gap Ratio** refine the chosen style.
+- **Line Join** shapes the outside of sharp corners. The joins are those of [SVG strokes](https://svgwg.org/specs/strokes/):
+
+  | Join | Corner |
+  | --- | --- |
+  | Round | An arc around the corner |
+  | Miter | The edges run on straight until they meet; a corner sharper than the miter limit becomes a bevel |
+  | Clip | A miter that keeps part of its tip past the limit: as long as the tip of a corner right at it |
+  | Bevel | Cut straight across |
+  | Arcs | The edges run on along their own curve until they meet, cut off like Clip |
+
+  **Miter Limit** is the angle of the sharpest corner that keeps its whole tip with Miter, Clip and Arcs. Lower it when a sharp corner loses its tip.
+
+  In 3D, the join shapes Interlaced ribbons and the silhouette baseplate; other ribbons keep their own corners.
+- **End Cap** finishes the free ends of cut strands: **Flat** stops at the end, **Round** and **Square** run on by half the ribbon's width.
 - **Strand Colors**: a single colour, or a palette (Studio, Celtic, Parchment, Nordic and others) with one colour per strand. Pin a strand to give it its own colour.
 - **Ink** and **Background** set the canvas colours. **Reset to theme** appears once you have changed one.
 
@@ -283,7 +297,7 @@ Switch to **3D** in the action bar. Drag to orbit, right-drag or `Shift`-drag to
 | --- | --- | --- |
 | Project JSON | **Save project** / **Load project…** | The whole project, with every layer and its pictures. Stamp and Motifs read the knot layer that was active |
 | Visual SVG | **Export** | The styled knot as you see it. With several visible knot layers, one group per layer; images are left out |
-| Fabrication SVG | **Export** | Closed cut contours, as hairlines or filled shapes, in px, mm or in, scaled to a target width. One group per visible knot layer |
+| Fabrication SVG | **Export** | Closed cut contours, as hairlines or filled shapes, in px, mm or in, scaled to a target width. Joins and end caps are those of the design. One group per visible knot layer |
 | 3D Mesh | **Export** | STL or GLB for printing or rendering. Each visible knot layer is its own body, unless **All layers** is off |
 
 ## Shortcut reference

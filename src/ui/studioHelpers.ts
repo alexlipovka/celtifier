@@ -374,3 +374,13 @@ export function downloadBinaryFile(filename: string, bytes: Uint8Array, mimeType
   const copy = new Uint8Array(bytes);
   triggerBlobDownload(filename, new Blob([copy], { type: mimeType }));
 }
+
+/** The sharpest corner, in degrees between its sides, whose miter stays within `miterLimit`. */
+export function miterLimitToAngle(miterLimit: number): number {
+  return (2 * Math.asin(1 / miterLimit) * 180) / Math.PI;
+}
+
+/** The miter limit that a corner of `degrees` between its sides meets, with a hair to spare so that rounding cannot trim it. */
+export function angleToMiterLimit(degrees: number): number {
+  return (1 + 1e-4) / Math.sin((degrees * Math.PI) / 360);
+}

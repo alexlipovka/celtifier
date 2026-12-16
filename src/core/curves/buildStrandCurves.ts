@@ -21,7 +21,6 @@ import {
 } from "../math/index.ts";
 import type { CubicBezier, Vec2 } from "../math/index.ts";
 import type { HalfEdgeMesh, TurnPosition, Vertex } from "../mesh/index.ts";
-import { DEFAULT_MITER_LIMIT } from "../style/params.ts";
 import { hasAutoCrossingAngles, resolveRibbonParams } from "./params.ts";
 import { estimatePassScales, getStrandWidths, taperSegments } from "./strandWidths.ts";
 import type { StrandWidths } from "./strandWidths.ts";
@@ -30,6 +29,8 @@ import type { HalfPlane, TurnFrame } from "./turnRegion.ts";
 import type { CornerStyle, RibbonParams, StrandCurve, VertexCornerStyle } from "./types.ts";
 
 const HANDLE_SCALE = Math.SQRT1_2;
+/** Farthest a vertex corner sits from its vertex, relative to the inset of the strand from the walls. */
+const MAX_CORNER_REACH_RATIO = 2.5;
 const SHARP_HANDLE_SCALE = 0.2;
 const PIKE_HANDLE_SCALE = 0.6;
 const PIKE_FORWARD_WEIGHT = 0.25;
@@ -70,6 +71,8 @@ interface TransitionTangents {
   readonly tOut: Vec2;
   readonly inScale: number;
   readonly outScale: number;
+  /** A tip that a curve runs straight into, from wherever its other end sends it; the tangents only stand in for that. */
+  readonly isAimed?: boolean;
 }
 
 interface CrossingPass {
@@ -296,6 +299,7 @@ function computeWallTangents(
       tOut: len(chordOut) > 1e-12 ? normalize(chordOut) : wallForward,
       inScale: SHARP_HANDLE_SCALE,
       outScale: SHARP_HANDLE_SCALE,
+      isAimed: true,
     };
   }
 
@@ -458,6 +462,16 @@ function makeCubic(
   return { p0, p1: add(p0, scale(t0, baseHandle * s0)), p2: sub(p3, scale(t3, baseHandle * s3)), p3 };
 }
 
+/** `curve` with the handles of its aimed ends, as long as before, in line with the handle at the other end. */
+function aimTips(curve: CubicBezier, isStartAimed: boolean, isEndAimed: boolean): CubicBezier {
+  if (isStartAimed === isEndAimed) {
+    return curve;
+  }
+  const { p0, p1, p2, p3 } = curve;
+  const aim = (tip: Vec2, handle: Vec2, from: Vec2): Vec2 => add(tip, scale(normalize(sub(from, tip)), dist(handle, tip)));
+  return isStartAimed ? { p0, p1: aim(p0, p1, p2), p2, p3 } : { p0, p1, p2: aim(p3, p2, p1), p3 };
+}
+
 /** Line-like cubic from `p0` to `p3`; an end given a tangent leaves (or arrives) along it instead of the chord. */
 function makeBevel(p0: Vec2, t0: Vec2 | null, p3: Vec2, t3: Vec2 | null): CubicBezier {
   const chordLen = dist(p0, p3);
@@ -568,7 +582,7 @@ function bisectToward(from: Vec2, to: Vec2, accept: (p: Vec2) => boolean): Vec2 
  */
 function clampCornerPoint(frame: CornerFrame, candidate: Vec2): Vec2 {
   const { vertex, u1, u2, wallForward1, wallForward2, face, faceCentroid, halfSep } = frame;
-  const maxReach = DEFAULT_MITER_LIMIT * halfSep;
+  const maxReach = MAX_CORNER_REACH_RATIO * halfSep;
   const reach = dist(candidate, vertex);
   const target = reach > maxReach ? add(vertex, scale(sub(candidate, vertex), maxReach / reach)) : candidate;
 
@@ -1162,6 +1176,7 @@ function buildCurveForStrand(
   const endTangents: Vec2[] = new Array<Vec2>(n);
   const startScales: number[] = new Array<number>(n);
   const endScales: number[] = new Array<number>(n);
+  const isAimed: boolean[] = new Array<boolean>(n + 1).fill(false);
 
   if (!closed) {
     const startFrame = getEdgeFrame(mesh, steps[0]!.halfEdgeId);
@@ -1196,6 +1211,7 @@ function buildCurveForStrand(
     endScales[i] = trans.inScale;
     startTangents[nextIdx] = trans.tOut;
     startScales[nextIdx] = trans.outScale;
+    isAimed[nextIdx] = trans.isAimed ?? false;
   }
 
   const isAuto = hasAutoCrossingAngles(params);
@@ -1236,14 +1252,18 @@ function buildCurveForStrand(
           : null;
       segments.push(
         ...(runs ?? [
-          makeCubic(
-            anchors[i]!,
-            startTangents[i]!,
-            startScales[i]!,
-            end,
-            endTangents[i]!,
-            endScales[i]!,
-            params.tension,
+          aimTips(
+            makeCubic(
+              anchors[i]!,
+              startTangents[i]!,
+              startScales[i]!,
+              end,
+              endTangents[i]!,
+              endScales[i]!,
+              params.tension,
+            ),
+            isAimed[i]!,
+            isAimed[nextIdx]!,
           ),
         ]),
       );

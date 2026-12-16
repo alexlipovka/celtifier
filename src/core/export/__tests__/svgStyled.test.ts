@@ -262,9 +262,61 @@ describe("exportToSvg — corner join", () => {
       expect(paths.length).toBeGreaterThan(0);
       for (const p of paths) {
         expect(attr(p, "stroke-linejoin")).toBe("miter");
-        expect(attr(p, "stroke-miterlimit")).toBe("2.5");
+        expect(attr(p, "stroke-miterlimit")).toBe("3.864");
       }
     }
+  });
+});
+
+describe("exportToSvg — joins that SVG renderers lack", () => {
+  /** Corners of a pike are sharp enough to pass the miter limit. */
+  function pikeGeometry() {
+    const mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 200, height: 200 });
+    return buildKnotGeometry(mesh, solveKnot(mesh), { ribbonWidth: 18, cornerStyle: "pinched", vertexCornerStyle: "pike" });
+  }
+
+  test("miter-clip and arcs corners are drawn as filled outlines inside the viewBox", () => {
+    for (const cornerJoin of ["miter-clip", "arcs"] as const) {
+      for (const ribbonStyle of ["solid", "outlined", "double", "interlaced"] as const) {
+        const svg = exportToSvg(pikeGeometry(), { ribbonStroke: { ribbonStyle, cornerJoin } });
+        expect(svg).not.toMatch(/stroke-linejoin="(miter-clip|arcs)"|NaN|Infinity/);
+        const filled = strandGroup(svg, "strand-0").filter((p) => attr(p, "fill") !== "none");
+        expect(filled.length).toBeGreaterThan(0);
+        const [x, y, width, height] = svg.match(/viewBox="([^"]+)"/)![1]!.split(" ").map(Number) as [number, number, number, number];
+        const numbers = filled.flatMap((p) => attr(p, "d").match(/-?[\d.]+(e-?\d+)?/g)!.map(Number));
+        const xs = numbers.filter((_, i) => i % 2 === 0);
+        const ys = numbers.filter((_, i) => i % 2 === 1);
+        expect(Math.min(...xs)).toBeGreaterThanOrEqual(x - 1e-6);
+        expect(Math.max(...xs)).toBeLessThanOrEqual(x + width + 1e-6);
+        expect(Math.min(...ys)).toBeGreaterThanOrEqual(y - 1e-6);
+        expect(Math.max(...ys)).toBeLessThanOrEqual(y + height + 1e-6);
+      }
+    }
+  });
+
+  test("a knot without corners stays plain strokes", () => {
+    const mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 200, height: 200 });
+    const geometry = buildKnotGeometry(mesh, solveKnot(mesh), { ribbonWidth: 10 });
+    const svg = exportToSvg(geometry, { ribbonStroke: { cornerJoin: "arcs" } });
+    for (const p of svg.match(/<path[^>]*\/>/g)!) {
+      expect(attr(p, "fill")).toBe("none");
+      expect(attr(p, "stroke-linejoin")).toBe("miter");
+    }
+  });
+
+  test("the miter limit reaches every path, and the viewBox makes room for the longer tips", () => {
+    const widthAt = (miterLimit: number): number => {
+      const svg = exportToSvg(pikeGeometry(), { ribbonStroke: { cornerJoin: "miter", miterLimit } });
+      for (const p of strandGroup(svg, "strand-0")) expect(attr(p, "stroke-miterlimit")).toBe(String(miterLimit));
+      return Number(svg.match(/ width="([^"]+)"/)![1]);
+    };
+    expect(widthAt(6)).toBeGreaterThan(widthAt(2.5) + 10);
+  });
+
+  test("bevel is an SVG join of its own", () => {
+    const svg = exportToSvg(pikeGeometry(), { ribbonStroke: { cornerJoin: "bevel" } });
+    expect(attr(strandGroup(svg, "strand-0")[0]!, "stroke-linejoin")).toBe("bevel");
+    expect(svg).not.toContain("stroke-miterlimit");
   });
 });
 
@@ -275,8 +327,8 @@ describe("exportToSvg — open strands and endCap", () => {
     mesh.setEdgeCut(cutEdge.id, true);
     const geometry = buildKnotGeometry(mesh, solveKnot(mesh), { ribbonWidth: 10, crossingGap: 3 });
 
-    for (const endCap of ["flat", "round"] as const) {
-      const expectedCap = endCap === "flat" ? "butt" : "round";
+    for (const endCap of ["flat", "round", "square"] as const) {
+      const expectedCap = endCap === "flat" ? "butt" : endCap;
       for (const ribbonStyle of ["solid", "outlined", "double", "interlaced"] as const) {
         const svg = exportToSvg(geometry, { ribbonStroke: { ribbonStyle, endCap, outlineWidth: 1.5 } });
         const strandGroupXml = svg.slice(svg.indexOf('<g class="strands">'), svg.indexOf('<g class="bridges">'));

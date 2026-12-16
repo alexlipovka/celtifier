@@ -173,12 +173,12 @@ describe("Canvas2DPathCache", () => {
     expect(cached2.geometryVersion).toBe(derived2.geometryVersion);
   });
 
-  test("builds interlaced rail and bridge Path2Ds and caches by (geometryVersion, doubleGapRatio, cornerJoin)", () => {
+  test("builds interlaced rail and bridge Path2Ds and caches by geometryVersion and rail stroke", () => {
     const ctx = createEditorContext(createInitialProject());
     const cache = new Canvas2DPathCache();
     const derived1 = ctx.doc.getState().getDerived();
 
-    const pure = buildInterlacedKnotPaths(derived1.geometry, 0.4, "round");
+    const pure = buildInterlacedKnotPaths(derived1.geometry, resolveRibbonStrokeStyle());
     expect(pure.rails).toHaveLength(2 * derived1.geometry.strands.length);
     expect(pure.bridges).toHaveLength(4 * derived1.geometry.bridges.length);
     const railCmds = (pure.rails[0]!.path as unknown as FakePath2D).commands;
@@ -190,28 +190,30 @@ describe("Canvas2DPathCache", () => {
     expect(bridgeCmds.some((c) => c.op === "lineTo")).toBe(true);
     expect(bridgeCmds.at(-1)!.op).not.toBe("closePath");
 
-    const cached1 = cache.getInterlacedPaths(derived1, 0.4, "round");
+    const cached1 = cache.getInterlacedPaths(derived1, resolveRibbonStrokeStyle({ doubleGapRatio: 0.4, cornerJoin: "round" }));
     expect(cached1.geometryVersion).toBe(derived1.geometryVersion);
-    expect(cached1.doubleGapRatio).toBe(0.4);
-    expect(cached1.cornerJoin).toBe("round");
-    expect(cache.getInterlacedPaths({ ...derived1 }, 0.4, "round")).toBe(cached1);
+    expect(cached1.stroke.doubleGapRatio).toBe(0.4);
+    expect(cached1.stroke.cornerJoin).toBe("round");
+    expect(cache.getInterlacedPaths({ ...derived1 }, resolveRibbonStrokeStyle({ doubleGapRatio: 0.4, cornerJoin: "round" }))).toBe(cached1);
 
-    const diffGap = cache.getInterlacedPaths(derived1, 0.5, "round");
+    const diffGap = cache.getInterlacedPaths(derived1, resolveRibbonStrokeStyle({ doubleGapRatio: 0.5, cornerJoin: "round" }));
     expect(diffGap).not.toBe(cached1);
-    expect(diffGap.doubleGapRatio).toBe(0.5);
+    expect(diffGap.stroke.doubleGapRatio).toBe(0.5);
 
-    const diffJoin = cache.getInterlacedPaths(derived1, 0.5, "miter");
+    const diffJoin = cache.getInterlacedPaths(derived1, resolveRibbonStrokeStyle({ doubleGapRatio: 0.5, cornerJoin: "miter" }));
     expect(diffJoin).not.toBe(diffGap);
-    expect(diffJoin.cornerJoin).toBe("miter");
+    expect(diffJoin.stroke.cornerJoin).toBe("miter");
+    const diffLimit = resolveRibbonStrokeStyle({ doubleGapRatio: 0.5, cornerJoin: "miter", miterLimit: 6 });
+    expect(new Canvas2DPathCache().getInterlacedPaths(derived1, diffLimit).stroke.miterLimit).toBe(6);
 
     ctx.doc.getState().setRibbonParams({ ribbonWidth: 20 });
     const derived2 = ctx.doc.getState().getDerived();
-    const diffGeom = cache.getInterlacedPaths(derived2, 0.5, "miter");
+    const diffGeom = cache.getInterlacedPaths(derived2, resolveRibbonStrokeStyle({ doubleGapRatio: 0.5, cornerJoin: "miter" }));
     expect(diffGeom).not.toBe(diffJoin);
     expect(diffGeom.geometryVersion).toBe(derived2.geometryVersion);
 
     cache.clear();
-    expect(cache.getInterlacedPaths(derived2, 0.5, "miter")).not.toBe(diffGeom);
+    expect(cache.getInterlacedPaths(derived2, resolveRibbonStrokeStyle({ doubleGapRatio: 0.5, cornerJoin: "miter" }))).not.toBe(diffGeom);
   });
 
   test("draws a bridge round a bend in a straight over-strand", () => {
@@ -830,13 +832,21 @@ describe("Canvas2DRenderer", () => {
       expect(pathStrokes().length).toBeGreaterThan(0);
       for (const s of pathStrokes()) {
         expect(s.state.lineJoin).toBe("miter");
-        expect(s.state.miterLimit).toBe(2.5);
+        expect(s.state.miterLimit).toBe(3.864);
       }
 
       ctx.doc.getState().setRibbonStroke({ cornerJoin: "round" });
       calls.length = 0;
       renderer.renderNow();
       expect(pathStrokes().every((s) => s.state.lineJoin === "round")).toBe(true);
+
+      // The canvas has no such join, so corners are filled outlines.
+      ctx.doc.getState().setRibbonParams({ cornerStyle: "sharp" });
+      ctx.doc.getState().setRibbonStroke({ cornerJoin: "arcs" });
+      calls.length = 0;
+      renderer.renderNow();
+      expect(calls.some((c) => c.op === "fill" && c.args[0] instanceof FakePath2D)).toBe(true);
+      expect(pathStrokes().every((s) => s.state.lineJoin === "miter")).toBe(true);
       renderer.dispose();
     } finally {
       globalThis.requestAnimationFrame = origRaf;
@@ -1368,7 +1378,7 @@ describe("Canvas2DRenderer", () => {
       for (const s of railStrokes) {
         expect(s.state.lineCap).toBe("round");
         expect(s.state.lineJoin).toBe("miter");
-        expect(s.state.miterLimit).toBe(2.5);
+        expect(s.state.miterLimit).toBe(3.864);
         expect(s.state.lineWidth).toBeCloseTo(metrics.railWidth, 8);
       }
       for (const s of haloStrokes) {

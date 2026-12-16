@@ -540,7 +540,6 @@ describe("uiStore", () => {
       padding: 16,
       transparentBackground: false,
       appearance: "hairline",
-      cornerJoin: null,
       mergeSilhouette: false,
       unit: "px",
       targetWidthText: "",
@@ -551,7 +550,6 @@ describe("uiStore", () => {
     ui.getState().setExportOptions({
       activeTab: "fabrication",
       appearance: "filled",
-      cornerJoin: "miter",
       mergeSilhouette: true,
       transparentBackground: true,
       padding: 8,
@@ -563,7 +561,6 @@ describe("uiStore", () => {
       padding: 8,
       transparentBackground: true,
       appearance: "filled",
-      cornerJoin: "miter",
       mergeSilhouette: true,
       unit: "mm",
       targetWidthText: "150",

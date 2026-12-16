@@ -74,8 +74,10 @@ describe("Seam 2 E2E — Shield Knot built with the Corner and Vertex Corner too
     const svg = exportProjectSvg(ctx);
     expect(linejoins(svg)).toEqual(new Set(['stroke-linejoin="miter"']));
     const fabSvg = exportProjectFabricationSvg(ctx, { appearance: "filled" });
-    expect(fabSvg).toBe(exportProjectFabricationSvg(ctx, { appearance: "filled", cornerJoin: "miter" }));
-    expect(fabSvg).not.toBe(exportProjectFabricationSvg(ctx, { appearance: "filled", cornerJoin: "round" }));
+    doc().setRibbonStroke({ cornerJoin: "round" });
+    expect(exportProjectFabricationSvg(ctx, { appearance: "filled" })).not.toBe(fabSvg);
+    doc().undo();
+    expect(exportProjectFabricationSvg(ctx, { appearance: "filled" })).toBe(fabSvg);
     const stl = exportProjectStl(ctx, { targetWidthMm: 90 });
     assertValidBinaryStl(stl, 90);
 

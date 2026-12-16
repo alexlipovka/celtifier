@@ -46,6 +46,7 @@ export function buildKnotMesh3d(
           buildInterlacedRailGeometry(geometry, {
             doubleGapRatio: resolved.ribbonStroke.doubleGapRatio,
             cornerJoin: resolved.ribbonStroke.cornerJoin,
+            miterLimit: resolved.ribbonStroke.miterLimit,
             topology: options?.topology,
           }),
           resolved.thickness,

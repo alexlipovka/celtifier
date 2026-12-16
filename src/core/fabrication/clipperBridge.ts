@@ -12,10 +12,13 @@ import {
 import type { Path64, Paths64 } from "clipper2-ts";
 import { signedArea } from "../math/index.ts";
 import type { BoundingBox, Vec2 } from "../math/index.ts";
+import { plainLineJoin } from "../style/index.ts";
 import { assertFiniteVec2 } from "./flatten.ts";
 import type { CornerJoin, FabricationPolygon } from "./types.ts";
 
 export const DEFAULT_CLIPPER_SCALE = 1e4;
+/** Contours thinner than this, in units of the integer grid, are left over from flattening and rounding outlines that overlap. */
+const SPECK_UNITS = 50;
 const MAX_SCALED_COORD = 1e12;
 
 /** Compute a fixed integer scale factor (`1e4` by default) clamped only to prevent int64 overflow. */
@@ -31,7 +34,7 @@ export function computeSafeScale(maxAbsWorldCoord: number): number {
 }
 
 export function toJoinType(cornerJoin: CornerJoin): JoinType {
-  return cornerJoin === "miter" ? JoinType.Miter : JoinType.Round;
+  return { round: JoinType.Round, miter: JoinType.Miter, bevel: JoinType.Bevel }[plainLineJoin(cornerJoin)];
 }
 
 export function toPath64(pts: readonly Vec2[], scale: number, closed: boolean): Path64 {
@@ -85,6 +88,16 @@ export function polygonsToPaths64(
   return paths;
 }
 
+/** Whether the closed `path` is too thin to be a piece or a hole of its own. */
+function isSpeck(path: Path64): boolean {
+  let perimeter = 0;
+  path.forEach((p, i) => {
+    const next = path[(i + 1) % path.length]!;
+    perimeter += Math.hypot(next.x - p.x, next.y - p.y);
+  });
+  return 2 * Math.abs(signedArea(path)) <= SPECK_UNITS * perimeter;
+}
+
 function collectPolyTreeNode(
   node: PolyPath64,
   invScale: number,
@@ -93,7 +106,7 @@ function collectPolyTreeNode(
   for (let i = 0; i < node.count; i++) {
     const outerNode = node.child(i);
     const outerRaw = outerNode.poly;
-    if (!outerRaw || outerRaw.length < 3) {
+    if (!outerRaw || outerRaw.length < 3 || isSpeck(outerRaw)) {
       continue;
     }
     const outer = ensureCCW(fromPath64(outerRaw, invScale));
@@ -105,7 +118,7 @@ function collectPolyTreeNode(
     for (let j = 0; j < outerNode.count; j++) {
       const holeNode = outerNode.child(j);
       const holeRaw = holeNode.poly;
-      if (holeRaw && holeRaw.length >= 3) {
+      if (holeRaw && holeRaw.length >= 3 && !isSpeck(holeRaw)) {
         const hole = ensureCW(fromPath64(holeRaw, invScale));
         if (Math.abs(signedArea(hole)) > 1e-12) {
           holes.push(hole);

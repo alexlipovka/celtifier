@@ -9,7 +9,6 @@ import {
   exportProjectSvg,
 } from "../editor/index.ts";
 import type { EditorContext, ExportOptionsState, ExportTabId } from "../editor/index.ts";
-import { CORNER_JOIN_OPTIONS } from "./cornerStyleOptions.ts";
 import { NumberField, Segmented } from "./inspectorControls.tsx";
 import { downloadBinaryFile, downloadTextFile } from "./studioHelpers.ts";
 
@@ -32,7 +31,6 @@ const APPEARANCE_OPTIONS: readonly { readonly id: FabricationSvgAppearance; read
   { id: "filled", label: "Filled Contours" },
 ];
 
-const FOLLOW_PROJECT = "project";
 
 const UNIT_OPTIONS: readonly { readonly id: FabricationSvgUnit; readonly label: string }[] = [
   { id: "px", label: "px" },
@@ -100,13 +98,6 @@ export function ExportPopover({ ctx, onClose }: ExportPopoverProps) {
     targetWidthText,
     meshWidthText,
   } = exportOptions;
-  const projectCornerJoin = useStore(ctx.doc, (s) => s.project.ribbonStroke.cornerJoin);
-  const cornerJoin = exportOptions.cornerJoin ?? projectCornerJoin;
-  const projectJoinLabel = CORNER_JOIN_OPTIONS.find((o) => o.id === projectCornerJoin)!.label;
-  const cornerJoinOptions = [
-    { id: FOLLOW_PROJECT, label: `Project (${projectJoinLabel})` },
-    ...CORNER_JOIN_OPTIONS,
-  ] as const;
 
   const [exportingGlb, setExportingGlb] = useState(false);
   const hasMeshGeometry = useStore(ctx.doc, (s) =>
@@ -138,7 +129,6 @@ export function ExportPopover({ ctx, onClose }: ExportPopoverProps) {
     const safePadding = Number.isFinite(padding) && padding >= 0 ? padding : 0;
     const svg = exportProjectFabricationSvg(ctx, {
       appearance,
-      cornerJoin,
       mergeSilhouette,
       padding: safePadding,
       transparentBackground: appearance === "hairline" ? true : transparentBackground,
@@ -255,14 +245,6 @@ export function ExportPopover({ ctx, onClose }: ExportPopoverProps) {
             columns={2}
             value={appearance}
             onChange={(next) => setExportOptions({ appearance: next })}
-          />
-
-          <Segmented
-            label="Line Join"
-            options={cornerJoinOptions}
-            columns={3}
-            value={exportOptions.cornerJoin ?? FOLLOW_PROJECT}
-            onChange={(next) => setExportOptions({ cornerJoin: next === FOLLOW_PROJECT ? null : next })}
           />
 
           <label className="studio-checkbox-row">
