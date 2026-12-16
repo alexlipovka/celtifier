@@ -42,7 +42,7 @@ import type {
   StampDraftState,
   TransientStoreState,
 } from "../../editor/transientStore.ts";
-import { getPaintTarget } from "../../editor/uiStore.ts";
+import { getPaintTarget, isLayerMeshShown } from "../../editor/uiStore.ts";
 import type { UiStoreState } from "../../editor/uiStore.ts";
 import {
   buildCoonsPreviewGeometry,
@@ -72,6 +72,9 @@ const INVALID_FILL = "rgba(239, 68, 68, 0.16)";
 const DELETE_FACE_FILL = "rgba(239, 68, 68, 0.28)";
 const VALID_DRAW_COLOR = "#0ea5e9";
 const VALID_DRAW_FILL = "rgba(14, 165, 233, 0.14)";
+
+/** Fades the meshes of the layers that are not being edited. */
+const OTHER_MESH_ALPHA = 0.4;
 
 interface MeshOverlayPalette {
   readonly boundaryEdge: string;
@@ -968,7 +971,8 @@ function drawMeshOverlay(
   ctx2d: CanvasRenderingContext2D,
   mesh: HalfEdgeMesh,
   zoom: number,
-  transient: TransientStoreState,
+  /** Hover, drag and selection to highlight; null for a layer that is not being edited. */
+  transient: TransientStoreState | null,
   palette: MeshOverlayPalette,
 ): void {
   ctx2d.lineCap = "round";
@@ -1036,9 +1040,9 @@ function drawMeshOverlay(
 
   ctx2d.setLineDash([]);
 
-  const drag = transient.vertexDrag;
-  const activeVertexId = drag !== null ? (drag.mergeTargetId ?? drag.vertexId) : transient.hoveredVertexId;
-  const selected = new Set(transient.selectedVertexIds);
+  const drag = transient?.vertexDrag ?? null;
+  const activeVertexId = drag !== null ? (drag.mergeTargetId ?? drag.vertexId) : (transient?.hoveredVertexId ?? null);
+  const selected = new Set(transient?.selectedVertexIds);
   for (const v of mesh.getVertices()) {
     const highlighted = activeVertexId === v.id || selected.has(v.id);
     const radius = (highlighted ? 6 : 4) / zoom;
@@ -1530,7 +1534,9 @@ export class Canvas2DRenderer {
     // Symmetry is suspended while a Coons Patch or stamp is staged.
     const symmetryActive = ui.symmetry.mode !== "off" && !isStaging(transient);
     // A hidden layer hides its helper geometry with it; feedback of a gesture in progress stays.
-    const helpersShown = getEditedKnotLayer(doc.document).visible;
+    const editedLayer = getEditedKnotLayer(doc.document);
+    const helpersShown = editedLayer.visible;
+    const meshShown = helpersShown && isLayerMeshShown(ui, editedLayer.id);
 
     if (helpersShown && ui.showFabricationOutlines && coonsDraft === null) {
       drawFabricationOutlines(ctx2d, doc.getFabricationOutlines(), camera.zoom, overlayPalette);
@@ -1540,11 +1546,22 @@ export class Canvas2DRenderer {
       drawSymmetryAxes(ctx2d, ui.symmetry, viewBounds, camera.zoom, overlayPalette);
     }
 
-    if (helpersShown && ui.showMeshOverlay) {
+    for (const layer of layers) {
+      if (layer.kind !== "knot" || layer === editedLayer || !layer.visible || !isLayerMeshShown(ui, layer.id)) {
+        continue;
+      }
+      const layerDerived = doc.getLayerDerived(layer.id);
+      if (layerDerived !== null) {
+        ctx2d.globalAlpha = OTHER_MESH_ALPHA;
+        drawMeshOverlay(ctx2d, layerDerived.mesh, camera.zoom, null, overlayPalette);
+        ctx2d.globalAlpha = 1;
+      }
+    }
+    if (meshShown) {
       drawMeshOverlay(ctx2d, derived.mesh, camera.zoom, transient, overlayPalette);
     }
     const turnHandles = helpersShown ? getTurnHandleMarkers(derived, ui, transient) : [];
-    if (helpersShown && shouldShowCornerIndicators(ui)) {
+    if (helpersShown && shouldShowCornerIndicators(meshShown, ui.activeTool)) {
       const withGlyphs = turnHandles.length === 0;
       drawCornerIndicators(ctx2d, derived.mesh, camera.zoom, overlayPalette, colors.backgroundColor, withGlyphs);
       drawVertexCornerIndicators(ctx2d, derived.mesh, camera.zoom, overlayPalette, colors.backgroundColor);

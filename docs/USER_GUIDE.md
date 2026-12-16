@@ -26,19 +26,21 @@ Everything else, such as ribbon width, corner shapes, colours and 3D height, is 
 
 | Area | Where | What it holds |
 | --- | --- | --- |
-| **Tool rail** | Top left | The nine tools, each with its shortcut key |
-| **Mode pill** | Below the tool rail | The active tool's modes and brush settings |
-| **Action bar** | Top right | 2D / 3D switch, undo, redo, Fit, Theme, Save, Load, Stamp, Export, Clear, More (Reset, Help) |
-| **Inspector** | Right | Collapsible sections for generating, styling and analysing the knot |
-| **Status pill** | Bottom centre | Zoom, the knot's name or crossing count, and a hint for the current tool |
+| **Tool rail** | Left | The nine tools. Hover one to see its shortcut key |
+| **Mode pill** | Beside the tool rail | The active tool's modes and brush settings |
+| **Action bar** | Top right | 2D / 3D switch, undo, redo, Export, and the `⋯` menu with Save, Load, Stamp, Clear, Reset and Help |
+| **View bar** | Bottom left | **View** with snapping, overlays and theme, then Fit and the zoom |
+| **Inspector** | Right | Three tabs: **Design**, **Style** and **Info** |
+| **Status pill** | Bottom centre | The knot's name or crossing count, and a hint for the current tool |
 | **Canvas** | Everything else | The knot, with the mesh overlay and grid on top |
 
 Things worth knowing:
 
-- The tool rail, action bar and inspector each collapse with their chevron. On a narrow screen the bars stack, and the inspector becomes a bottom sheet.
-- Every inspector section collapses and remembers its state.
-- The status pill always says what the current tool expects. Warnings appear above it and can be dismissed.
-- The project and your preferences save themselves in the browser. **Clear** empties the canvas and can be undone. **Reset**, in the More menu, brings back the starting pattern and forgets the undo history.
+- The inspector collapses with its chevron. The design refits to the free space, unless you have panned or zoomed.
+- On a phone, the tools sit along the bottom edge with the inspector's tabs below them. Tap a tab to open it as a sheet, and the chevron to get the tools back. There is no Pan tool, as two fingers pan. Fit is in the action bar, and the view options are in its `⋯` menu.
+- The inspector remembers its tab, and which of its sections you collapsed.
+- The status pill says what the current tool expects. On a phone it clears after a few seconds. Warnings appear above it and can be dismissed.
+- The project and your preferences save themselves in the browser. **Clear** empties the canvas and can be undone. **Reset workspace** brings back the starting pattern and forgets the undo history.
 - Undo and redo cover every change to the project. They do not cover the view, the theme or the motif library.
 
 ### Navigating
@@ -49,10 +51,10 @@ Things worth knowing:
 | Zoom | Scroll wheel | Pinch |
 | Fit the design to the view | `F` or **Fit** | **Fit** |
 | Undo / redo | `Ctrl/Cmd+Z` / `Ctrl/Cmd+Shift+Z` or `Ctrl/Cmd+Y` | Two-finger tap / three-finger tap |
-| Mesh overlay on or off | `M` | Inspector → Snapping & Overlays |
-| Grid on or off | `G` | Inspector → Snapping & Overlays |
+| Mesh overlay on or off, for the layer you are editing | `M` | The mesh button beside the layer, or **View** |
+| Grid on or off | `G` | **View**, or `⋯` on a phone |
 
-After you use a pen on the canvas, the pen edits and fingers only navigate, so a resting palm is ignored. Turn on **Finger drawing** under the tool rail to edit with fingers again.
+After you use a pen on the canvas, the pen edits and fingers only navigate, so a resting palm is ignored. Turn on **Finger drawing** beside the tool rail to edit with fingers again.
 
 ## Three ways to start
 
@@ -157,12 +159,19 @@ Set either for the whole project in **Bends & Corners**, or paint individual one
 
 A moved turn stays where you put it when you change the ribbon width or its Bend style, and it follows its edge when the mesh is moved, rotated or scaled. Painting **Default** clears the style but not the position. A moved turn is cleared when its wall becomes a crossing or straight, when its edge is cut, when the mesh is subdivided, and by the next Sketch stroke. Stamping, welding, motifs and vertex merges keep it.
 
+## View options
+
+**View**, at the bottom left, holds Vertex Snap and its radius, Grid Snap and its spacing, the Mesh Overlay, Grid and Fabrication Outlines toggles, and the theme. They change the editor, not the design. The 3D view has only the theme.
+
 ## The inspector
 
-### Header
+| Tab | Sections |
+| --- | --- |
+| **Design** | Layers, Generate, Motifs, Symmetry, Mesh, and Stamp while you place one |
+| **Style** | Ribbon, Bends & Corners, Appearance, and 3D Extrusion in the 3D view |
+| **Info** | Topology |
 
-- **Make Single Strand** flips edges until the knot is one continuous strand.
-- **Open doors** and **Close doors** appear when the project has welded seams. They join the stamped pieces through their seams, or wall the seams up again.
+Picking the Shape tool or the 3D view opens **Style**, and placing a stamp opens **Design**.
 
 ### Layers
 
@@ -176,6 +185,7 @@ Click a layer to make it the active one. The tools and the rest of the inspector
 | Control | Effect |
 | --- | --- |
 | Eye | Shows or hides the layer |
+| Mesh | Shows or hides the mesh of a knot layer. `M` does it for the layer you are editing. The meshes of other layers are drawn fainter |
 | Opacity | How see-through the active layer is. A new image starts at 50% |
 | Up / Down | Moves the active layer in the stack |
 | Duplicate, Delete | A design always keeps at least one knot layer |
@@ -205,7 +215,7 @@ The background colour is shared by the whole design.
 - **Ribbon Style**: Solid, Outlined, Double (a slit down the middle) or Interlaced (each edge of the ribbon weaves as its own thread).
 - **Outline Width**, **Outline Color**, **Inner Gap Ratio**, **Line Join** and **End Cap** refine the chosen style.
 - **Strand Colors**: a single colour, or a palette (Studio, Celtic, Parchment, Nordic and others) with one colour per strand. Pin a strand to give it its own colour.
-- **Ink** and **Background** set the canvas colours. **Reset to theme** restores them.
+- **Ink** and **Background** set the canvas colours. **Reset to theme** appears once you have changed one.
 
 ### Topology
 
@@ -221,17 +231,18 @@ A live readout of the knot as mathematics:
 
 - **Tait Graph** overlays the graph the knot is built on.
 - **Highlight Redundant Crossings** marks crossings that a twist or a poke would remove.
-- **Subdivide (Catmull-Clark)** splits every face into quads. **Boundary** chooses whether the outline keeps its corners or is smoothed.
+- **Make Single Strand** flips edges until the knot is one continuous strand.
+- **Open doors** and **Close doors** appear when the project has welded seams. They join the stamped pieces through their seams, or wall the seams up again.
 
 Identification is skipped when more than 16 crossings remain after reduction, and is unavailable for open tangles and overlapping links.
+
+### Mesh
+
+**Subdivide (Catmull-Clark)** splits every face into quads. **Boundary** chooses whether the outline keeps its corners or is smoothed.
 
 ### Symmetry
 
 **D1** and **D2** mirror edits across one or two axes. **Cn** repeats them by rotation, and **Dn** by rotation and reflection. **Order** sets *n*. Position the centre and angle with the fields, or drag the gizmo with the Select tool. **Snap angle** holds the gizmo to 15° steps.
-
-### Snapping & Overlays
-
-Vertex Snap and its radius, Grid Snap and its spacing, and the Mesh Overlay, Grid and Fabrication Outlines toggles.
 
 ### Motifs
 
@@ -239,7 +250,7 @@ A library of saved designs kept in the browser. Save the current design under a 
 
 ## Combining designs: stamping
 
-**Stamp** in the action bar, or the stamp button on a motif, places a saved design on the canvas as a ghost.
+**Stamp from file…** in the `⋯` menu, or the stamp button on a motif, places a saved design on the canvas as a ghost.
 
 - Drag to move it. Use its handles to rotate (`Shift` for 15° steps) and scale.
 - `R` rotates by 90° and `F` flips.
@@ -270,7 +281,7 @@ Switch to **3D** in the action bar. Drag to orbit, right-drag or `Shift`-drag to
 
 | Output | Where | Use |
 | --- | --- | --- |
-| Project JSON | **Save** / **Load** | The whole project, with every layer and its pictures. Stamp and Motifs read the knot layer that was active |
+| Project JSON | **Save project** / **Load project…** | The whole project, with every layer and its pictures. Stamp and Motifs read the knot layer that was active |
 | Visual SVG | **Export** | The styled knot as you see it. With several visible knot layers, one group per layer; images are left out |
 | Fabrication SVG | **Export** | Closed cut contours, as hairlines or filled shapes, in px, mm or in, scaled to a target width. One group per visible knot layer |
 | 3D Mesh | **Export** | STL or GLB for printing or rendering. Each visible knot layer is its own body, unless **All layers** is off |
@@ -300,7 +311,7 @@ Celtifier installs as an app and works fully offline after the first visit, with
 
 Your project, preferences and motifs are stored in the browser, on your device. They do not sync between browsers or devices, and clearing the browser's site data deletes them, so save a Project JSON of anything you want to keep.
 
-On iPad the installed app keeps its own storage, apart from Safari's. To bring a project over, use **Save** in Safari and **Load** in the app. Motifs do not carry over by themselves: save each one's design as a project file and add it to **Motifs** in the app.
+On iPad the installed app keeps its own storage, apart from Safari's. To bring a project over, use **Save project** in Safari and **Load project…** in the app. Motifs do not carry over by themselves: save each one's design as a project file and add it to **Motifs** in the app.
 
 ### Updates
 

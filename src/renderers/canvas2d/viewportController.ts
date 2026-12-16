@@ -5,6 +5,7 @@ import { getImageCorners } from "../../editor/tools/imageTransform.ts";
 import { screenToWorld } from "../../editor/tools/coords.ts";
 import { CLICK_DRAG_THRESHOLD_PX, type EditorToolController } from "../../editor/tools/toolController.ts";
 import { isPenMode, toPointerKind, type CameraState, type PointerKind } from "../../editor/transientStore.ts";
+import { isLayerMeshShown } from "../../editor/uiStore.ts";
 import {
   computeFitBounds,
   computeMeshVertexBounds,
@@ -12,11 +13,14 @@ import {
   panByScreenDelta,
   zoomAtScreenPoint,
 } from "./camera.ts";
+import { NO_INSETS } from "../viewportInsets.ts";
+import type { ViewportInsets } from "../viewportInsets.ts";
 import { TapGestureRecognizer } from "./tapGesture.ts";
 
 const WHEEL_ZOOM_SENSITIVITY = 0.0015;
 const LINE_SCROLL_PX = 16;
 const PAGE_SCROLL_PX = 400;
+const FIT_PADDING_PX = 24;
 const TOUCH_HOLD_MS = 100;
 /** A touch landing this soon after the last pen event is taken for the palm of the hand holding the pen. */
 const PALM_GUARD_MS = 300;
@@ -50,6 +54,7 @@ export class ViewportController {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: EditorContext;
   private readonly tools: EditorToolController;
+  private readonly getInsets: () => ViewportInsets;
   private readonly activePointers = new Map<number, Vec2>();
   private panPointerId: number | null = null;
   private lastPanPt: Vec2 | null = null;
@@ -68,12 +73,19 @@ export class ViewportController {
   /** Touches taken for a palm; nothing they do counts until they lift. */
   private readonly palmIds = new Set<number>();
   private lastPenAt = -Infinity;
+  private fittedCamera: CameraState | null = null;
   private disposed = false;
 
-  constructor(canvas: HTMLCanvasElement, ctx: EditorContext, tools: EditorToolController) {
+  constructor(
+    canvas: HTMLCanvasElement,
+    ctx: EditorContext,
+    tools: EditorToolController,
+    getInsets: () => ViewportInsets = () => NO_INSETS,
+  ) {
     this.canvas = canvas;
     this.ctx = ctx;
     this.tools = tools;
+    this.getInsets = getInsets;
 
     canvas.addEventListener("wheel", this.handleWheel, { passive: false });
     canvas.addEventListener("pointerdown", this.handlePointerDown);
@@ -82,10 +94,11 @@ export class ViewportController {
     canvas.addEventListener("pointercancel", this.handlePointerCancel);
   }
 
-  /** Fit the staged Coons Patch, else the active knot (or mesh vertices fallback) and any staged stamp, in the canvas. */
+  /** Fit the staged Coons Patch, else every visible layer with any mesh it shows and a staged stamp, in the uncovered part of the canvas. */
   fitToView(): CameraState {
     const { coonsDraft, stampDraft } = this.ctx.transient.getState();
     const doc = this.ctx.doc.getState();
+    const ui = this.ctx.ui.getState();
     const edited = doc.getDerived();
     const otherPoints = doc.document.layers.flatMap((layer) => {
       if (!layer.visible) {
@@ -95,16 +108,43 @@ export class ViewportController {
         return getImageCorners(layer);
       }
       const derived = doc.getLayerDerived(layer.id);
-      const bounds = derived === null || derived === edited ? null : (derived.bounds ?? computeMeshVertexBounds(derived.mesh));
-      return bounds === null ? [] : [{ x: bounds.minX, y: bounds.minY }, { x: bounds.maxX, y: bounds.maxY }];
+      if (derived === null) {
+        return [];
+      }
+      const meshBounds = computeMeshVertexBounds(derived.mesh);
+      const drawn = [
+        derived === edited ? null : (derived.bounds ?? meshBounds),
+        isLayerMeshShown(ui, layer.id) ? meshBounds : null,
+      ];
+      return drawn.flatMap((b) => (b === null ? [] : [{ x: b.minX, y: b.minY }, { x: b.maxX, y: b.maxY }]));
     });
     const bounds = computeFitBounds(edited, coonsDraft, stampDraft, otherPoints);
     const rect = this.canvas.getBoundingClientRect();
     const width = rect.width > 0 ? rect.width : this.canvas.clientWidth;
     const height = rect.height > 0 ? rect.height : this.canvas.clientHeight;
-    const camera = computeFitToViewCamera(bounds, width, height);
+    const insets = this.getInsets();
+    const camera = panByScreenDelta(
+      computeFitToViewCamera(
+        bounds,
+        width - insets.left - insets.right,
+        height - insets.top - insets.bottom,
+        FIT_PADDING_PX,
+      ),
+      insets.left,
+      insets.top,
+    );
     this.ctx.transient.getState().setCamera(camera);
+    this.fittedCamera = camera;
     return camera;
+  }
+
+  /** Fit again after the panels moved, unless the user has panned or zoomed since the last fit. */
+  refitIfUntouched(): void {
+    const { camera } = this.ctx.transient.getState();
+    const fitted = this.fittedCamera;
+    if (fitted !== null && camera.x === fitted.x && camera.y === fitted.y && camera.zoom === fitted.zoom) {
+      this.fitToView();
+    }
   }
 
   /** Remove all DOM event listeners attached by this controller. */

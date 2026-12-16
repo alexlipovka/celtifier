@@ -48,11 +48,16 @@ import {
   END_CAP_OPTIONS,
 } from "./cornerStyleOptions.ts";
 import {
+  canMakeSingleStrand,
   centerSymmetryOnMesh,
+  closeSeamDoors,
   countShapeOverrides,
   findStrandIndex,
   fitRibbonWidthToMesh,
   hasCatsEars,
+  hasSeams,
+  makeSingleStrand,
+  openSeamDoors,
   subdivideMesh,
 } from "./inspectorActions.ts";
 import {
@@ -65,6 +70,7 @@ import {
   useLiveEditCommitter,
   useSliderTransaction,
 } from "./inspectorControls.tsx";
+import { BEND_GLYPHS, CORNER_GLYPHS, RIBBON_GLYPHS } from "./styleGlyphs.tsx";
 import { ClassificationLabel, JonesPolynomial, formatSignedInteger } from "./KnotMath.tsx";
 
 interface SectionProps {
@@ -112,7 +118,7 @@ function FitWidthControl({ ctx }: SectionProps) {
     <>
       <button
         type="button"
-        className="studio-btn studio-btn-block"
+        className="studio-btn studio-btn-subtle studio-fit-width"
         title="Set the widest ribbon that keeps clear of mesh vertices and neighbouring strands"
         disabled={!hasStrands}
         onClick={() => fitRibbonWidthToMesh(ctx)}
@@ -162,6 +168,7 @@ export function RibbonSection({ ctx }: SectionProps) {
 
       <Segmented
         label="Strand Style"
+        inline
         options={STRAND_STYLE_OPTIONS}
         value={ribbon.strandStyle}
         onChange={(strandStyle) => ctx.doc.getState().setRibbonParams({ strandStyle })}
@@ -170,6 +177,7 @@ export function RibbonSection({ ctx }: SectionProps) {
       {ribbon.strandStyle === "straight" && (
         <Segmented
           label="Crossing Angle"
+          inline
           options={CROSSING_ANGLE_OPTIONS}
           value={ribbon.crossingAngleMode}
           onChange={(crossingAngleMode) => ctx.doc.getState().setRibbonParams({ crossingAngleMode })}
@@ -192,7 +200,7 @@ export function BendsAndCornersSection({ ctx }: SectionProps) {
         label="Bend Style"
         hint="How a strand turns back along a wall edge"
         options={BEND_STYLE_OPTIONS}
-        columns={3}
+        glyphs={BEND_GLYPHS}
         value={ribbon.cornerStyle}
         onChange={(cornerStyle) => ctx.doc.getState().setRibbonParams({ cornerStyle })}
       />
@@ -201,7 +209,8 @@ export function BendsAndCornersSection({ ctx }: SectionProps) {
         label="Corner Style"
         hint="How a strand turns where two walls meet at a vertex"
         options={CORNER_STYLE_OPTIONS}
-        columns={3}
+        glyphs={CORNER_GLYPHS}
+        columns={4}
         value={ribbon.vertexCornerStyle}
         onChange={(vertexCornerStyle) => ctx.doc.getState().setRibbonParams({ vertexCornerStyle })}
       />
@@ -264,7 +273,7 @@ export function AppearanceSection({ ctx }: SectionProps) {
         <Segmented
           label="Ribbon Style"
           options={RIBBON_STYLE_OPTIONS}
-          columns={2}
+          glyphs={RIBBON_GLYPHS}
           value={stroke.ribbonStyle}
           onChange={(ribbonStyle) => ctx.doc.getState().setRibbonStroke({ ribbonStyle })}
         />
@@ -324,19 +333,20 @@ export function AppearanceSection({ ctx }: SectionProps) {
           />
         )}
 
-        <Segmented
-          label="Line Join"
-          options={CORNER_JOIN_OPTIONS}
-          value={stroke.cornerJoin}
-          onChange={(cornerJoin) => ctx.doc.getState().setRibbonStroke({ cornerJoin })}
-        />
-
-        <Segmented
-          label="End Cap"
-          options={END_CAP_OPTIONS}
-          value={stroke.endCap}
-          onChange={(endCap) => ctx.doc.getState().setRibbonStroke({ endCap })}
-        />
+        <div className="studio-grid-2">
+          <Segmented
+            label="Line Join"
+            options={CORNER_JOIN_OPTIONS}
+            value={stroke.cornerJoin}
+            onChange={(cornerJoin) => ctx.doc.getState().setRibbonStroke({ cornerJoin })}
+          />
+          <Segmented
+            label="End Cap"
+            options={END_CAP_OPTIONS}
+            value={stroke.endCap}
+            onChange={(endCap) => ctx.doc.getState().setRibbonStroke({ endCap })}
+          />
+        </div>
 
         <label className="studio-field-row">
           <span className="studio-field-label">Strand Colors</span>
@@ -378,14 +388,15 @@ export function AppearanceSection({ ctx }: SectionProps) {
           />
         </div>
 
-        <button
-          type="button"
-          className="studio-btn studio-btn-subtle studio-btn-block"
-          disabled={!hasCustomColors}
-          onClick={() => ctx.doc.getState().setProjectStyle({ inkColor: null, backgroundColor: null })}
-        >
-          Reset to theme
-        </button>
+        {hasCustomColors && (
+          <button
+            type="button"
+            className="studio-btn studio-btn-subtle studio-btn-block"
+            onClick={() => ctx.doc.getState().setProjectStyle({ inkColor: null, backgroundColor: null })}
+          >
+            Reset to theme
+          </button>
+        )}
 
         {strands.length > 0 && (
           <div className="studio-swatch-strip" role="group" aria-label="Strand colors">
@@ -458,11 +469,12 @@ function renderTopologyClassification(invariants: KnotInvariants, linksOverlap: 
 }
 
 export function TopologySection({ ctx }: SectionProps) {
-  const [boundaryMode, setBoundaryMode] = useState<SubdivisionBoundaryMode>("pinCorners");
   const invariants = useStore(ctx.doc, (s) => s.getDerived().invariants);
   const linksOverlap = useStore(ctx.doc, (s) => s.getDerived().linkOverlaps.length > 0);
   const showTaitGraph = useStore(ctx.ui, (s) => s.showTaitGraph);
   const showRedundantCrossings = useStore(ctx.ui, (s) => s.showRedundantCrossings);
+  const singleStrandAvailable = useStore(ctx.doc, (s) => canMakeSingleStrand(s.getDerived()));
+  const seamDoorsAvailable = useStore(ctx.doc, (s) => hasSeams(s.project));
 
   const redundantCount = invariants.redundantCrossings.length;
   const isOpenTangle = invariants.openStrandCount > 0;
@@ -521,6 +533,36 @@ export function TopologySection({ ctx }: SectionProps) {
           )}
         </div>
 
+        <button
+          type="button"
+          className="studio-btn studio-btn-subtle studio-btn-block"
+          disabled={!singleStrandAvailable}
+          title="Flip edges until the knot is one continuous strand"
+          onClick={() => makeSingleStrand(ctx)}
+        >
+          Make Single Strand
+        </button>
+        {seamDoorsAvailable && (
+          <div className="studio-grid-2">
+            <button
+              type="button"
+              className="studio-btn studio-btn-subtle"
+              title="Open welded seams until the joined pieces share one strand"
+              onClick={() => openSeamDoors(ctx)}
+            >
+              Open doors
+            </button>
+            <button
+              type="button"
+              className="studio-btn studio-btn-subtle"
+              title="Turn every welded seam back into a wall"
+              onClick={() => closeSeamDoors(ctx)}
+            >
+              Close doors
+            </button>
+          </div>
+        )}
+
         <label className="studio-switch-row">
           <span>Tait Graph</span>
           <input
@@ -542,7 +584,16 @@ export function TopologySection({ ctx }: SectionProps) {
             onChange={(e) => ctx.ui.getState().setShowRedundantCrossings(e.target.checked)}
           />
         </label>
+      </>
+    </InspectorSection>
+  );
+}
 
+export function MeshSection({ ctx }: SectionProps) {
+  const [boundaryMode, setBoundaryMode] = useState<SubdivisionBoundaryMode>("pinCorners");
+  return (
+    <InspectorSection ctx={ctx} id="mesh" title="Mesh">
+      <>
         <Segmented label="Boundary" options={BOUNDARY_OPTIONS} value={boundaryMode} onChange={setBoundaryMode} />
         <button
           type="button"

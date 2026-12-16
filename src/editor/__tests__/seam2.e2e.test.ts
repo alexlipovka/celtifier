@@ -480,7 +480,7 @@ describe("Seam 2 E2E — Undo/Redo Isolation & Ribbon Transaction", () => {
     ui.setVertexSnapRadiusPx(20);
     ui.setGridSnapEnabled(true);
     ui.setGridSpacing(50);
-    ui.setShowMeshOverlay(false);
+    ui.setLayerMeshShown("knot-1", false);
     ui.setShowGrid(false);
     ui.setInspectorOpen(false);
 
@@ -641,7 +641,7 @@ describe("Seam 2 E2E — JSON Round-Trip & Error Guard", () => {
     ui.setSymmetry({ mode: "cn", order: 5 });
     ui.setVertexSnapEnabled(false);
     ui.setGridSnapEnabled(true);
-    ui.setShowMeshOverlay(false);
+    ui.setLayerMeshShown("knot-1", false);
     ui.setShowGrid(false);
     ui.setInspectorOpen(false);
 
@@ -666,7 +666,7 @@ describe("Seam 2 E2E — JSON Round-Trip & Error Guard", () => {
       "vertexSnapRadiusPx",
       "gridSnapEnabled",
       "gridSpacing",
-      "showMeshOverlay",
+      "hiddenMeshLayers",
       "showGrid",
       "inspectorOpen",
     ]) {

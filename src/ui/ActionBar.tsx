@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import type { ChangeEvent } from "react";
+import { useCallback, useRef, useState } from "react";
+import type { ChangeEvent, ReactNode } from "react";
 import { useStore } from "zustand";
 import {
   exportDocumentJson,
@@ -9,10 +9,9 @@ import {
   clearCanvas,
   resetWorkspace,
 } from "../editor/index.ts";
-import type { EditorContext, ThemePreference, ViewMode } from "../editor/index.ts";
+import type { EditorContext, ViewMode } from "../editor/index.ts";
 import { ExportPopover } from "./ExportPopover.tsx";
 import {
-  ChevronUpIcon,
   ExportSvgIcon,
   FitIcon,
   HelpIcon,
@@ -23,37 +22,77 @@ import {
   ResetIcon,
   SaveIcon,
   StampIcon,
-  ThemeIcon,
   UndoIcon,
 } from "./Icons.tsx";
-import { THEME_PREFERENCES, downloadTextFile, getThemeLabel, stageStampFile, withFileText } from "./studioHelpers.ts";
+import { downloadTextFile, stageStampFile, withFileText } from "./studioHelpers.ts";
+import { useDismiss } from "./useDismiss.ts";
+import { ViewOptions } from "./ViewBar.tsx";
 
-interface ThemeChoicesProps {
-  readonly value: ThemePreference;
-  readonly onChange: (preference: ThemePreference) => void;
+interface WorkspaceMenuProps {
+  readonly onSave: () => void;
+  readonly onLoad: () => void;
+  readonly onStamp: () => void;
+  readonly onClear: () => void;
+  readonly onReset: () => void;
+  readonly onClose: () => void;
+  /** Extra settings shown above Help. */
+  readonly children?: ReactNode;
 }
 
-/** One menu row per theme, the current one marked, so every choice is visible at once. */
-function ThemeChoices({ value, onChange }: ThemeChoicesProps) {
+export function WorkspaceMenu(props: WorkspaceMenuProps) {
+  const item = (label: string, Icon: typeof SaveIcon, run: () => void, title?: string) => (
+    <button
+      type="button"
+      role="menuitem"
+      className="studio-btn studio-menu-item"
+      title={title}
+      onClick={() => {
+        props.onClose();
+        run();
+      }}
+    >
+      <Icon />
+      <span>{label}</span>
+    </button>
+  );
+
   return (
-    <div className="studio-menu-group" role="group" aria-label="Theme">
-      <span className="studio-menu-heading">Theme</span>
-      {THEME_PREFERENCES.map((preference) => {
-        const active = preference === value;
-        return (
-          <button
-            key={preference}
-            type="button"
-            role="menuitemradio"
-            aria-checked={active}
-            className={`studio-btn studio-menu-item${active ? " is-active" : ""}`}
-            onClick={() => onChange(preference)}
-          >
-            <ThemeIcon preference={preference} />
-            <span>{getThemeLabel(preference)}</span>
-          </button>
-        );
-      })}
+    <div className="studio-panel studio-popover studio-menu" role="menu" aria-label="More actions">
+      {item("Save project", SaveIcon, props.onSave)}
+      {item("Load project…", LoadIcon, props.onLoad)}
+      {item("Stamp from file…", StampIcon, props.onStamp)}
+      <span className="studio-menu-divider" aria-hidden="true" />
+      {item("Clear canvas", ClearIcon, props.onClear, "Can be undone")}
+      {item("Reset workspace", ResetIcon, props.onReset, "Back to the starting pattern; forgets undo history")}
+      <span className="studio-menu-divider" aria-hidden="true" />
+      {props.children !== undefined && (
+        <>
+          {props.children}
+          <span className="studio-menu-divider" aria-hidden="true" />
+        </>
+      )}
+      {/* Help returns to this window through its opener, rather than start a second studio. */}
+      <a
+        role="menuitem"
+        className="studio-btn studio-menu-item"
+        href="./help/"
+        target="_blank"
+        rel="opener"
+        onClick={props.onClose}
+      >
+        <HelpIcon />
+        <span>Help</span>
+      </a>
+      <a
+        role="menuitem"
+        className="studio-btn studio-menu-item"
+        href="./licenses.txt"
+        target="_blank"
+        rel="noopener"
+        onClick={props.onClose}
+      >
+        <span>Third-party licenses</span>
+      </a>
     </div>
   );
 }
@@ -61,49 +100,25 @@ function ThemeChoices({ value, onChange }: ThemeChoicesProps) {
 export interface ActionBarProps {
   readonly ctx: EditorContext;
   readonly fitToView: () => void;
+  /** Also holds what the view bar does on wider screens. */
+  readonly phone?: boolean;
 }
 
-export function ActionBar({ ctx, fitToView }: ActionBarProps) {
+export function ActionBar({ ctx, fitToView, phone = false }: ActionBarProps) {
   const canUndo = useStore(ctx.doc.temporal, (s) => s.pastStates.length > 0);
   const canRedo = useStore(ctx.doc.temporal, (s) => s.futureStates.length > 0);
   const historyLocked = useStore(ctx.transient, isHistoryLocked);
-  const themePreference = useStore(ctx.ui, (s) => s.themePreference);
   const viewMode = useStore(ctx.ui, (s) => s.viewMode);
-  const open = useStore(ctx.ui, (s) => s.actionBarOpen);
 
-  const [openMenu, setOpenMenu] = useState<"export" | "theme" | "more" | null>(null);
+  const [openMenu, setOpenMenu] = useState<"export" | "more" | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const stampInputRef = useRef<HTMLInputElement | null>(null);
   const exportWrapRef = useRef<HTMLDivElement | null>(null);
-  const themeWrapRef = useRef<HTMLDivElement | null>(null);
   const moreWrapRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    if (openMenu === null) {
-      return;
-    }
-    const wrap = { export: exportWrapRef, theme: themeWrapRef, more: moreWrapRef }[openMenu];
-    const handlePointerDown = (e: PointerEvent): void => {
-      if (wrap.current && !wrap.current.contains(e.target as Node)) {
-        setOpenMenu(null);
-      }
-    };
-    const handleKeyDown = (e: KeyboardEvent): void => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        e.stopImmediatePropagation();
-        setOpenMenu(null);
-      }
-    };
-    window.addEventListener("pointerdown", handlePointerDown);
-    window.addEventListener("keydown", handleKeyDown, true);
-    return () => {
-      window.removeEventListener("pointerdown", handlePointerDown);
-      window.removeEventListener("keydown", handleKeyDown, true);
-    };
-  }, [openMenu]);
+  const closeMenu = useCallback(() => setOpenMenu(null), []);
+  useDismiss(openMenu === null ? null : { export: exportWrapRef, more: moreWrapRef }[openMenu], closeMenu);
 
   const handleSaveJson = (): void => {
     const json = exportDocumentJson(ctx);
@@ -135,17 +150,8 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
     fitToView();
   };
 
-  const toggleMenu = (menu: "export" | "theme" | "more"): void => {
+  const toggleMenu = (menu: "export" | "more"): void => {
     setOpenMenu((open) => (open === menu ? null : menu));
-  };
-
-  const handleSetTheme = (preference: ThemePreference): void => {
-    ctx.ui.getState().setThemePreference(preference);
-  };
-
-  const handleCollapse = (): void => {
-    setOpenMenu(null);
-    ctx.ui.getState().setActionBarOpen(false);
   };
 
   const handleSwitchViewMode = (mode: ViewMode): void => {
@@ -155,23 +161,6 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
     ctx.transient.getState().resetTransientInteractions();
     ctx.ui.getState().setViewMode(mode);
   };
-
-  if (!open) {
-    return (
-      <div className="studio-floating-top-right">
-        <button
-          type="button"
-          className="studio-panel studio-btn"
-          aria-expanded={false}
-          title="Show workspace actions"
-          onClick={() => ctx.ui.getState().setActionBarOpen(true)}
-        >
-          <MoreIcon />
-          <span>Actions</span>
-        </button>
-      </div>
-    );
-  }
 
   return (
     <div className="studio-floating-top-right">
@@ -218,84 +207,11 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
 
         <span className="studio-divider" aria-hidden="true" />
 
-        <button
-          type="button"
-          className="studio-btn"
-          title="Fit to view [F]"
-          onClick={fitToView}
-        >
-          <FitIcon />
-          <span className="studio-btn-label">Fit</span>
-          <kbd className="studio-kbd">F</kbd>
-        </button>
-
-        <div className="studio-popover-anchor studio-secondary-action" ref={themeWrapRef}>
-          <button
-            type="button"
-            className={`studio-btn${openMenu === "theme" ? " is-active" : ""}`}
-            aria-haspopup="menu"
-            aria-expanded={openMenu === "theme"}
-            title={`Theme: ${getThemeLabel(themePreference)}`}
-            onClick={() => toggleMenu("theme")}
-          >
-            <ThemeIcon preference={themePreference} />
-            <span className="studio-btn-label">Theme</span>
+        {phone && (
+          <button type="button" className="studio-btn studio-icon-btn" aria-label="Fit to view" onClick={fitToView}>
+            <FitIcon />
           </button>
-
-          {openMenu === "theme" && (
-            <div className="studio-panel studio-popover studio-menu" role="menu" aria-label="Theme">
-              <ThemeChoices value={themePreference} onChange={handleSetTheme} />
-            </div>
-          )}
-        </div>
-
-        <span className="studio-divider studio-secondary-action" aria-hidden="true" />
-
-        <button
-          type="button"
-          className="studio-btn studio-secondary-action"
-          title="Save project JSON"
-          onClick={handleSaveJson}
-        >
-          <SaveIcon />
-          <span className="studio-btn-label">Save</span>
-        </button>
-
-        <button
-          type="button"
-          className="studio-btn studio-secondary-action"
-          title="Load project JSON"
-          onClick={() => fileInputRef.current?.click()}
-        >
-          <LoadIcon />
-          <span className="studio-btn-label">Load</span>
-        </button>
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".json,application/json"
-          className="studio-sr-only"
-          tabIndex={-1}
-          onChange={handleLoadFileChange}
-        />
-
-        <button
-          type="button"
-          className="studio-btn studio-secondary-action"
-          title="Stamp from file…"
-          onClick={() => stampInputRef.current?.click()}
-        >
-          <StampIcon />
-          <span className="studio-btn-label">Stamp</span>
-        </button>
-        <input
-          ref={stampInputRef}
-          type="file"
-          accept=".json,application/json"
-          className="studio-sr-only"
-          tabIndex={-1}
-          onChange={handleStampFileChange}
-        />
+        )}
 
         <div className="studio-popover-anchor" ref={exportWrapRef}>
           <button
@@ -310,34 +226,11 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
           </button>
 
           {openMenu === "export" && (
-            <ExportPopover ctx={ctx} onClose={() => setOpenMenu(null)} />
+            <ExportPopover ctx={ctx} onClose={closeMenu} />
           )}
         </div>
 
-        <button
-          type="button"
-          className="studio-btn studio-secondary-action"
-          title="Clear the canvas (undoable)"
-          onClick={() => clearCanvas(ctx)}
-        >
-          <ClearIcon />
-          <span className="studio-btn-label">Clear</span>
-        </button>
-
-        <span className="studio-divider studio-secondary-action" aria-hidden="true" />
-        <button
-          type="button"
-          className="studio-btn studio-icon-btn studio-secondary-action"
-          aria-expanded={true}
-          aria-label="Collapse workspace actions"
-          title="Collapse workspace actions"
-          onClick={handleCollapse}
-        >
-          <ChevronUpIcon />
-        </button>
-
-        {/* Phone widths also fold the secondary actions above into this menu. */}
-        <div className="studio-popover-anchor studio-more-anchor" ref={moreWrapRef}>
+        <div className="studio-popover-anchor" ref={moreWrapRef}>
           <button
             type="button"
             className={`studio-btn studio-icon-btn${openMenu === "more" ? " is-active" : ""}`}
@@ -350,102 +243,35 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
           </button>
 
           {openMenu === "more" && (
-            <div className="studio-panel studio-popover studio-menu" role="menu" aria-label="More actions">
-              <div className="studio-menu-phone-only">
-                <ThemeChoices value={themePreference} onChange={handleSetTheme} />
-                <span className="studio-menu-divider" aria-hidden="true" />
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="studio-btn studio-menu-item"
-                  onClick={() => {
-                    setOpenMenu(null);
-                    handleSaveJson();
-                  }}
-                >
-                  <SaveIcon />
-                  <span>Save project</span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="studio-btn studio-menu-item"
-                  onClick={() => {
-                    setOpenMenu(null);
-                    fileInputRef.current?.click();
-                  }}
-                >
-                  <LoadIcon />
-                  <span>Load project</span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="studio-btn studio-menu-item"
-                  onClick={() => {
-                    setOpenMenu(null);
-                    stampInputRef.current?.click();
-                  }}
-                >
-                  <StampIcon />
-                  <span>Stamp from file…</span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="studio-btn studio-menu-item"
-                  onClick={() => {
-                    setOpenMenu(null);
-                    clearCanvas(ctx);
-                  }}
-                >
-                  <ClearIcon />
-                  <span>Clear canvas</span>
-                </button>
-              </div>
-              <button
-                type="button"
-                role="menuitem"
-                className="studio-btn studio-menu-item"
-                title="Back to the starting pattern; forgets undo history"
-                onClick={() => {
-                  setOpenMenu(null);
-                  handleReset();
-                }}
-              >
-                <ResetIcon />
-                <span>Reset workspace</span>
-              </button>
-              {/* Help returns to this window through its opener, rather than start a second studio. */}
-              <a
-                role="menuitem"
-                className="studio-btn studio-menu-item"
-                href="./help/"
-                target="_blank"
-                rel="opener"
-                onClick={() => setOpenMenu(null)}
-              >
-                <HelpIcon />
-                <span>Help</span>
-              </a>
-              <a
-                role="menuitem"
-                className="studio-btn studio-menu-item"
-                href="./licenses.txt"
-                target="_blank"
-                rel="noopener"
-                onClick={() => setOpenMenu(null)}
-              >
-                <span>Third-party licenses</span>
-              </a>
-              <div className="studio-menu-phone-only">
-                <button type="button" role="menuitem" className="studio-btn studio-menu-item" onClick={handleCollapse}>
-                  <ChevronUpIcon />
-                  <span>Hide toolbar</span>
-                </button>
-              </div>
-            </div>
+            <WorkspaceMenu
+              onSave={handleSaveJson}
+              onLoad={() => fileInputRef.current?.click()}
+              onStamp={() => stampInputRef.current?.click()}
+              onClear={() => clearCanvas(ctx)}
+              onReset={handleReset}
+              onClose={closeMenu}
+            >
+              {phone ? <ViewOptions ctx={ctx} /> : undefined}
+            </WorkspaceMenu>
           )}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="studio-sr-only"
+            tabIndex={-1}
+            aria-label="Project file to load"
+            onChange={handleLoadFileChange}
+          />
+          <input
+            ref={stampInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="studio-sr-only"
+            tabIndex={-1}
+            aria-label="Project file to stamp"
+            onChange={handleStampFileChange}
+          />
         </div>
       </div>
     </div>

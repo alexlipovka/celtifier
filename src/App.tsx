@@ -20,13 +20,16 @@ import { ActionBar } from "./ui/ActionBar.tsx";
 import { ActionStrip } from "./ui/ActionStrip.tsx";
 import { CanvasViewport } from "./ui/CanvasViewport.tsx";
 import type { CanvasViewportHandle } from "./ui/CanvasViewport.tsx";
-import { Inspector } from "./ui/Inspector.tsx";
+import { measureChromeInsets } from "./ui/chromeInsets.ts";
+import { DockTabs, Inspector } from "./ui/Inspector.tsx";
 import { useImageDropAndPaste } from "./ui/LayersSection.tsx";
 import { StatusPill } from "./ui/StatusPill.tsx";
-import { PHONE_MAX_WIDTH, defaultInspectorOpen, defaultToolbarsOpen } from "./ui/studioHelpers.ts";
-import { ToolRail } from "./ui/ToolRail.tsx";
+import { defaultInspectorOpen } from "./ui/studioHelpers.ts";
+import { ModeBar, ToolRail } from "./ui/ToolRail.tsx";
 import { TopChrome } from "./ui/TopChrome.tsx";
+import { ViewBar } from "./ui/ViewBar.tsx";
 import { useKeyboardShortcuts } from "./ui/useKeyboardShortcuts.ts";
+import { NARROW_QUERY, PHONE_WIDTH_QUERY, useMediaQuery } from "./ui/useMediaQuery.ts";
 import "./index.css";
 import "./ui/studio.css";
 
@@ -46,6 +49,9 @@ export function App({ ctx = defaultEditorContext }: AppProps) {
   const themePreference = useStore(ctx.ui, (s) => s.themePreference);
   const systemDark = useStore(ctx.ui, (s) => s.systemDark);
   const viewMode = useStore(ctx.ui, (s) => s.viewMode);
+  const inspectorOpen = useStore(ctx.ui, (s) => s.inspectorOpen);
+  const phone = useMediaQuery(PHONE_WIDTH_QUERY);
+  const narrow = useMediaQuery(NARROW_QUERY);
 
   const fitToView = useCallback((): void => {
     if (ctx.ui.getState().viewMode === "3d") {
@@ -81,14 +87,8 @@ export function App({ ctx = defaultEditorContext }: AppProps) {
       if (loaded.uiPrefs.inspectorOpen === undefined) {
         ctx.ui.getState().setInspectorOpen(defaultInspectorOpen(env));
       }
-      if (loaded.uiPrefs.inspectorSections === undefined && env.viewportWidth <= PHONE_MAX_WIDTH) {
+      if (loaded.uiPrefs.inspectorSections === undefined && window.matchMedia(PHONE_WIDTH_QUERY).matches) {
         ctx.ui.getState().setInspectorSections(COMPACT_INSPECTOR_SECTIONS);
-      }
-      if (loaded.uiPrefs.toolRailOpen === undefined) {
-        ctx.ui.getState().setToolRailOpen(defaultToolbarsOpen(env));
-      }
-      if (loaded.uiPrefs.actionBarOpen === undefined) {
-        ctx.ui.getState().setActionBarOpen(defaultToolbarsOpen(env));
       }
       ctx.ui.getState().applyUiPreferences(loaded.uiPrefs);
       ctx.doc.getState().replaceDocumentAndClearHistory(loaded.document);
@@ -109,6 +109,26 @@ export function App({ ctx = defaultEditorContext }: AppProps) {
       autosave.dispose();
     };
   }, [ctx]);
+
+  useEffect(() => {
+    // The second frame sees the positions that the panels' resize observers set during the first.
+    let frame = 0;
+    const refitOnceLaidOut = (): void => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(() => {
+          viewportRef.current?.refitIfUntouched();
+          viewport3dRef.current?.refitIfUntouched();
+        });
+      });
+    };
+    refitOnceLaidOut();
+    window.addEventListener("resize", refitOnceLaidOut);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("resize", refitOnceLaidOut);
+    };
+  }, [inspectorOpen, phone]);
 
   useEffect(() => {
     navigator.storage?.persist?.().catch(() => {});
@@ -156,23 +176,46 @@ export function App({ ctx = defaultEditorContext }: AppProps) {
   useKeyboardShortcuts(ctx, getShortcutActions);
   useImageDropAndPaste(ctx);
 
+  const status = (
+    <StatusPill ctx={ctx}>
+      <ActionStrip ctx={ctx} getToolController={getToolController} />
+    </StatusPill>
+  );
+
   return (
     <main className="studio-shell">
       {viewMode === "2d" ? (
         <CanvasViewport ref={viewportRef} ctx={ctx} />
       ) : (
         <Suspense fallback={<div className="studio-viewport-loading">Loading 3D viewport…</div>}>
-          <LazyViewport3D ref={viewport3dRef} ctx={ctx} />
+          <LazyViewport3D ref={viewport3dRef} ctx={ctx} getInsets={measureChromeInsets} />
         </Suspense>
       )}
       <TopChrome>
-        {viewMode === "2d" && <ToolRail ctx={ctx} getToolController={getToolController} />}
-        <ActionBar ctx={ctx} fitToView={fitToView} />
+        {viewMode === "2d" && !phone && <ModeBar ctx={ctx} compact={narrow} />}
+        <ActionBar ctx={ctx} fitToView={fitToView} phone={phone} />
       </TopChrome>
+      {viewMode === "2d" && !phone && <ToolRail ctx={ctx} getToolController={getToolController} />}
       <Inspector ctx={ctx} fitToView={fitToView} />
-      <StatusPill ctx={ctx}>
-        <ActionStrip ctx={ctx} getToolController={getToolController} />
-      </StatusPill>
+      {phone ? (
+        <div className="studio-phone-bottom">
+          {status}
+          {!inspectorOpen && (
+            <div className="studio-phone-dock">
+              {viewMode === "2d" && <ModeBar ctx={ctx} compact />}
+              <div className="studio-panel studio-dock">
+                {viewMode === "2d" && <ToolRail ctx={ctx} getToolController={getToolController} withPan={false} />}
+                <DockTabs ctx={ctx} />
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
+          <ViewBar ctx={ctx} fitToView={fitToView} />
+          {status}
+        </>
+      )}
     </main>
   );
 }

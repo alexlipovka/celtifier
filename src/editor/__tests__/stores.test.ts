@@ -296,6 +296,7 @@ describe("inspector sections", () => {
     expect(ui.getState().inspectorSections).toEqual(DEFAULT_INSPECTOR_SECTIONS);
     ui.getState().setInspectorSectionOpen("generate", true);
     ui.getState().setInspectorSectionOpen("topology", false);
+    ui.getState().setInspectorTab("info");
     const prefs = ui.getState().extractUiPreferences();
     expect(prefs.inspectorSections).toEqual({ ...DEFAULT_INSPECTOR_SECTIONS, generate: true, topology: false });
 
@@ -303,6 +304,7 @@ describe("inspector sections", () => {
     other.getState().applyUiPreferences(prefs);
     expect(other.getState().inspectorSections.generate).toBe(true);
     expect(other.getState().inspectorSections.topology).toBe(false);
+    expect(other.getState().inspectorTab).toBe("info");
   });
 
   test("saved states are read over the defaults, ignoring unknown sections and wrong types", () => {
@@ -330,11 +332,9 @@ describe("uiStore", () => {
     expect(s.vertexSnapRadiusPx).toBe(12);
     expect(s.gridSnapEnabled).toBe(false);
     expect(s.gridSpacing).toBe(25);
-    expect(s.showMeshOverlay).toBe(true);
+    expect(s.hiddenMeshLayers).toEqual([]);
     expect(s.showGrid).toBe(true);
     expect(s.inspectorOpen).toBe(true);
-    expect(s.toolRailOpen).toBe(true);
-    expect(s.actionBarOpen).toBe(true);
     expect(s.warningMessage).toBeNull();
 
     ui.getState().setActiveTool("draw");
@@ -345,11 +345,9 @@ describe("uiStore", () => {
     ui.getState().setSystemDark(true);
     ui.getState().toggleVertexSnapEnabled();
     ui.getState().toggleGridSnapEnabled();
-    ui.getState().toggleShowMeshOverlay();
+    ui.getState().toggleLayerMesh("knot-1");
     ui.getState().toggleShowGrid();
     ui.getState().toggleInspectorOpen();
-    ui.getState().setToolRailOpen(false);
-    ui.getState().setActionBarOpen(false);
     ui.getState().setWarningMessage("Invalid polygon");
 
     expect(ui.getState().activeTool).toBe("draw");
@@ -360,11 +358,9 @@ describe("uiStore", () => {
     expect(ui.getState().systemDark).toBe(true);
     expect(ui.getState().vertexSnapEnabled).toBe(false);
     expect(ui.getState().gridSnapEnabled).toBe(true);
-    expect(ui.getState().showMeshOverlay).toBe(false);
+    expect(ui.getState().hiddenMeshLayers).toEqual(["knot-1"]);
     expect(ui.getState().showGrid).toBe(false);
     expect(ui.getState().inspectorOpen).toBe(false);
-    expect(ui.getState().toolRailOpen).toBe(false);
-    expect(ui.getState().actionBarOpen).toBe(false);
     expect(ui.getState().warningMessage).toBe("Invalid polygon");
 
     ui.getState().setVertexSnapRadiusPx(1);
@@ -387,7 +383,7 @@ describe("uiStore", () => {
     uiA.getState().setVertexSnapRadiusPx(24);
     uiA.getState().setGridSnapEnabled(true);
     uiA.getState().setGridSpacing(40);
-    uiA.getState().setShowMeshOverlay(false);
+    uiA.getState().setLayerMeshShown("knot-1", false);
 
     const prefs = uiA.getState().extractUiPreferences();
     const uiB = createUiStore();

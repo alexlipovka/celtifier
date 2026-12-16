@@ -3,7 +3,7 @@
   color-scheme: light;
   --studio-bg: #f8fafc;
   --studio-surface: rgba(255, 255, 255, 0.84);
-  --studio-surface-elevated: rgba(255, 255, 255, 0.96);
+  --studio-surface-elevated: #ffffff;
   --studio-border: rgba(15, 23, 42, 0.12);
   --studio-border-strong: rgba(15, 23, 42, 0.22);
   --studio-text: #0f172a;
@@ -25,7 +25,7 @@
   color-scheme: dark;
   --studio-bg: #0f172a;
   --studio-surface: rgba(15, 23, 42, 0.82);
-  --studio-surface-elevated: rgba(30, 41, 59, 0.96);
+  --studio-surface-elevated: #1e293b;
   --studio-border: rgba(148, 163, 184, 0.2);
   --studio-border-strong: rgba(148, 163, 184, 0.34);
   --studio-text: #f1f5f9;

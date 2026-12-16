@@ -41,6 +41,9 @@ export type CornerBrushStyle = "default" | CornerStyle;
 /** Corner (vertex corner) brush style; `"default"` clears the override so the vertex follows the global style. */
 export type VertexCornerBrushStyle = "default" | VertexCornerStyle;
 
+export const INSPECTOR_TABS = ["design", "style", "info"] as const;
+export type InspectorTab = (typeof INSPECTOR_TABS)[number];
+
 export const INSPECTOR_SECTION_IDS = [
   "layers",
   "extrusion3d",
@@ -52,7 +55,7 @@ export const INSPECTOR_SECTION_IDS = [
   "appearance",
   "topology",
   "symmetry",
-  "snapping",
+  "mesh",
 ] as const;
 export type InspectorSectionId = (typeof INSPECTOR_SECTION_IDS)[number];
 export type InspectorSections = Readonly<Record<InspectorSectionId, boolean>>;
@@ -68,17 +71,15 @@ export const DEFAULT_INSPECTOR_SECTIONS: InspectorSections = {
   appearance: true,
   topology: true,
   symmetry: true,
-  snapping: true,
+  mesh: true,
 };
 
 /** For a phone's bottom sheet: only what a task in progress needs starts expanded. */
 export const COMPACT_INSPECTOR_SECTIONS: InspectorSections = {
   ...DEFAULT_INSPECTOR_SECTIONS,
-  shape: false,
   appearance: false,
-  topology: false,
   symmetry: false,
-  snapping: false,
+  mesh: false,
 };
 
 /** Read untrusted persisted section states over the defaults, or `null` if `value` is not a record. */
@@ -94,6 +95,10 @@ export function sanitizeInspectorSections(value: unknown): InspectorSections | n
     }
   }
   return sections;
+}
+
+export function isLayerMeshShown(ui: Pick<UiPreferences, "hiddenMeshLayers">, layerId: string): boolean {
+  return !ui.hiddenMeshLayers.includes(layerId);
 }
 
 export const MIN_VERTEX_SNAP_RADIUS_PX = 4;
@@ -165,16 +170,16 @@ export interface UiPreferences {
   readonly vertexSnapRadiusPx: number;
   readonly gridSnapEnabled: boolean;
   readonly gridSpacing: number;
-  readonly showMeshOverlay: boolean;
+  /** Ids of the knot layers whose mesh is not drawn. */
+  readonly hiddenMeshLayers: readonly string[];
   readonly showGrid: boolean;
   readonly allLayers3d: boolean;
   readonly showFabricationOutlines: boolean;
   readonly showTaitGraph: boolean;
   readonly showRedundantCrossings: boolean;
   readonly inspectorOpen: boolean;
+  readonly inspectorTab: InspectorTab;
   readonly inspectorSections: InspectorSections;
-  readonly toolRailOpen: boolean;
-  readonly actionBarOpen: boolean;
   readonly symmetry: SymmetryConfig;
   readonly extrusion3d: Extrusion3dPreferences;
 }
@@ -222,8 +227,8 @@ export interface UiStoreState extends UiPreferences {
   setGridSnapEnabled: (enabled: boolean) => void;
   toggleGridSnapEnabled: () => void;
   setGridSpacing: (spacing: number) => void;
-  setShowMeshOverlay: (show: boolean) => void;
-  toggleShowMeshOverlay: () => void;
+  setLayerMeshShown: (layerId: string, shown: boolean) => void;
+  toggleLayerMesh: (layerId: string) => void;
   setShowGrid: (show: boolean) => void;
   setAllLayers3d: (show: boolean) => void;
   toggleShowGrid: () => void;
@@ -235,10 +240,9 @@ export interface UiStoreState extends UiPreferences {
   toggleShowRedundantCrossings: () => void;
   setInspectorOpen: (open: boolean) => void;
   toggleInspectorOpen: () => void;
+  setInspectorTab: (tab: InspectorTab) => void;
   setInspectorSections: (sections: InspectorSections) => void;
   setInspectorSectionOpen: (id: InspectorSectionId, open: boolean) => void;
-  setToolRailOpen: (open: boolean) => void;
-  setActionBarOpen: (open: boolean) => void;
   setSymmetry: (patch: Partial<SymmetryConfig>) => void;
   /** Move the symmetry origin back to (0, 0) and the angle to 0, keeping mode and order. */
   resetSymmetry: () => void;
@@ -355,16 +359,15 @@ export function createUiStore() {
     vertexSnapRadiusPx: 12,
     gridSnapEnabled: false,
     gridSpacing: 25,
-    showMeshOverlay: true,
+    hiddenMeshLayers: [],
     showGrid: true,
     allLayers3d: true,
     showFabricationOutlines: false,
     showTaitGraph: false,
     showRedundantCrossings: false,
     inspectorOpen: true,
+    inspectorTab: "design",
     inspectorSections: DEFAULT_INSPECTOR_SECTIONS,
-    toolRailOpen: true,
-    actionBarOpen: true,
     symmetry: DEFAULT_SYMMETRY_CONFIG,
     extrusion3d: DEFAULT_EXTRUSION_3D_PREFERENCES,
     exportOptions: DEFAULT_EXPORT_OPTIONS,
@@ -397,8 +400,15 @@ export function createUiStore() {
     setGridSnapEnabled: (gridSnapEnabled) => set({ gridSnapEnabled }),
     toggleGridSnapEnabled: () => set((state) => ({ gridSnapEnabled: !state.gridSnapEnabled })),
     setGridSpacing: (spacing) => set({ gridSpacing: validateGridSpacing(spacing) }),
-    setShowMeshOverlay: (showMeshOverlay) => set({ showMeshOverlay }),
-    toggleShowMeshOverlay: () => set((state) => ({ showMeshOverlay: !state.showMeshOverlay })),
+    setLayerMeshShown: (layerId, shown) =>
+      set((state) => {
+        if (isLayerMeshShown(state, layerId) === shown) {
+          return state;
+        }
+        const others = state.hiddenMeshLayers.filter((id) => id !== layerId);
+        return { hiddenMeshLayers: shown ? others : [...others, layerId] };
+      }),
+    toggleLayerMesh: (layerId) => get().setLayerMeshShown(layerId, !isLayerMeshShown(get(), layerId)),
     setShowGrid: (showGrid) => set({ showGrid }),
     setAllLayers3d: (allLayers3d) => set({ allLayers3d }),
     toggleShowGrid: () => set((state) => ({ showGrid: !state.showGrid })),
@@ -412,11 +422,10 @@ export function createUiStore() {
       set((state) => ({ showRedundantCrossings: !state.showRedundantCrossings })),
     setInspectorOpen: (inspectorOpen) => set({ inspectorOpen }),
     toggleInspectorOpen: () => set((state) => ({ inspectorOpen: !state.inspectorOpen })),
+    setInspectorTab: (inspectorTab) => set({ inspectorTab }),
     setInspectorSections: (inspectorSections) => set({ inspectorSections }),
     setInspectorSectionOpen: (id, open) =>
       set((state) => ({ inspectorSections: { ...state.inspectorSections, [id]: open } })),
-    setToolRailOpen: (toolRailOpen) => set({ toolRailOpen }),
-    setActionBarOpen: (actionBarOpen) => set({ actionBarOpen }),
     setSymmetry: (patch) => set({ symmetry: resolveSymmetryConfig({ ...get().symmetry, ...patch }) }),
     resetSymmetry: () =>
       set({
@@ -456,16 +465,15 @@ export function createUiStore() {
         vertexSnapRadiusPx: s.vertexSnapRadiusPx,
         gridSnapEnabled: s.gridSnapEnabled,
         gridSpacing: s.gridSpacing,
-        showMeshOverlay: s.showMeshOverlay,
+        hiddenMeshLayers: s.hiddenMeshLayers,
         showGrid: s.showGrid,
         allLayers3d: s.allLayers3d,
         showFabricationOutlines: s.showFabricationOutlines,
         showTaitGraph: s.showTaitGraph,
         showRedundantCrossings: s.showRedundantCrossings,
         inspectorOpen: s.inspectorOpen,
+        inspectorTab: s.inspectorTab,
         inspectorSections: s.inspectorSections,
-        toolRailOpen: s.toolRailOpen,
-        actionBarOpen: s.actionBarOpen,
         symmetry: s.symmetry,
         extrusion3d: s.extrusion3d,
       };
@@ -481,7 +489,7 @@ export function createUiStore() {
       if (prefs.gridSpacing !== undefined) {
         next.gridSpacing = validateGridSpacing(prefs.gridSpacing);
       }
-      if (prefs.showMeshOverlay !== undefined) next.showMeshOverlay = prefs.showMeshOverlay;
+      if (prefs.hiddenMeshLayers !== undefined) next.hiddenMeshLayers = prefs.hiddenMeshLayers;
       if (prefs.showGrid !== undefined) next.showGrid = prefs.showGrid;
       if (prefs.allLayers3d !== undefined) next.allLayers3d = prefs.allLayers3d;
       if (prefs.showFabricationOutlines !== undefined) {
@@ -492,9 +500,8 @@ export function createUiStore() {
         next.showRedundantCrossings = prefs.showRedundantCrossings;
       }
       if (prefs.inspectorOpen !== undefined) next.inspectorOpen = prefs.inspectorOpen;
+      if (prefs.inspectorTab !== undefined) next.inspectorTab = prefs.inspectorTab;
       if (prefs.inspectorSections !== undefined) next.inspectorSections = prefs.inspectorSections;
-      if (prefs.toolRailOpen !== undefined) next.toolRailOpen = prefs.toolRailOpen;
-      if (prefs.actionBarOpen !== undefined) next.actionBarOpen = prefs.actionBarOpen;
       if (prefs.symmetry !== undefined) next.symmetry = resolveSymmetryConfig(prefs.symmetry);
       if (prefs.extrusion3d !== undefined) {
         next.extrusion3d = resolveExtrusion3dPreferences(prefs.extrusion3d);

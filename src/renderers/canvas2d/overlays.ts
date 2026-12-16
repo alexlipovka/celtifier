@@ -28,7 +28,7 @@ import type {
 import { isDirectInput, isStaging } from "../../editor/transientStore.ts";
 import { getDerivedTurns } from "../../editor/pipeline.ts";
 import type { DerivedKnotState } from "../../editor/pipeline.ts";
-import type { UiStoreState } from "../../editor/uiStore.ts";
+import type { EditorTool, UiStoreState } from "../../editor/uiStore.ts";
 import { getExtrudeQuad } from "../../editor/tools/extrude.ts";
 import { readProjectSketch } from "../../editor/sketchProject.ts";
 import { findErasedStrokes, SKETCH_ERASE_RADIUS_PX } from "../../editor/tools/sketchTool.ts";
@@ -61,8 +61,8 @@ export interface VertexCornerOverrideMarker {
 }
 
 /** Corner cues show with the mesh overlay, and always while the Shape tool is active. */
-export function shouldShowCornerIndicators(ui: Pick<UiStoreState, "showMeshOverlay" | "activeTool">): boolean {
-  return ui.showMeshOverlay || ui.activeTool === "shape";
+export function shouldShowCornerIndicators(meshShown: boolean, activeTool: EditorTool): boolean {
+  return meshShown || activeTool === "shape";
 }
 
 export function getVertexCornerOverrideMarkers(mesh: HalfEdgeMesh): VertexCornerOverrideMarker[] {

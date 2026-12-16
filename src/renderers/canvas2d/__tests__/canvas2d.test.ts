@@ -31,7 +31,7 @@ import {
 } from "../../../editor/projectEdits.ts";
 import { screenToWorld } from "../../../editor/tools/coords.ts";
 import { EditorToolController } from "../../../editor/tools/toolController.ts";
-import { DEFAULT_IMAGE_GENERATOR_OPTIONS, applyImageGenerator, createEditorContext } from "../../../editor/index.ts";
+import { DEFAULT_IMAGE_GENERATOR_OPTIONS, applyImageGenerator, copyLayer, createEditorContext } from "../../../editor/index.ts";
 import type { ReferenceImage } from "../../../editor/index.ts";
 import { getStampFrame, startStampStaging } from "../../../editor/tools/index.ts";
 import { edgeAt, makeGridContext } from "../../../editor/tools/__tests__/toolTestFixtures.ts";
@@ -439,7 +439,7 @@ describe("Canvas2DRenderer", () => {
     try {
       const ctx = createEditorContext(createInitialProject());
       ctx.ui.getState().setShowGrid(false);
-      ctx.ui.getState().setShowMeshOverlay(false);
+      ctx.ui.getState().setLayerMeshShown("knot-1", false);
       ctx.transient.getState().setCamera({ x: 400, y: 300, zoom: 1.5 });
 
       const { canvas, calls } = createMockCanvas(800, 600);
@@ -527,7 +527,7 @@ describe("Canvas2DRenderer", () => {
 
       const ctx = createEditorContext(meshToProjectData(mesh));
       ctx.ui.getState().setShowGrid(false);
-      ctx.ui.getState().setShowMeshOverlay(false);
+      ctx.ui.getState().setLayerMeshShown("knot-1", false);
       ctx.doc.getState().setProjectStyle({ colorMode: "palette" });
       const derived = ctx.doc.getState().getDerived();
       expect(derived.geometry.strands.length).toBe(2);
@@ -577,7 +577,7 @@ describe("Canvas2DRenderer", () => {
       // Initial 3x4 matrix has 1 continuous strand
       const ctx = createEditorContext(createInitialProject());
       ctx.ui.getState().setShowGrid(false);
-      ctx.ui.getState().setShowMeshOverlay(false);
+      ctx.ui.getState().setLayerMeshShown("knot-1", false);
       const derived = ctx.doc.getState().getDerived();
       expect(derived.geometry.strands).toHaveLength(1);
       const strandId = derived.geometry.strands[0]!.strandId;
@@ -693,7 +693,7 @@ describe("Canvas2DRenderer", () => {
       // Test zoomed-out grid adaptive stepping (25 * 0.1 = 2.5px < 6px -> doubles to 50 -> 100)
       ctx.ui.getState().setShowGrid(true);
       ctx.ui.getState().setGridSpacing(25);
-      ctx.ui.getState().setShowMeshOverlay(true);
+      ctx.ui.getState().setLayerMeshShown("knot-1", true);
       ctx.ui.getState().setActiveTool("draw");
       ctx.transient.getState().setCamera({ x: 400, y: 300, zoom: 0.1 });
       ctx.transient.getState().setHover({
@@ -768,7 +768,7 @@ describe("Canvas2DRenderer", () => {
         cornerOverrides: [{ vertices: [b0.id, b1.id], cornerStyle: "pinched" }],
       });
       ctx.ui.getState().setShowGrid(false);
-      ctx.ui.getState().setShowMeshOverlay(false);
+      ctx.ui.getState().setLayerMeshShown("knot-1", false);
       ctx.ui.getState().setActiveTool("select");
       ctx.ui.getState().setSymmetry({ mode: "d2" });
 
@@ -819,7 +819,7 @@ describe("Canvas2DRenderer", () => {
     try {
       const ctx = createEditorContext(createInitialProject());
       ctx.ui.getState().setShowGrid(false);
-      ctx.ui.getState().setShowMeshOverlay(false);
+      ctx.ui.getState().setLayerMeshShown("knot-1", false);
       const { canvas, calls } = createMockCanvas(800, 600);
       const renderer = new Canvas2DRenderer(canvas, ctx);
       const pathStrokes = () => calls.filter((c) => c.op === "stroke" && c.args[0] instanceof FakePath2D);
@@ -860,7 +860,7 @@ describe("Canvas2DRenderer", () => {
         vertexCornerOverrides: [{ vertexId: corner.id, cornerStyle: "bevel" }],
       });
       ctx.ui.getState().setShowGrid(false);
-      ctx.ui.getState().setShowMeshOverlay(false);
+      ctx.ui.getState().setLayerMeshShown("knot-1", false);
       ctx.ui.getState().setActiveTool("shape");
       ctx.ui.getState().setShapeMode("vertex");
 
@@ -926,7 +926,7 @@ describe("Canvas2DRenderer", () => {
     try {
       const ctx = createEditorContext(createInitialProject());
       ctx.ui.getState().setShowGrid(false);
-      ctx.ui.getState().setShowMeshOverlay(false);
+      ctx.ui.getState().setLayerMeshShown("knot-1", false);
 
       let fabCalls = 0;
       const origGetFab = ctx.doc.getState().getFabricationOutlines;
@@ -980,7 +980,7 @@ describe("Canvas2DRenderer", () => {
       const crossPair = base.edgeStates.find((e) => e.state === "cross")!.vertices;
       const ctx = createEditorContext(withProjectEdgeChirality(base, crossPair, "right"));
       ctx.ui.getState().setShowGrid(false);
-      ctx.ui.getState().setShowMeshOverlay(true);
+      ctx.ui.getState().setLayerMeshShown("knot-1", true);
       ctx.transient.getState().setCamera({ x: 0, y: 0, zoom: 2 });
 
       const { canvas, calls } = createMockCanvas(800, 600);
@@ -1018,7 +1018,7 @@ describe("Canvas2DRenderer", () => {
       project = withProjectEdgeState(project, open!, "cross");
       const ctx = createEditorContext(withProjectSeams(project, [closed!, open!]));
       ctx.ui.getState().setShowGrid(false);
-      ctx.ui.getState().setShowMeshOverlay(true);
+      ctx.ui.getState().setLayerMeshShown("knot-1", true);
       ctx.transient.getState().setCamera({ x: 0, y: 0, zoom: 2 });
 
       const { canvas, calls } = createMockCanvas(800, 600);
@@ -1035,7 +1035,7 @@ describe("Canvas2DRenderer", () => {
       // The walls themselves are still drawn, on top of the band for the closed seam.
       expect(strokesOf("#d97706")).toHaveLength(2);
 
-      ctx.ui.getState().setShowMeshOverlay(false);
+      ctx.ui.getState().setLayerMeshShown("knot-1", false);
       expect(strokesOf("#84cc16")).toHaveLength(0);
       renderer.dispose();
     } finally {
@@ -1065,7 +1065,7 @@ describe("Canvas2DRenderer", () => {
 
       const ctx = createEditorContext(meshToProjectData(mesh, DEFAULT_RIBBON_PARAMS));
       ctx.ui.getState().setShowGrid(false);
-      ctx.ui.getState().setShowMeshOverlay(false);
+      ctx.ui.getState().setLayerMeshShown("knot-1", false);
 
       const { canvas, calls } = createMockCanvas(800, 600);
       const renderer = new Canvas2DRenderer(canvas, ctx);
@@ -1208,7 +1208,7 @@ describe("Canvas2DRenderer", () => {
 
       const ctx = createEditorContext(meshToProjectData(r1Mesh, DEFAULT_RIBBON_PARAMS));
       ctx.ui.getState().setShowGrid(false);
-      ctx.ui.getState().setShowMeshOverlay(false);
+      ctx.ui.getState().setLayerMeshShown("knot-1", false);
 
       const { canvas, calls } = createMockCanvas(800, 600);
       const renderer = new Canvas2DRenderer(canvas, ctx);
@@ -1256,7 +1256,7 @@ describe("Canvas2DRenderer", () => {
     const mesh = generatePrimeKnotMesh({ knot: "5_2", size: 300 });
     const ctx = createEditorContext(meshToProjectData(mesh, { ...DEFAULT_RIBBON_PARAMS, ribbonWidth: 12 }));
     ctx.ui.getState().setShowGrid(false);
-    ctx.ui.getState().setShowMeshOverlay(false);
+    ctx.ui.getState().setLayerMeshShown("knot-1", false);
     ctx.doc.getState().setProjectStyle({ colorMode: "palette" });
     ctx.doc.getState().setRibbonStroke({ ribbonStyle: "interlaced" });
 
@@ -1303,7 +1303,7 @@ describe("Canvas2DRenderer", () => {
       const { mesh } = bodyOverLegKnot();
       const ctx = createEditorContext(meshToProjectData(mesh, { ...DEFAULT_RIBBON_PARAMS, ribbonWidth: 14, crossingGap: 3 }));
       ctx.ui.getState().setShowGrid(false);
-      ctx.ui.getState().setShowMeshOverlay(false);
+      ctx.ui.getState().setLayerMeshShown("knot-1", false);
       const { canvas, calls } = createMockCanvas(800, 600);
       const renderer = new Canvas2DRenderer(canvas, ctx);
       const painted = (op: string) => calls.filter((c) => c.op === op && c.args[0] instanceof FakePath2D);
@@ -1343,7 +1343,7 @@ describe("Canvas2DRenderer", () => {
       const mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 120, height: 120, margin: 0 });
       const ctx = createEditorContext(meshToProjectData(mesh, { ...DEFAULT_RIBBON_PARAMS, ribbonWidth: 10, crossingGap: 3 }));
       ctx.ui.getState().setShowGrid(false);
-      ctx.ui.getState().setShowMeshOverlay(false);
+      ctx.ui.getState().setLayerMeshShown("knot-1", false);
       ctx.doc.getState().setProjectStyle({ colorMode: "palette" });
       ctx.doc.getState().setRibbonStroke({ ribbonStyle: "interlaced", doubleGapRatio: 0.4, cornerJoin: "miter" });
 
@@ -1445,7 +1445,7 @@ describe("Canvas2DRenderer", () => {
       );
       const ctx = createEditorContext(project);
       ctx.ui.getState().setShowGrid(false);
-      ctx.ui.getState().setShowMeshOverlay(false);
+      ctx.ui.getState().setLayerMeshShown("knot-1", false);
       ctx.ui.getState().setSymmetry({ mode: "d2" });
       const { canvas, calls } = createMockCanvas(800, 600);
       const renderer = new Canvas2DRenderer(canvas, ctx);
@@ -1565,6 +1565,82 @@ describe("ViewportController", () => {
       released,
     };
   }
+
+  test("draws the mesh of every visible layer that shows it, fainter for those not being edited", () => {
+    const ctx = createEditorContext(createInitialProject());
+    const initial = ctx.doc.getState().document.layers[0]!;
+    copyLayer(ctx, initial.id);
+    ctx.ui.getState().setShowGrid(false);
+    const { canvas, calls } = createMockCanvas(800, 600);
+    const renderer = new Canvas2DRenderer(canvas, ctx);
+    const vertexCount = ctx.doc.getState().getDerived().mesh.getVertices().length;
+    const meshDots = (): number => {
+      calls.length = 0;
+      renderer.renderNow();
+      return calls.filter((c) => c.op === "arc").length;
+    };
+
+    expect(meshDots()).toBe(2 * vertexCount);
+    ctx.ui.getState().setLayerMeshShown(initial.id, false);
+    expect(meshDots()).toBe(vertexCount);
+    ctx.ui.getState().setLayerMeshShown(initial.id, true);
+    const { document, setDocument } = ctx.doc.getState();
+    setDocument(withLayerProps(document, initial.id, { visible: false }));
+    expect(meshDots()).toBe(vertexCount);
+    renderer.dispose();
+  });
+
+  test("fitToView centers the knot in the area the insets leave uncovered", () => {
+    const ctx = createEditorContext(createInitialProject());
+    const { canvas } = createMockCanvasWithRect(0, 0, 800, 600);
+    const insets = { top: 100, right: 200, bottom: 50, left: 0 };
+    const controller = new ViewportController(canvas, ctx, new EditorToolController(ctx), () => insets);
+
+    const fitted = controller.fitToView();
+    expect(fitted.x).toBeCloseTo(300, 5);
+    expect(fitted.y).toBeCloseTo(325, 5);
+    const { maxX } = ctx.doc.getState().getDerived().bounds!;
+    expect(fitted.x + maxX * fitted.zoom).toBeLessThanOrEqual(600 - 24 + 1e-6);
+  });
+
+  test("fitToView frames a mesh that reaches past its knot, but only while the mesh shows", () => {
+    const ctx = createEditorContext(createInitialProject());
+    const { project, setProject } = ctx.doc.getState();
+    const corner = project.vertices[0]!;
+    setProject({
+      ...project,
+      vertices: project.vertices.map((v) => (v.id === corner.id ? { ...v, x: v.x - 300, y: v.y - 300 } : v)),
+    });
+    const { canvas } = createMockCanvasWithRect(0, 0, 800, 600);
+    const controller = new ViewportController(canvas, ctx, new EditorToolController(ctx));
+    const cornerOnScreen = () => {
+      const { x, y, zoom } = controller.fitToView();
+      return { x: x + (corner.x - 300) * zoom, y: y + (corner.y - 300) * zoom };
+    };
+
+    expect(cornerOnScreen().x).toBeGreaterThan(0);
+    expect(cornerOnScreen().y).toBeGreaterThan(0);
+    ctx.ui.getState().setLayerMeshShown("knot-1", false);
+    expect(Math.min(cornerOnScreen().x, cornerOnScreen().y)).toBeLessThan(0);
+  });
+
+  test("refitIfUntouched follows the panels until the user moves the camera", () => {
+    const ctx = createEditorContext(createInitialProject());
+    const { canvas } = createMockCanvasWithRect(0, 0, 800, 600);
+    let insets = { top: 0, right: 0, bottom: 0, left: 0 };
+    const controller = new ViewportController(canvas, ctx, new EditorToolController(ctx), () => insets);
+    controller.fitToView();
+
+    insets = { ...insets, right: 200 };
+    controller.refitIfUntouched();
+    expect(ctx.transient.getState().camera.x).toBeCloseTo(300, 5);
+
+    const moved = { ...ctx.transient.getState().camera, x: 123 };
+    ctx.transient.getState().setCamera(moved);
+    insets = { ...insets, right: 0 };
+    controller.refitIfUntouched();
+    expect(ctx.transient.getState().camera).toEqual(moved);
+  });
 
   test("handles wheel zoom-to-cursor, middle-mouse/tool/space panning, and fitToView", () => {
     const ctx = createEditorContext(createInitialProject());

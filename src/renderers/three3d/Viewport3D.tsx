@@ -1,17 +1,21 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { EditorContext } from "../../editor/index.ts";
+import type { ViewportInsets } from "../viewportInsets.ts";
 import { ThreeViewportController } from "./ThreeViewportController.ts";
 
 export interface Viewport3DHandle {
   fitToView: () => void;
+  refitIfUntouched: () => void;
 }
 
 export interface Viewport3DProps {
   readonly ctx: EditorContext;
+  /** Space to keep clear when fitting. Pass a stable function: a new one rebuilds the viewport. */
+  readonly getInsets?: () => ViewportInsets;
 }
 
 export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function Viewport3D(
-  { ctx },
+  { ctx, getInsets },
   ref,
 ) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -24,6 +28,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
       fitToView: () => {
         controllerRef.current?.fitToView();
       },
+      refitIfUntouched: () => controllerRef.current?.refitIfUntouched(),
     }),
     [],
   );
@@ -36,7 +41,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
 
     let controller: ThreeViewportController | null = null;
     try {
-      controller = new ThreeViewportController(canvas, ctx);
+      controller = new ThreeViewportController(canvas, ctx, getInsets);
       controllerRef.current = controller;
       setWebglError(null);
       controller.resize();
@@ -63,7 +68,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
       controller?.dispose();
       controllerRef.current = null;
     };
-  }, [ctx]);
+  }, [ctx, getInsets]);
 
   if (webglError !== null) {
     return (

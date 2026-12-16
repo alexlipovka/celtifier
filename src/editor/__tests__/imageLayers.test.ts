@@ -20,6 +20,7 @@ import {
   importProjectJson,
   pickImageGrip,
   raiseLayer,
+  toggleEditedLayerMesh,
   selectLayer,
 } from "../index.ts";
 import type { ImageAssetDatabase, StoredImageAsset } from "../index.ts";
@@ -130,6 +131,22 @@ describe("image layers in the editor", () => {
     expect(ctx.doc.getState().document.layers.map((l) => l.id)).toEqual(["knot-1"]);
     deleteLayer(ctx, "knot-1");
     expect(ctx.doc.getState().document.layers).toHaveLength(1);
+  });
+
+  test("each knot layer hides its own mesh, and a new layer never starts with a hidden one", () => {
+    const ctx = contextWithImage();
+    const hidden = () => ctx.ui.getState().hiddenMeshLayers;
+    addKnotLayer(ctx);
+    toggleEditedLayerMesh(ctx);
+    expect(hidden()).toEqual(["knot-2"]);
+    selectLayer(ctx, "knot-1");
+    toggleEditedLayerMesh(ctx);
+    expect(hidden()).toEqual(["knot-2", "knot-1"]);
+
+    deleteLayer(ctx, "knot-2");
+    addKnotLayer(ctx);
+    expect(ctx.doc.getState().document.activeLayerId).toBe("knot-2");
+    expect(hidden()).toEqual(["knot-1"]);
   });
 
   test("a saved file carries the pictures, and opening it restores them", async () => {

@@ -42,7 +42,6 @@ export function hintInputFor(pointerType: PointerKind): HintInput {
 type Wording = Readonly<Record<HintInput, string>>;
 
 export interface StatusReadout {
-  readonly zoomText: string;
   readonly strandText: string | null;
   readonly hintText: string;
   readonly isHintError: boolean;
@@ -67,7 +66,7 @@ export const THEME_PREFERENCES: readonly ThemePreference[] = ["system", "light",
 export function getThemeLabel(pref: ThemePreference): string {
   switch (pref) {
     case "system":
-      return "Match device";
+      return "Auto";
     case "light":
       return "Light";
     case "dark":
@@ -272,14 +271,11 @@ export function resolveStatusReadout(
   const input = hintInputFor(transient.lastPointerType);
   if (ui.viewMode === "3d") {
     return {
-      zoomText: "3D",
       strandText: null,
       hintText: VIEWPORT_3D_HINT[input],
       isHintError: false,
     };
   }
-
-  const zoomText = formatZoomPercent(transient.camera.zoom);
 
   let strandText: string | null = null;
   if (ui.activeTool === "select") {
@@ -291,7 +287,7 @@ export function resolveStatusReadout(
   }
 
   if (transient.coonsDraft !== null) {
-    return { zoomText, strandText: null, hintText: COONS_STAGING_HINT[input], isHintError: false };
+    return { strandText: null, hintText: COONS_STAGING_HINT[input], isHintError: false };
   }
 
   const fingerHint = touchToolDrag ? getModifierFingerHint(ui, transient) : null;
@@ -300,7 +296,6 @@ export function resolveStatusReadout(
   if (transient.stampDraft !== null) {
     const error = project === null ? null : getStampError(transient.stampDraft, project);
     return {
-      zoomText,
       strandText: null,
       hintText: error ?? withFingerHint(STAMP_STAGING_HINT[input]),
       isHintError: error !== null,
@@ -326,7 +321,7 @@ export function resolveStatusReadout(
       });
   const hintText = isHintError ? toolHint : withFingerHint(toolHint);
 
-  return { zoomText, strandText, hintText, isHintError };
+  return { strandText, hintText, isHintError };
 }
 
 /** Pass the text of `file` to `use`; if reading or `use` throws, only leave a warning. */
@@ -356,17 +351,6 @@ export function defaultInspectorOpen(env: {
   readonly viewportWidth: number;
 }): boolean {
   return !(env.coarsePointer && env.viewportWidth < COARSE_INSPECTOR_COLLAPSE_WIDTH);
-}
-
-/** Matches the phone-width breakpoint in studio.css. */
-export const PHONE_MAX_WIDTH = 640;
-
-/** Tool rail and action bar open state for a first visit with no saved preference. */
-export function defaultToolbarsOpen(env: {
-  readonly coarsePointer: boolean;
-  readonly viewportWidth: number;
-}): boolean {
-  return !(env.coarsePointer && env.viewportWidth <= PHONE_MAX_WIDTH);
 }
 
 function triggerBlobDownload(filename: string, blob: Blob): void {

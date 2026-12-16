@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
+import type { KeyboardEvent } from "react";
 import { useStore } from "zustand";
 import {
   BRAID_FRIEZE_PRESETS,
@@ -10,8 +11,7 @@ import {
 } from "../core/index.ts";
 import type { BraidFriezePreset, PrimeKnotId } from "../core/index.ts";
 import {
-  MAX_VERTEX_SNAP_RADIUS_PX,
-  MIN_VERTEX_SNAP_RADIUS_PX,
+  INSPECTOR_TABS,
   applyGenerator,
   stageGenerator,
   startCoonsStaging,
@@ -22,13 +22,14 @@ import type {
   GeneratorKind,
   GeneratorOptionsMap,
   ImageGeneratorOptions,
+  InspectorSectionId,
+  InspectorTab,
   PatternKind,
 } from "../editor/index.ts";
 import { ChevronRightIcon, InspectorToggleIcon } from "./Icons.tsx";
 import { LayersSection } from "./LayersSection.tsx";
 import { MotifsSection } from "./MotifsSection.tsx";
 import { ImageGeneratorControls } from "./ImageGeneratorControls.tsx";
-import { canMakeSingleStrand, closeSeamDoors, hasSeams, makeSingleStrand, openSeamDoors } from "./inspectorActions.ts";
 import { InspectorSection, NumberField, Segmented } from "./inspectorControls.tsx";
 import {
   AppearanceSection,
@@ -36,6 +37,7 @@ import {
   COONS_PRESET_OPTIONS,
   CoonsStagingControls,
   Extrusion3dSection,
+  MeshSection,
   RibbonSection,
   StampSection,
   SymmetrySection,
@@ -43,6 +45,7 @@ import {
 } from "./InspectorSections.tsx";
 import { formatRolfsenUnicode } from "./KnotMath.tsx";
 import { formatStrandCount } from "./studioHelpers.ts";
+import { PHONE_WIDTH_QUERY, useMediaQuery } from "./useMediaQuery.ts";
 
 export interface InspectorProps {
   readonly ctx: EditorContext;
@@ -60,9 +63,6 @@ export const PATTERN_KINDS: readonly { readonly id: PatternKind; readonly label:
   { id: "coonsPatch", label: "Coons Patch" },
   { id: "image", label: "Image" },
 ];
-
-/** Matches the `max-width: 640px` phone layout in studio.css. */
-const PHONE_WIDTH_QUERY = "(max-width: 640px)";
 
 export interface GeneratorControlsProps {
   readonly ctx: EditorContext;
@@ -456,20 +456,99 @@ export function GeneratorControls({ ctx, fitToView = () => {} }: GeneratorContro
   );
 }
 
+const TAB_LABELS: Readonly<Record<InspectorTab, string>> = { design: "Design", style: "Style", info: "Info" };
+
+function InspectorTabs({ ctx, tab }: { readonly ctx: EditorContext; readonly tab: InspectorTab }) {
+  const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
+    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (step === 0) {
+      return;
+    }
+    e.preventDefault();
+    const index = (INSPECTOR_TABS.indexOf(tab) + step + INSPECTOR_TABS.length) % INSPECTOR_TABS.length;
+    ctx.ui.getState().setInspectorTab(INSPECTOR_TABS[index]!);
+    (e.currentTarget.children[index] as HTMLElement).focus();
+  };
+
+  return (
+    <div className="studio-inspector-tabs" role="tablist" aria-label="Inspector" onKeyDown={handleKeyDown}>
+      {INSPECTOR_TABS.map((id) => (
+        <button
+          key={id}
+          type="button"
+          role="tab"
+          id={`studio-inspector-tab-${id}`}
+          className={`studio-tab${id === tab ? " is-active" : ""}`}
+          aria-selected={id === tab}
+          aria-controls="studio-inspector-panel"
+          tabIndex={id === tab ? 0 : -1}
+          onClick={() => ctx.ui.getState().setInspectorTab(id)}
+        >
+          {TAB_LABELS[id]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** The phone dock's row of tabs, each opening the inspector as a sheet. */
+export function DockTabs({ ctx }: { readonly ctx: EditorContext }) {
+  return (
+    <div className="studio-dock-tabs" role="group" aria-label="Inspector">
+      {INSPECTOR_TABS.map((id) => (
+        <button
+          key={id}
+          type="button"
+          className="studio-tab"
+          aria-expanded={false}
+          onClick={() => {
+            ctx.ui.getState().setInspectorTab(id);
+            ctx.ui.getState().setInspectorOpen(true);
+          }}
+        >
+          {TAB_LABELS[id]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Open `tab` with `section` at the top. Returns a cancel function. */
+function revealSection(ctx: EditorContext, tab: InspectorTab, section: InspectorSectionId): () => void {
+  ctx.ui.getState().setInspectorTab(tab);
+  const frame = requestAnimationFrame(() => {
+    document.querySelector(`.studio-inspector [data-section="${section}"]`)?.scrollIntoView({ block: "start" });
+  });
+  return () => cancelAnimationFrame(frame);
+}
+
+/** Switch to the tab holding the settings of whatever the user just started. */
+function useTabFollowsWork(ctx: EditorContext): void {
+  const shapeTool = useStore(ctx.ui, (s) => s.activeTool === "shape");
+  const in3d = useStore(ctx.ui, (s) => s.viewMode === "3d");
+  const stamping = useStore(ctx.transient, (s) => s.stampDraft !== null);
+
+  useEffect(() => {
+    return shapeTool ? revealSection(ctx, "style", "shape") : undefined;
+  }, [ctx, shapeTool]);
+
+  useEffect(() => {
+    return in3d ? revealSection(ctx, "style", "extrusion3d") : undefined;
+  }, [ctx, in3d]);
+
+  useEffect(() => {
+    return stamping ? revealSection(ctx, "design", "stamp") : undefined;
+  }, [ctx, stamping]);
+}
+
 export function Inspector({ ctx, fitToView }: InspectorProps) {
   const viewMode = useStore(ctx.ui, (s) => s.viewMode);
+  const tab = useStore(ctx.ui, (s) => s.inspectorTab);
+  const phone = useMediaQuery(PHONE_WIDTH_QUERY);
+  useTabFollowsWork(ctx);
   const inspectorOpen = useStore(ctx.ui, (s) => s.inspectorOpen);
-  const vertexSnapEnabled = useStore(ctx.ui, (s) => s.vertexSnapEnabled);
-  const vertexSnapRadiusPx = useStore(ctx.ui, (s) => s.vertexSnapRadiusPx);
-  const gridSnapEnabled = useStore(ctx.ui, (s) => s.gridSnapEnabled);
-  const gridSpacing = useStore(ctx.ui, (s) => s.gridSpacing);
-  const showMeshOverlay = useStore(ctx.ui, (s) => s.showMeshOverlay);
-  const showGrid = useStore(ctx.ui, (s) => s.showGrid);
-  const showFabricationOutlines = useStore(ctx.ui, (s) => s.showFabricationOutlines);
 
   const strandCount = useStore(ctx.doc, (s) => s.getDerived().topology.strands.length);
-  const singleStrandAvailable = useStore(ctx.doc, (s) => canMakeSingleStrand(s.getDerived()));
-  const seamDoorsAvailable = useStore(ctx.doc, (s) => hasSeams(s.project));
 
   const panelRef = useRef<HTMLElement | null>(null);
 
@@ -500,6 +579,10 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
     };
   }, [inspectorOpen]);
 
+  if (!inspectorOpen && phone) {
+    return null;
+  }
+
   if (!inspectorOpen) {
     return (
       <div className="studio-floating-inspector-collapsed">
@@ -521,41 +604,7 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
   return (
     <aside ref={panelRef} className="studio-panel studio-inspector" aria-label="Inspector">
       <header className="studio-inspector-header">
-        <div className="studio-inspector-title-group">
-          <span className="studio-inspector-title">Inspector</span>
-          <span className="studio-badge" data-testid="strand-count-badge">
-            {formatStrandCount(strandCount)}
-          </span>
-          <button
-            type="button"
-            className="studio-btn studio-btn-subtle studio-btn-compact"
-            disabled={!singleStrandAvailable}
-            title="Flip edges until the knot is one continuous strand"
-            onClick={() => makeSingleStrand(ctx)}
-          >
-            Make Single Strand
-          </button>
-          {seamDoorsAvailable && (
-            <>
-              <button
-                type="button"
-                className="studio-btn studio-btn-subtle studio-btn-compact"
-                title="Open welded seams until the joined pieces share one strand"
-                onClick={() => openSeamDoors(ctx)}
-              >
-                Open doors
-              </button>
-              <button
-                type="button"
-                className="studio-btn studio-btn-subtle studio-btn-compact"
-                title="Turn every welded seam back into a wall"
-                onClick={() => closeSeamDoors(ctx)}
-              >
-                Close doors
-              </button>
-            </>
-          )}
-        </div>
+        <InspectorTabs ctx={ctx} tab={tab} />
         <button
           type="button"
           className="studio-btn studio-icon-btn"
@@ -568,102 +617,32 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
         </button>
       </header>
 
-      <div className="studio-inspector-body">
-        {viewMode === "3d" && <Extrusion3dSection ctx={ctx} />}
-
-        <LayersSection ctx={ctx} />
-
-        <StampSection ctx={ctx} />
-        <GeneratorControls ctx={ctx} fitToView={fitToView} />
-        <MotifsSection ctx={ctx} />
-
-        <RibbonSection ctx={ctx} />
-        <BendsAndCornersSection ctx={ctx} />
-        <AppearanceSection ctx={ctx} />
-        <TopologySection ctx={ctx} />
-        {viewMode === "2d" && (
+      <div
+        key={tab}
+        id="studio-inspector-panel"
+        className="studio-inspector-body"
+        role="tabpanel"
+        aria-labelledby={`studio-inspector-tab-${tab}`}
+      >
+        {tab === "design" && (
           <>
-            <SymmetrySection ctx={ctx} />
-
-            <InspectorSection ctx={ctx} id="snapping" title="Snapping & Overlays">
-              <>
-                <label className="studio-switch-row">
-                  <span>Vertex Snap</span>
-                  <input
-                    type="checkbox"
-                    checked={vertexSnapEnabled}
-                    onChange={(e) => ctx.ui.getState().setVertexSnapEnabled(e.target.checked)}
-                  />
-                </label>
-
-                {vertexSnapEnabled && (
-                  <NumberField
-                    label="Snap Radius (px)"
-                    min={MIN_VERTEX_SNAP_RADIUS_PX}
-                    max={MAX_VERTEX_SNAP_RADIUS_PX}
-                    step={1}
-                    value={vertexSnapRadiusPx}
-                    onChange={(radius) => ctx.ui.getState().setVertexSnapRadiusPx(radius)}
-                  />
-                )}
-
-                <label className="studio-switch-row">
-                  <span>Grid Snap</span>
-                  <input
-                    type="checkbox"
-                    checked={gridSnapEnabled}
-                    onChange={(e) => ctx.ui.getState().setGridSnapEnabled(e.target.checked)}
-                  />
-                </label>
-
-                {gridSnapEnabled && (
-                  <NumberField
-                    label="Grid Spacing"
-                    min={4}
-                    step={5}
-                    value={gridSpacing}
-                    onChange={(spacing) => {
-                      if (spacing > 0) {
-                        ctx.ui.getState().setGridSpacing(spacing);
-                      }
-                    }}
-                  />
-                )}
-
-                <label className="studio-switch-row">
-                  <span>
-                    Mesh Overlay <kbd className="studio-kbd">M</kbd>
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={showMeshOverlay}
-                    onChange={(e) => ctx.ui.getState().setShowMeshOverlay(e.target.checked)}
-                  />
-                </label>
-
-                <label className="studio-switch-row">
-                  <span>
-                    Grid <kbd className="studio-kbd">G</kbd>
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={showGrid}
-                    onChange={(e) => ctx.ui.getState().setShowGrid(e.target.checked)}
-                  />
-                </label>
-
-                <label className="studio-switch-row">
-                  <span>Fabrication Outlines</span>
-                  <input
-                    type="checkbox"
-                    checked={showFabricationOutlines}
-                    onChange={(e) => ctx.ui.getState().setShowFabricationOutlines(e.target.checked)}
-                  />
-                </label>
-              </>
-            </InspectorSection>
+            <LayersSection ctx={ctx} />
+            <StampSection ctx={ctx} />
+            <GeneratorControls ctx={ctx} fitToView={fitToView} />
+            <MotifsSection ctx={ctx} />
+            {viewMode === "2d" && <SymmetrySection ctx={ctx} />}
+            <MeshSection ctx={ctx} />
           </>
         )}
+        {tab === "style" && (
+          <>
+            {viewMode === "3d" && <Extrusion3dSection ctx={ctx} />}
+            <RibbonSection ctx={ctx} />
+            <BendsAndCornersSection ctx={ctx} />
+            <AppearanceSection ctx={ctx} />
+          </>
+        )}
+        {tab === "info" && <TopologySection ctx={ctx} />}
       </div>
     </aside>
   );

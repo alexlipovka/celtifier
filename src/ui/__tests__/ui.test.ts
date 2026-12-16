@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createElement } from "react";
+import { Fragment, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   BRAID_FRIEZE_PRESETS,
@@ -24,7 +24,7 @@ import {
   withProjectSeams,
   withProjectVertexCornerOverride,
 } from "../../editor/index.ts";
-import type { EditorContext } from "../../editor/index.ts";
+import type { EditorContext, InspectorTab } from "../../editor/index.ts";
 import { createInitialProject } from "../../editor/pipeline.ts";
 import {
   EXPORT_TABS,
@@ -44,7 +44,8 @@ import {
   formatSignedInteger,
 } from "../KnotMath.tsx";
 import { StatusPill } from "../StatusPill.tsx";
-import { ToolRail } from "../ToolRail.tsx";
+import { ModeBar, ToolRail } from "../ToolRail.tsx";
+import { ViewOptions } from "../ViewBar.tsx";
 import {
   formatClassificationLabel,
   formatKnotBadge,
@@ -222,9 +223,8 @@ describe("keyboard shortcuts", () => {
     expect(handleEditorKeyDown(makeKeyEvent("v"), ctx, actions)).toBe(true);
     expect(ctx.ui.getState().activeTool).toBe("select");
 
-    const prevMesh = ctx.ui.getState().showMeshOverlay;
     expect(handleEditorKeyDown(makeKeyEvent("m"), ctx, actions)).toBe(true);
-    expect(ctx.ui.getState().showMeshOverlay).toBe(!prevMesh);
+    expect(ctx.ui.getState().hiddenMeshLayers).toEqual(["knot-1"]);
 
     const prevGrid = ctx.ui.getState().showGrid;
     expect(handleEditorKeyDown(makeKeyEvent("g"), ctx, actions)).toBe(true);
@@ -344,7 +344,7 @@ describe("keyboard shortcuts", () => {
     expect(ctx.doc.getState().project.ribbon.ribbonWidth).toBe(originalWidth + 6);
 
     // 2D-only tool & overlay shortcuts no-op cleanly in 3D
-    const prevMesh = ctx.ui.getState().showMeshOverlay;
+    const prevMesh = ctx.ui.getState().hiddenMeshLayers;
     const prevGrid = ctx.ui.getState().showGrid;
     for (const key of ["v", "d", "b", "x", "e", "h", "m", "g"]) {
       expect(handleEditorKeyDown(makeKeyEvent(key), ctx, actions)).toBe(false);
@@ -355,7 +355,7 @@ describe("keyboard shortcuts", () => {
     expect(handleEditorKeyDown(makeKeyEvent("Enter", { code: "Enter" }), ctx, actions)).toBe(false);
 
     expect(ctx.ui.getState().activeTool).toBe("select");
-    expect(ctx.ui.getState().showMeshOverlay).toBe(prevMesh);
+    expect(ctx.ui.getState().hiddenMeshLayers).toBe(prevMesh);
     expect(ctx.ui.getState().showGrid).toBe(prevGrid);
     expect(ctx.transient.getState().spacePanning).toBe(false);
     expect(ctx.ui.getState().pinnedStrandId).toBe("s0");
@@ -374,7 +374,7 @@ describe("studioHelpers", () => {
   });
 
   test("getThemeLabel names each theme preference", () => {
-    expect(getThemeLabel("system")).toBe("Match device");
+    expect(getThemeLabel("system")).toBe("Auto");
     expect(getThemeLabel("light")).toBe("Light");
     expect(getThemeLabel("dark")).toBe("Dark");
   });
@@ -647,7 +647,6 @@ describe("studioHelpers", () => {
     ctx.ui.getState().setPinnedStrandId("s0");
     ctx.ui.getState().setViewMode("3d");
     const readout = resolveStatusReadout(ctx.ui.getState(), ctx.transient.getState());
-    expect(readout.zoomText).toBe("3D");
     expect(readout.strandText).toBeNull();
     expect(readout.isHintError).toBe(false);
     expect(readout.hintText).toContain("orbit");
@@ -763,8 +762,22 @@ describe("canvas cursor", () => {
 
 describe("ToolRail", () => {
   function renderToolRail(ctx: ReturnType<typeof createEditorContext>): string {
-    return renderWithLiveState(ctx, createElement(ToolRail, { ctx, getToolController: () => null }));
+    const rail = createElement(ToolRail, { ctx, getToolController: () => null });
+    return renderWithLiveState(ctx, createElement(Fragment, null, rail, createElement(ModeBar, { ctx })));
   }
+
+  test("the phone dock drops Pan and offers brush styles as a menu", () => {
+    const ctx = createEditorContext(createInitialProject());
+    const rail = { ctx, getToolController: () => null };
+    expect(renderWithLiveState(ctx, createElement(ToolRail, rail))).toContain('aria-label="Pan"');
+    expect(renderWithLiveState(ctx, createElement(ToolRail, { ...rail, withPan: false }))).not.toContain('aria-label="Pan"');
+
+    ctx.ui.getState().setActiveTool("shape");
+    ctx.ui.getState().setCornerBrushStyle("pike");
+    const html = renderWithLiveState(ctx, createElement(ModeBar, { ctx, compact: true }));
+    expect(html).toMatch(/<select[^>]*aria-label="Bend brush style"/);
+    expect(html).toContain('<option value="pike" selected="">Pike</option>');
+  });
 
   test("offers the Strand and Shape tools with their T and C shortcuts", () => {
     const html = renderToolRail(createEditorContext(createInitialProject()));
@@ -864,7 +877,7 @@ describe("Inspector Ribbon, Bends & Corners and Appearance sections", () => {
   function segmentedGroup(html: string, label: string): string {
     const start = html.indexOf(`role="group" aria-label="${label}"`);
     expect(start).toBeGreaterThanOrEqual(0);
-    return html.slice(start, html.indexOf("</div>", start));
+    return html.slice(start, html.indexOf("</div>", start)).replace(/<svg.*?<\/svg>/g, "");
   }
 
   test("offers a global Corner Style that defaults to following the Bend Style", () => {
@@ -972,10 +985,9 @@ describe("Inspector Ribbon, Bends & Corners and Appearance sections", () => {
     expect(group).toContain('aria-pressed="true">Miter</button>');
   });
 
-  test("offers Interlaced in a 2-column Ribbon Style control and reveals Inner Gap Ratio", () => {
+  test("offers Interlaced in the Ribbon Style control and reveals Inner Gap Ratio", () => {
     const ctx = createEditorContext(createInitialProject());
     const initialHtml = renderWithLiveState(ctx, createElement(AppearanceSection, { ctx }));
-    expect(initialHtml).toMatch(/grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)[^>]*aria-label="Ribbon Style"/);
     let group = segmentedGroup(initialHtml, "Ribbon Style");
     for (const label of ["Solid", "Outlined", "Double", "Interlaced"]) {
       expect(group).toContain(`>${label}</button>`);
@@ -1065,8 +1077,6 @@ describe("Inspector TopologySection", () => {
     expect(trefoilHtml).toContain("studio-math");
     expect(trefoilHtml).toContain("Tait Graph");
     expect(trefoilHtml).toContain("Highlight Redundant Crossings");
-    expect(trefoilHtml).toContain("Boundary");
-    expect(trefoilHtml).toContain("Subdivide (Catmull-Clark)");
 
     // 2. Reduced crossings + non-alternating + Unknot (0_1) + V(t)=1 + redundant crossing count
     const unknotMesh = generateMatrixMesh({ rows: 2, cols: 2, width: 100, height: 100 });
@@ -1120,12 +1130,49 @@ describe("Inspector TopologySection", () => {
   });
 });
 
+describe("Inspector tabs", () => {
+  const sectionsOf = (tab: InspectorTab, viewMode: "2d" | "3d" = "2d"): string[] => {
+    const ctx = createEditorContext(createInitialProject());
+    ctx.ui.getState().setInspectorTab(tab);
+    ctx.ui.getState().setViewMode(viewMode);
+    const html = renderWithLiveState(ctx, createElement(Inspector, { ctx, fitToView: () => {} }));
+    expect(html).toContain(`aria-labelledby="studio-inspector-tab-${tab}"`);
+    expect(html.match(/aria-selected="true"/g)).toHaveLength(1);
+    return [...html.matchAll(/data-section="(\w+)"/g)].map((m) => m[1]!);
+  };
+
+  test("each tab shows only its own sections", () => {
+    expect(sectionsOf("design")).toEqual(["layers", "generate", "motifs", "symmetry", "mesh"]);
+    expect(sectionsOf("style")).toEqual(["ribbon", "shape", "appearance"]);
+    expect(sectionsOf("info")).toEqual(["topology"]);
+  });
+
+  test("the 3D view adds extrusion to Style and drops the 2D-only sections", () => {
+    expect(sectionsOf("style", "3d")).toEqual(["extrusion3d", "ribbon", "shape", "appearance"]);
+    expect(sectionsOf("design", "3d")).toEqual(["layers", "generate", "motifs", "mesh"]);
+  });
+});
+
+describe("View options", () => {
+  test("offer snapping and overlays in 2D, and only the theme in 3D", () => {
+    const ctx = createEditorContext(createInitialProject());
+    ctx.ui.getState().setGridSnapEnabled(true);
+    const flat = renderWithLiveState(ctx, createElement(ViewOptions, { ctx }));
+    for (const label of ["Vertex Snap", "Grid Spacing", "Mesh Overlay", "Fabrication Outlines", "Theme"]) {
+      expect(flat).toContain(label);
+    }
+    ctx.ui.getState().setViewMode("3d");
+    const solid = renderWithLiveState(ctx, createElement(ViewOptions, { ctx }));
+    expect(solid).not.toContain("Vertex Snap");
+    expect(solid).toMatch(/aria-pressed="true"[^>]*>Auto</);
+  });
+});
+
 describe("Inspector seam door controls", () => {
   test("appear beside Make Single Strand only when the project has seams", () => {
     const render = (project: ReturnType<typeof createInitialProject>) => {
       const ctx = createEditorContext(project);
-      ctx.ui.getState().setInspectorOpen(true);
-      return renderWithLiveState(ctx, createElement(Inspector, { ctx, fitToView: () => {} }));
+      return renderWithLiveState(ctx, createElement(TopologySection, { ctx }));
     };
     const plain = createInitialProject();
     const plainHtml = render(plain);

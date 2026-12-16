@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { isHistoryLocked, isStaging } from "../editor/index.ts";
+import { isHistoryLocked, isStaging, toggleEditedLayerMesh } from "../editor/index.ts";
 import type { EditorContext, EditorTool, EditorToolController } from "../editor/index.ts";
 
 export interface ShortcutTargetLike {
@@ -195,7 +195,7 @@ export function handleEditorKeyDown(
   }
 
   if (lowerKey === "m") {
-    ctx.ui.getState().toggleShowMeshOverlay();
+    toggleEditedLayerMesh(ctx);
     return true;
   }
   if (lowerKey === "g") {

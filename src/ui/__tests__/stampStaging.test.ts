@@ -6,7 +6,7 @@ import type { ProjectData } from "../../core/index.ts";
 import { cancelStampStaging, startCoonsStaging, startStampStaging } from "../../editor/index.ts";
 import type { EditorContext } from "../../editor/index.ts";
 import { makeGridContext } from "../../editor/tools/__tests__/toolTestFixtures.ts";
-import { ActionBar } from "../ActionBar.tsx";
+import { ActionBar, WorkspaceMenu } from "../ActionBar.tsx";
 import { Inspector } from "../Inspector.tsx";
 import { readActionStripState, resolveActionStrip, runActionStripAction } from "../actionStrip.ts";
 import { resolveStatusReadout, stageStampFile } from "../studioHelpers.ts";
@@ -75,7 +75,7 @@ describe("keyboard while a stamp is staged", () => {
     }
     expect(key("z", { ctrlKey: true })).toBe(true);
     expect(ctx.ui.getState().activeTool).toBe(ui.activeTool);
-    expect(ctx.ui.getState().showMeshOverlay).toBe(ui.showMeshOverlay);
+    expect(ctx.ui.getState().hiddenMeshLayers).toBe(ui.hiddenMeshLayers);
     expect(ctx.ui.getState().showGrid).toBe(ui.showGrid);
     expect(ctx.doc.getState().project.ribbon.ribbonWidth).toBe(7);
     expect(ctx.transient.getState().stampDraft).not.toBeNull();
@@ -220,9 +220,19 @@ describe("stamp controls", () => {
     expect(idle).not.toContain('aria-label="Stamp"');
   });
 
-  test("the action bar offers stamping from a file", () => {
-    const html = renderToStaticMarkup(createElement(ActionBar, { ctx: makeGridContext().ctx, fitToView: () => {} }));
-    expect(html).toContain('title="Stamp from file…"');
+  test("the workspace menu offers stamping from a file", () => {
+    const noop = () => {};
+    const html = renderToStaticMarkup(
+      createElement(WorkspaceMenu, {
+        onSave: noop,
+        onLoad: noop,
+        onStamp: noop,
+        onClear: noop,
+        onReset: noop,
+        onClose: noop,
+      }),
+    );
+    expect(html).toContain("<span>Stamp from file…</span>");
   });
 
   test("a file is staged, and an unreadable one only warns", async () => {

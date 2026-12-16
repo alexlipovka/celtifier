@@ -9,6 +9,8 @@ import {
   resolveBaseplateColor,
   triangleMeshToBufferGeometry,
 } from "./meshConversion.ts";
+import { NO_INSETS } from "../viewportInsets.ts";
+import type { ViewportInsets } from "../viewportInsets.ts";
 
 interface GeometryCacheKey {
   /** Layer, geometry version and the ribbon style fields that shape the solid, for each body in order. */
@@ -49,6 +51,7 @@ function sameGeometryKey(a: GeometryCacheKey | null, b: GeometryCacheKey): boole
 export class ThreeViewportController {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: EditorContext;
+  private readonly getInsets: () => ViewportInsets;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
@@ -80,11 +83,13 @@ export class ThreeViewportController {
   private rafId: number | null = null;
   private needsRender = true;
   private hasAutoFitted = false;
+  private cameraTouched = false;
   private disposed = false;
 
-  constructor(canvas: HTMLCanvasElement, ctx: EditorContext) {
+  constructor(canvas: HTMLCanvasElement, ctx: EditorContext, getInsets: () => ViewportInsets = () => NO_INSETS) {
     this.canvas = canvas;
     this.ctx = ctx;
+    this.getInsets = getInsets;
 
     this.renderer = new THREE.WebGLRenderer({
       canvas,
@@ -112,6 +117,7 @@ export class ThreeViewportController {
     this.controls.screenSpacePanning = true;
     this.controls.maxPolarAngle = Math.PI * 0.92;
     this.controls.addEventListener("change", this.handleControlsChange);
+    this.controls.addEventListener("start", this.handleControlsStart);
 
     this.hemiLight = new THREE.HemisphereLight(0xffffff, 0x64748b, 0.9);
     this.keyLight = new THREE.DirectionalLight(0xfffaf0, 1.55);
@@ -155,6 +161,10 @@ export class ThreeViewportController {
     this.scheduleRender();
   };
 
+  private readonly handleControlsStart = (): void => {
+    this.cameraTouched = true;
+  };
+
   /** Resize renderer and camera aspect ratio to match the canvas CSS box. */
   resize(): boolean {
     if (this.disposed) {
@@ -177,10 +187,22 @@ export class ThreeViewportController {
 
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(width, height, false);
-    this.camera.aspect = width / height;
-    this.camera.updateProjectionMatrix();
+    this.centerViewBetween(this.getInsets());
     this.needsRender = true;
     return true;
+  }
+
+  /** Shift the picture so the orbit target sits in the middle of the area `insets` leave uncovered. */
+  private centerViewBetween(insets: ViewportInsets): void {
+    const { x: width, y: height } = this.renderer.getSize(new THREE.Vector2());
+    this.camera.setViewOffset(
+      width,
+      height,
+      (insets.right - insets.left) / 2,
+      (insets.bottom - insets.top) / 2,
+      width,
+      height,
+    );
   }
 
   /** Sync 3D geometry, materials, theme background, and lighting from document & UI stores. */
@@ -375,6 +397,9 @@ export class ThreeViewportController {
     if (this.disposed) {
       return;
     }
+    this.cameraTouched = false;
+    const insets = this.getInsets();
+    this.centerViewBetween(insets);
 
     const b = this.currentBoundsYUp;
     if (!b) {
@@ -387,9 +412,10 @@ export class ThreeViewportController {
     }
 
     const targetY = b.height * 0.45;
-    const fovRad = THREE.MathUtils.degToRad(this.camera.fov);
-    const halfFovH = Math.atan(Math.tan(fovRad * 0.5) * Math.max(0.25, this.camera.aspect));
-    const minHalfFov = Math.max(0.1, Math.min(fovRad * 0.5, halfFovH));
+    const { x: width, y: height } = this.renderer.getSize(new THREE.Vector2());
+    const freeSize = Math.min(width - insets.left - insets.right, height - insets.top - insets.bottom);
+    const halfFovTan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov) * 0.5);
+    const minHalfFov = Math.max(0.1, Math.atan((halfFovTan * freeSize) / height));
     const dist = (b.radius / Math.sin(minHalfFov)) * 1.18;
 
     const dir = new THREE.Vector3(0.32, 0.72, 0.85).normalize();
@@ -398,6 +424,13 @@ export class ThreeViewportController {
     this.controls.update();
     this.needsRender = true;
     this.scheduleRender();
+  }
+
+  /** Fit again after the panels moved, unless the user has moved the camera since the last fit. */
+  refitIfUntouched(): void {
+    if (!this.cameraTouched) {
+      this.fitToView();
+    }
   }
 
   scheduleRender(): void {

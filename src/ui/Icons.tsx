@@ -1,5 +1,4 @@
 import type { SVGProps } from "react";
-import type { ThemePreference } from "../editor/index.ts";
 
 type IconProps = SVGProps<SVGSVGElement>;
 
@@ -156,51 +155,6 @@ export function FitIcon(props: IconProps) {
   );
 }
 
-export function ThemeSystemIcon(props: IconProps) {
-  return (
-    <SvgIcon {...props}>
-      <rect x="3" y="4" width="18" height="12" rx="2" />
-      <path d="M8 20h8" />
-      <path d="M12 16v4" />
-    </SvgIcon>
-  );
-}
-
-export function ThemeLightIcon(props: IconProps) {
-  return (
-    <SvgIcon {...props}>
-      <circle cx="12" cy="12" r="4" />
-      <path d="M12 2v2" />
-      <path d="M12 20v2" />
-      <path d="M4.93 4.93l1.41 1.41" />
-      <path d="M17.66 17.66l1.41 1.41" />
-      <path d="M2 12h2" />
-      <path d="M20 12h2" />
-      <path d="M6.34 17.66l-1.41 1.41" />
-      <path d="M19.07 4.93l-1.41 1.41" />
-    </SvgIcon>
-  );
-}
-
-export function ThemeDarkIcon(props: IconProps) {
-  return (
-    <SvgIcon {...props}>
-      <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-    </SvgIcon>
-  );
-}
-
-export function ThemeIcon({ preference, ...props }: IconProps & { readonly preference: ThemePreference }) {
-  switch (preference) {
-    case "system":
-      return <ThemeSystemIcon {...props} />;
-    case "light":
-      return <ThemeLightIcon {...props} />;
-    case "dark":
-      return <ThemeDarkIcon {...props} />;
-  }
-}
-
 export function SaveIcon(props: IconProps) {
   return (
     <SvgIcon {...props}>
@@ -312,6 +266,18 @@ export function CloseIcon(props: IconProps) {
     <SvgIcon {...props}>
       <path d="M18 6L6 18" />
       <path d="M6 6l12 12" />
+    </SvgIcon>
+  );
+}
+
+export function MeshIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M5 5h14v14H5zM12 5v14M5 12h14" strokeWidth="1.5" />
+      <circle cx="5" cy="5" r="1.8" fill="currentColor" />
+      <circle cx="19" cy="5" r="1.8" fill="currentColor" />
+      <circle cx="5" cy="19" r="1.8" fill="currentColor" />
+      <circle cx="19" cy="19" r="1.8" fill="currentColor" />
     </SvgIcon>
   );
 }

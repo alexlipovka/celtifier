@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { EditorContext } from "../../editor/index.ts";
 import { click, makeGridContext } from "../../editor/tools/__tests__/toolTestFixtures.ts";
 import { RibbonSection } from "../InspectorSections.tsx";
-import { ToolRail } from "../ToolRail.tsx";
+import { ModeBar } from "../ToolRail.tsx";
 
 /** Static rendering reads each store's initial state. */
 function liveContext(ctx: EditorContext): EditorContext {
@@ -19,13 +19,13 @@ describe("strand width controls", () => {
   test("the Width brush has a slider, and Reset widths shows once a strand has its own width", () => {
     const { ctx, controller } = makeGridContext();
     const ribbon = () => renderToStaticMarkup(createElement(RibbonSection, { ctx: liveContext(ctx) }));
-    const rail = () => renderToStaticMarkup(createElement(ToolRail, { ctx: liveContext(ctx), getToolController: () => controller }));
+    const modes = () => renderToStaticMarkup(createElement(ModeBar, { ctx: liveContext(ctx) }));
     expect(ribbon()).not.toContain("Reset widths");
-    expect(rail()).not.toContain("Width brush");
+    expect(modes()).not.toContain("Width brush");
 
     ctx.ui.getState().setActiveTool("strand");
     ctx.ui.getState().setStrandMode("width");
-    expect(rail()).toContain("Width brush");
+    expect(modes()).toContain("Width brush");
     click(controller, { x: 106, y: 56 });
     expect(ribbon()).toContain("Reset widths");
   });

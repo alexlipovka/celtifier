@@ -2,9 +2,11 @@ import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { EditorToolController } from "../editor/index.ts";
 import type { EditorContext, EditorTool } from "../editor/index.ts";
 import { Canvas2DRenderer, ViewportController } from "../renderers/canvas2d/index.ts";
+import { measureChromeInsets } from "./chromeInsets.ts";
 
 export interface CanvasViewportHandle {
   fitToView: () => void;
+  refitIfUntouched: () => void;
   getToolController: () => EditorToolController | null;
 }
 
@@ -45,6 +47,7 @@ export const CanvasViewport = forwardRef<CanvasViewportHandle, CanvasViewportPro
         fitToView: () => {
           viewportRef.current?.fitToView();
         },
+        refitIfUntouched: () => viewportRef.current?.refitIfUntouched(),
         getToolController: () => toolsRef.current,
       }),
       [],
@@ -58,7 +61,7 @@ export const CanvasViewport = forwardRef<CanvasViewportHandle, CanvasViewportPro
 
       const tools = new EditorToolController(ctx);
       const renderer = new Canvas2DRenderer(canvas, ctx);
-      const viewport = new ViewportController(canvas, ctx, tools);
+      const viewport = new ViewportController(canvas, ctx, tools, measureChromeInsets);
       toolsRef.current = tools;
       viewportRef.current = viewport;
 
@@ -91,6 +94,7 @@ export const CanvasViewport = forwardRef<CanvasViewportHandle, CanvasViewportPro
 
       onReadyRef.current?.({
         fitToView: () => viewport.fitToView(),
+        refitIfUntouched: () => viewport.refitIfUntouched(),
         getToolController: () => tools,
       });
 

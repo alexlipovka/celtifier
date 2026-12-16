@@ -3,6 +3,7 @@ import {
   createDocument,
   deserializeDocument,
   getEditedKnotLayer,
+  getKnotLayers,
   resolveProjectStyle,
   serializeDocument,
   withLayerProject,
@@ -17,6 +18,7 @@ import type { SymmetryConfig } from "./tools/symmetry.ts";
 import {
   sanitizeExtrusion3dPreferences,
   sanitizeGridSpacing,
+  INSPECTOR_TABS,
   sanitizeInspectorSections,
   sanitizeSnapRadius,
 } from "./uiStore.ts";
@@ -133,8 +135,8 @@ function parseUiPreferences(parsed: Record<string, unknown>): Partial<UiPreferen
   if (gridSpacing !== null) {
     prefs.gridSpacing = gridSpacing;
   }
-  if (typeof parsed.showMeshOverlay === "boolean") {
-    prefs.showMeshOverlay = parsed.showMeshOverlay;
+  if (Array.isArray(parsed.hiddenMeshLayers)) {
+    prefs.hiddenMeshLayers = parsed.hiddenMeshLayers.filter((id) => typeof id === "string");
   }
   if (typeof parsed.showGrid === "boolean") {
     prefs.showGrid = parsed.showGrid;
@@ -154,15 +156,13 @@ function parseUiPreferences(parsed: Record<string, unknown>): Partial<UiPreferen
   if (typeof parsed.inspectorOpen === "boolean") {
     prefs.inspectorOpen = parsed.inspectorOpen;
   }
+  const inspectorTab = INSPECTOR_TABS.find((tab) => tab === parsed.inspectorTab);
+  if (inspectorTab !== undefined) {
+    prefs.inspectorTab = inspectorTab;
+  }
   const inspectorSections = sanitizeInspectorSections(parsed.inspectorSections);
   if (inspectorSections !== null) {
     prefs.inspectorSections = inspectorSections;
-  }
-  if (typeof parsed.toolRailOpen === "boolean") {
-    prefs.toolRailOpen = parsed.toolRailOpen;
-  }
-  if (typeof parsed.actionBarOpen === "boolean") {
-    prefs.actionBarOpen = parsed.actionBarOpen;
   }
   const extrusion3d = sanitizeExtrusion3dPreferences(parsed.extrusion3d);
   if (extrusion3d !== null) {
@@ -216,6 +216,11 @@ export function loadWorkspace(storage: StorageAdapter | null): LoadedWorkspace {
       const { id, project } = getEditedKnotLayer(document);
       const style = resolveProjectStyle({ ...project.style, ...legacyStylePatch(prefsRecord) });
       document = withLayerProject(document, id, { ...project, style });
+    }
+    // Older preferences had one mesh switch for every layer.
+    if (prefsRecord.showMeshOverlay === false && uiPrefs.hiddenMeshLayers === undefined) {
+      const hiddenMeshLayers = getKnotLayers(document).map(({ id }) => id);
+      return loaded(document, { ...uiPrefs, hiddenMeshLayers }, null);
     }
     return loaded(document, uiPrefs, null);
   } catch (err) {
