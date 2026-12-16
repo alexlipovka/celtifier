@@ -214,7 +214,7 @@ The background colour is shared by the whole design.
 - **Ribbon Style**: Solid, Outlined, Double (a slit down the middle) or Interlaced (each edge of the ribbon weaves as its own thread).
 - **Outline Width**, **Outline Color**, **Inner Gap Ratio**, **Line Join** and **End Cap** refine the chosen style.
 - **Strand Colors**: a single colour, or a palette (Studio, Celtic, Parchment, Nordic and others) with one colour per strand. Pin a strand to give it its own colour.
-- **Ink** and **Background** set the canvas colours. **Reset to theme** restores them.
+- **Ink** and **Background** set the canvas colours. **Reset to theme** appears once you have changed one.
 
 ### Topology
 

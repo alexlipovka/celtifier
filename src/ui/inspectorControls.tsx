@@ -127,14 +127,27 @@ interface SegmentedProps<T extends string> {
   readonly columns?: number;
   /** Tooltip explaining the setting. */
   readonly hint?: string;
+  /** A picture above each label. */
+  readonly glyphs?: Readonly<Record<T, ReactNode>>;
+  /** Put the label beside the choices rather than above them. */
+  readonly inline?: boolean;
 }
 
-export function Segmented<T extends string>({ label, options, value, onChange, columns, hint }: SegmentedProps<T>) {
+export function Segmented<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+  columns,
+  hint,
+  glyphs,
+  inline = false,
+}: SegmentedProps<T>) {
   return (
-    <div className="studio-field-stack" title={hint}>
+    <div className={inline ? "studio-field-inline" : "studio-field-stack"} title={hint}>
       <span className="studio-field-label">{label}</span>
       <div
-        className="studio-segmented"
+        className={`studio-segmented${glyphs ? " has-glyphs" : ""}`}
         style={{ gridTemplateColumns: `repeat(${columns ?? options.length}, minmax(0, 1fr))` }}
         role="group"
         aria-label={label}
@@ -149,6 +162,7 @@ export function Segmented<T extends string>({ label, options, value, onChange, c
               aria-pressed={active}
               onClick={() => onChange(option.id)}
             >
+              {glyphs?.[option.id]}
               {option.label}
             </button>
           );

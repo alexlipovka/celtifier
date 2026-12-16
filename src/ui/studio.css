@@ -178,7 +178,7 @@
 }
 
 .studio-width-brush .studio-slider-row {
-  width: 190px;
+  width: 250px;
 }
 
 .studio-submode-label {
@@ -531,7 +531,7 @@
 .studio-section-content {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
 }
 
 .studio-grid-2 {
@@ -551,6 +551,13 @@
   display: flex;
   flex-direction: column;
   gap: 5px;
+}
+
+.studio-field-inline {
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
 }
 
 .studio-field-label {
@@ -580,16 +587,35 @@
 }
 
 .studio-slider-row {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr) minmax(42px, auto);
+  align-items: center;
+  gap: 8px;
+  min-height: 20px;
+  font-size: 12px;
+  line-height: 1.2;
 }
 
+/* The label and value sit either side of the slider that follows them. */
 .studio-slider-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 12px;
+  display: contents;
+}
+
+.studio-slider-header > :last-child {
+  grid-column: 3;
+  text-align: right;
+}
+
+/* Lines up with the Width slider it sets. */
+.studio-fit-width {
+  height: 22px;
+  margin: 0 50px 0 86px;
+  font-size: 11px;
+}
+
+.studio-slider-row .studio-range {
+  grid-row: 1;
+  grid-column: 2;
 }
 
 .studio-range {
@@ -606,6 +632,23 @@
   padding: 2px;
   border-radius: 7px;
   background: var(--studio-badge-bg);
+}
+
+.studio-segmented.has-glyphs .studio-seg-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  height: 43px;
+  padding: 0;
+  font-size: 10.5px;
+  letter-spacing: -0.01em;
+}
+
+.studio-glyph {
+  width: 26px;
+  height: 22px;
 }
 
 .studio-view-switch {
@@ -629,10 +672,11 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 4px 8px;
+  gap: 4px;
+  padding: 4px 6px;
   border-radius: 7px;
   border: 1px solid var(--studio-border);
-  font-size: 12px;
+  font-size: 11.5px;
   cursor: pointer;
 }
 
@@ -1102,6 +1146,11 @@ form.studio-motif-main {
 
   .studio-popover-export .studio-seg-btn {
     min-height: 44px;
+  }
+
+  .studio-segmented.has-glyphs .studio-seg-btn {
+    height: 52px;
+    font-size: 11px;
   }
 
   .studio-icon-btn {

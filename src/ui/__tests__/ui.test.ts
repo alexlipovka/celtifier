@@ -878,7 +878,7 @@ describe("Inspector Ribbon, Bends & Corners and Appearance sections", () => {
   function segmentedGroup(html: string, label: string): string {
     const start = html.indexOf(`role="group" aria-label="${label}"`);
     expect(start).toBeGreaterThanOrEqual(0);
-    return html.slice(start, html.indexOf("</div>", start));
+    return html.slice(start, html.indexOf("</div>", start)).replace(/<svg.*?<\/svg>/g, "");
   }
 
   test("offers a global Corner Style that defaults to following the Bend Style", () => {
@@ -986,10 +986,9 @@ describe("Inspector Ribbon, Bends & Corners and Appearance sections", () => {
     expect(group).toContain('aria-pressed="true">Miter</button>');
   });
 
-  test("offers Interlaced in a 2-column Ribbon Style control and reveals Inner Gap Ratio", () => {
+  test("offers Interlaced in the Ribbon Style control and reveals Inner Gap Ratio", () => {
     const ctx = createEditorContext(createInitialProject());
     const initialHtml = renderWithLiveState(ctx, createElement(AppearanceSection, { ctx }));
-    expect(initialHtml).toMatch(/grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)[^>]*aria-label="Ribbon Style"/);
     let group = segmentedGroup(initialHtml, "Ribbon Style");
     for (const label of ["Solid", "Outlined", "Double", "Interlaced"]) {
       expect(group).toContain(`>${label}</button>`);

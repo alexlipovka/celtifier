@@ -77,7 +77,6 @@ export const DEFAULT_INSPECTOR_SECTIONS: InspectorSections = {
 /** For a phone's bottom sheet: only what a task in progress needs starts expanded. */
 export const COMPACT_INSPECTOR_SECTIONS: InspectorSections = {
   ...DEFAULT_INSPECTOR_SECTIONS,
-  shape: false,
   appearance: false,
   symmetry: false,
   mesh: false,
