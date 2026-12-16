@@ -319,7 +319,7 @@ Switch to **3D** in the action bar. Drag to orbit, right-drag or `Shift`-drag to
 
 ## Install and offline use
 
-Celtifier installs as an app and works fully offline after the first visit, with 3D view, exports and this help included.
+Celtifier installs as an app and works fully offline after the first visit, with 3D view and exports included. This help needs a connection.
 
 - **iPad**: in Safari, use Share → Add to Home Screen.
 - **Chrome or Edge**: use the install button in the address bar.

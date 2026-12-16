@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "bun --hot src/index.ts",
     "build": "rm -rf dist && bun build ./src/index.html --outdir=dist --splitting --target=browser --minify --define process.env.NODE_ENV='\"production\"' --env='BUN_PUBLIC_*' && bun scripts/buildOffline.ts dist",
+    "build:help": "rm -rf dist-help && bun scripts/help/buildHelp.ts dist-help",
     "start": "NODE_ENV=production bun src/index.ts"
   },
   "dependencies": {
