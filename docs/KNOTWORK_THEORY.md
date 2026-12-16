@@ -12,7 +12,7 @@ The construction Celtifier uses was popularised by Christian Mercat and formalis
 
 Mercat describes the graph as a labyrinth: its edges are walls, and each edge has one door in the middle where two strands pass and cross. The result is always a set of closed strands, a knot or a link.
 
-![Three strokes of a triangle graph (blue) give the three crossings of a trefoil](./images/sketch-trefoil.png)
+![Three strokes of a triangle graph (blue) give the three crossings of a trefoil](./images/sketch-trefoil.webp)
 
 In knot theory this weave is the **medial graph** of the starting graph, with over/under information added at each of its vertices.
 
@@ -37,11 +37,11 @@ Celtifier stores the **dual** picture. Instead of the graph, it stores a mesh of
 | Edge contracted, its two ends merged | Interior edge in state **straight** |
 | The wall around a boxed motif | The mesh boundary, which is always wall |
 
-![Cross, Wall and Straight on a two-face mesh](./images/edge-states.png)
+![Cross, Wall and Straight on a two-face mesh](./images/edge-states.webp)
 
 A mesh is exactly what Mercat calls a **capsule**: a motif boxed in by a wall all the way round. That is why any mesh gives a closed, self-contained knot, and why meshes can be stamped side by side and joined later by opening doors in the shared wall.
 
-The Sketch tool accepts the graph itself and builds the enclosing mesh from the Voronoi cells of its junctions. Because a mesh edge there runs *across* the stroke, wall and straight swap meaning on sketched edges ([ADR 0001](./adr/0001-planar-graph-sketch.md)).
+The Sketch tool accepts the graph itself and builds the enclosing mesh from the Voronoi cells of its junctions. Because a mesh edge there runs *across* the stroke, wall and straight swap meaning on sketched edges.
 
 ### Solving the strands
 

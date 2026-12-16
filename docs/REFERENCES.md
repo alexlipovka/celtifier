@@ -101,9 +101,9 @@ None of these are cited in the papers above.
 | --- | --- | --- |
 | **Edwin Catmull and James Clark**, "Recursively generated B-spline surfaces on arbitrary topological meshes", *Computer-Aided Design*, 1978 | Unverified | Subdivision |
 | **Steven A. Coons**, "Surfaces for Computer-Aided Design of Space Forms", MIT, 1967 | Unverified | The Coons Patch generator |
-| **Angus Johnson**, Clipper2 polygon clipping and offsetting library; `clipper2-ts` port | `package.json` | Fabrication outlines |
-| `delaunator` (Mapbox) | `package.json` | Delaunay triangulation for the Image generator's Dots and Stipple styles |
-| `three.js` | `package.json` | The 3D view and GLB export |
+| **Angus Johnson**, Clipper2 polygon clipping and offsetting library; `clipper2-ts` port | Library in use | Fabrication outlines |
+| `delaunator` (Mapbox) | Library in use | Delaunay triangulation for the Image generator's Dots and Stipple styles |
+| `three.js` | Library in use | The 3D view and GLB export |
 
 ## Dithering and stippling
 

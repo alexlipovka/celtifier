@@ -10,7 +10,7 @@ A Celtifier design is a **mesh** of polygon faces. The knot is not drawn by hand
 2. Each interior edge has a **state** that says what the two strands do there.
 3. Every boundary edge is a wall, so strands always turn back at the outline.
 
-![The three edge states on a two-face mesh](./images/edge-states.png)
+![The three edge states on a two-face mesh](./images/edge-states.webp)
 
 | State | Overlay colour | What strands do |
 | --- | --- | --- |
@@ -22,13 +22,13 @@ Everything else, such as ribbon width, corner shapes, colours and 3D height, is 
 
 ## The screen
 
-![Breakline tool active, with the mesh overlay on](./images/breakline-mesh.png)
+![Breakline tool active, with the mesh overlay on](./images/breakline-mesh.webp)
 
 | Area | Where | What it holds |
 | --- | --- | --- |
 | **Tool rail** | Top left | The nine tools, each with its shortcut key |
 | **Mode pill** | Below the tool rail | The active tool's modes and brush settings |
-| **Action bar** | Top right | 2D / 3D switch, undo, redo, Fit, Theme, Save, Load, Stamp, Export, Clear, More (Reset) |
+| **Action bar** | Top right | 2D / 3D switch, undo, redo, Fit, Theme, Save, Load, Stamp, Export, Clear, More (Reset, Help) |
 | **Inspector** | Right | Collapsible sections for generating, styling and analysing the knot |
 | **Status pill** | Bottom centre | Zoom, the knot's name or crossing count, and a hint for the current tool |
 | **Canvas** | Everything else | The knot, with the mesh overlay and grid on top |
@@ -60,7 +60,7 @@ After you use a pen on the canvas, the pen edits and fingers only navigate, so a
 
 Open **Generate** in the inspector, pick a pattern, set its numbers and press **Generate**. That replaces what is on the canvas. **Add** places the pattern as a stamp instead: move, rotate or scale it beside your design, or onto its edge to weld it, then apply.
 
-![The eight generators](./images/generators.png)
+![The eight generators](./images/generators.webp)
 
 | Pattern | What it makes | Main controls |
 | --- | --- | --- |
@@ -80,7 +80,7 @@ Coons Patch opens a staging step where you drag the boundary curves before apply
 
 The **Sketch** tool (`S`) works the other way round. You draw the *graph* and each straight stroke becomes one crossing. This is how Celtic knots are taught on paper: three strokes in a triangle make a trefoil.
 
-![A triangle sketched with three Line strokes becomes a trefoil](./images/sketch-trefoil.png)
+![A triangle sketched with three Line strokes becomes a trefoil](./images/sketch-trefoil.webp)
 
 - **Freehand** follows your stroke, **Line** draws straight strokes, **Erase** removes them.
 - A freehand stroke that bends gets a crossing at every cell it passes through, so nothing on it starts out as Straight.
@@ -90,7 +90,7 @@ The **Sketch** tool (`S`) works the other way round. You draw the *graph* and ea
 - Sketching adds to what is on the canvas: a mesh you built another way stays where it is, and the sketch grows beside it. A stroke that would overlap that mesh is refused, so use **Clear** or Delete Face to make room.
 - If you then move the sketch's vertices, change its faces or subdivide, it becomes an ordinary mesh. The next stroke starts a new sketch beside it. Undo brings the old one back.
 
-On a sketched edge, **Wall** means the strands ignore that stroke and **Straight** means they run along it. [ADR 0001](./adr/0001-planar-graph-sketch.md) explains why.
+On a sketched edge, **Wall** means the strands ignore that stroke and **Straight** means they run along it. [Knotwork theory](./KNOTWORK_THEORY.md#2-how-celtifier-represents-it) explains why.
 
 ### 3. Draw faces by hand
 
@@ -100,7 +100,7 @@ The **Draw** tool (`D`) adds faces one at a time, as **Quad** or free **Polygon*
 
 | Tool | Key | Modes | Use it to |
 | --- | --- | --- | --- |
-| Select | `V` | | Drag vertices; dropping one onto another merges them, and onto the other end of an edge collapses that edge. Click a vertex to select it, or drag a box over empty space to select several, then drag any one of them to move them all; `Shift` adds a box or toggles one vertex, `Esc` or a click on empty space deselects. `Delete` removes the faces whose corners are all selected, and removes each other selected vertex: the faces around it merge into one, or are removed when they cannot merge into a strictly convex face. Click a strand to pin it, which shows its colour swatch in the inspector. With symmetry on, move the symmetry gizmo |
+| Select | `V` | | Move, merge and delete vertices; pin a strand; move the symmetry gizmo |
 | Draw | `D` | Quad, Polygon | Add faces |
 | Sketch | `S` | Freehand, Line, Erase | Draw a graph whose strokes become crossings |
 | Breakline | `B` | Toggle, Wall, Cross, Straight, Flip | Set edge states, or flip which strand goes over |
@@ -109,6 +109,14 @@ The **Draw** tool (`D`) adds faces one at a time, as **Quad** or free **Polygon*
 | Delete Face | `X` | | Remove faces |
 | Extrude | `E` | Lock to normal | Pull new faces out of a boundary edge |
 | Pan | `H` | | Move the view |
+
+### Select
+
+- Drag a vertex to move it. Dropping it onto another vertex merges them, and dropping it onto the other end of an edge collapses that edge.
+- Click a vertex to select it, or drag a box over empty space to select several, then drag any one of them to move them all. `Shift` adds a box or toggles one vertex. `Esc` or a click on empty space deselects.
+- `Delete` removes the faces whose corners are all selected, and removes each other selected vertex: the faces around it merge into one, or are removed when they cannot merge into a strictly convex face.
+- Click a strand to pin it, which shows its colour swatch in the inspector.
+- With symmetry on, drag the symmetry gizmo to move it.
 
 ### Breakline
 
@@ -133,9 +141,9 @@ A strand turns back in two kinds of place, and each has its own style:
 
 Set either for the whole project in **Bends & Corners**, or paint individual ones with the Shape tool. The **Default** brush clears a painted override. **Reset shapes** in that section clears every painted style and puts every moved turn back; it is there whenever there is something to clear.
 
-![Bend styles](./images/bend-styles.png)
+![Bend styles](./images/bend-styles.webp)
 
-![Corner styles](./images/corner-styles.png)
+![Corner styles](./images/corner-styles.webp)
 
 **Cat's Ear** sharpens only the outer outline of the ribbon. **Ear Reach** sets how far its tip reaches toward the vertex.
 
@@ -147,7 +155,7 @@ Set either for the whole project in **Bends & Corners**, or paint individual one
 - `Esc` cancels a drag. Double-click or double-tap a handle to put its turn back.
 - With symmetry on, matching turns move and reset together, and a turn that mirrors onto itself stays on the axis.
 
-A moved turn stays where you put it when you change the ribbon width or its Bend style, and it follows its edge when the mesh is moved, rotated or scaled. Painting **Default** clears the style but not the position. A moved turn is cleared when its wall becomes a crossing or straight, when its edge is cut, when the mesh is subdivided, and by the next Sketch stroke. Stamping, welding, capsules and vertex merges keep it.
+A moved turn stays where you put it when you change the ribbon width or its Bend style, and it follows its edge when the mesh is moved, rotated or scaled. Painting **Default** clears the style but not the position. A moved turn is cleared when its wall becomes a crossing or straight, when its edge is cut, when the mesh is subdivided, and by the next Sketch stroke. Stamping, welding, motifs and vertex merges keep it.
 
 ## The inspector
 
@@ -188,11 +196,11 @@ The background colour is shared by the whole design.
 | Strand Style | **Curved**, or **Straight** with strands that run straight until they change direction |
 | Reset widths | Clears every painted strand width |
 
-![Curved and Straight strand styles on a hexagonal mesh](./images/strand-styles.png)
+![Curved and Straight strand styles on a hexagonal mesh](./images/strand-styles.webp)
 
 ### Appearance
 
-![Ribbon styles](./images/ribbon-styles.png)
+![Ribbon styles](./images/ribbon-styles.webp)
 
 - **Ribbon Style**: Solid, Outlined, Double (a slit down the middle) or Interlaced (each edge of the ribbon weaves as its own thread).
 - **Outline Width**, **Outline Color**, **Inner Gap Ratio**, **Line Join** and **End Cap** refine the chosen style.
@@ -242,7 +250,7 @@ Welded edges become **seams** and start as walls, so each piece keeps its own kn
 
 ## 3D view
 
-![The 3D view with a Dome profile and a Circle baseplate](./images/view-3d.png)
+![The 3D view with a Dome profile and a Circle baseplate](./images/view-3d.webp)
 
 Switch to **3D** in the action bar. Drag to orbit, right-drag or `Shift`-drag to pan, scroll to zoom.
 
@@ -258,7 +266,7 @@ Switch to **3D** in the action bar. Drag to orbit, right-drag or `Shift`-drag to
 
 ## Saving and exporting
 
-![The Export popover on the Fabrication SVG tab](./images/export-fabrication.png)
+![The Export popover on the Fabrication SVG tab](./images/export-fabrication.webp)
 
 | Output | Where | Use |
 | --- | --- | --- |
@@ -283,4 +291,17 @@ Switch to **3D** in the action bar. Drag to orbit, right-drag or `Shift`-drag to
 
 ## Install and offline use
 
-The published site installs as an app and works offline after the first visit. On iPad use Safari's Share → Add to Home Screen. In Chrome or Edge use the install button in the address bar. The [project README](../README.md) has the details on storage and updates.
+Celtifier installs as an app and works fully offline after the first visit, with 3D view, exports and this help included.
+
+- **iPad**: in Safari, use Share → Add to Home Screen.
+- **Chrome or Edge**: use the install button in the address bar.
+
+### Where your work is kept
+
+Your project, preferences and motifs are stored in the browser, on your device. They do not sync between browsers or devices, and clearing the browser's site data deletes them, so save a Project JSON of anything you want to keep.
+
+On iPad the installed app keeps its own storage, apart from Safari's. To bring a project over, use **Save** in Safari and **Load** in the app. Motifs do not carry over by themselves: save each one's design as a project file and add it to **Motifs** in the app.
+
+### Updates
+
+A new version downloads in the background and offers a **Reload**. Reloading keeps the project but clears the undo history. If you don't reload, the new version starts once every Celtifier window is closed.

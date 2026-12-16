@@ -1,6 +1,7 @@
-/** Add what `bun build` leaves out: the manifest's icons, the third-party licenses and the offline worker. */
+/** Add what `bun build` leaves out: the manifest's icons, the help pages, the third-party licenses and the offline worker. */
 import { join } from "node:path";
 import type { Release } from "../src/pwa/offlineWorker.ts";
+import { renderHelp } from "./help/renderHelp.ts";
 import { thirdPartyNotices } from "./thirdPartyNotices.ts";
 
 const dist = process.argv[2];
@@ -16,6 +17,10 @@ for (const icon of manifest.icons) {
 }
 
 await Bun.write(join(dist, "licenses.txt"), await thirdPartyNotices(join(import.meta.dir, "..")));
+
+for (const [path, content] of await renderHelp()) {
+  await Bun.write(join(dist, "help", path), content);
+}
 
 const files = [...new Bun.Glob("**/*").scanSync(dist)].filter((f) => f !== "sw.js").sort();
 const hash = new Bun.CryptoHasher("sha256");
