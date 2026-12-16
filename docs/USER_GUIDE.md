@@ -29,14 +29,14 @@ Everything else, such as ribbon width, corner shapes, colours and 3D height, is 
 | **Tool rail** | Top left | The nine tools, each with its shortcut key |
 | **Mode pill** | Below the tool rail | The active tool's modes and brush settings |
 | **Action bar** | Top right | 2D / 3D switch, undo, redo, Fit, Theme, Save, Load, Stamp, Export, Clear, More (Reset, Help) |
-| **Inspector** | Right | Collapsible sections for generating, styling and analysing the knot |
+| **Inspector** | Right | Three tabs: **Design**, **Style** and **Info** |
 | **Status pill** | Bottom centre | Zoom, the knot's name or crossing count, and a hint for the current tool |
 | **Canvas** | Everything else | The knot, with the mesh overlay and grid on top |
 
 Things worth knowing:
 
 - The tool rail, action bar and inspector each collapse with their chevron. On a narrow screen the bars stack, and the inspector becomes a bottom sheet.
-- Every inspector section collapses and remembers its state.
+- The inspector remembers its tab, and which of its sections you collapsed.
 - The status pill always says what the current tool expects. Warnings appear above it and can be dismissed.
 - The project and your preferences save themselves in the browser. **Clear** empties the canvas and can be undone. **Reset**, in the More menu, brings back the starting pattern and forgets the undo history.
 - Undo and redo cover every change to the project. They do not cover the view, the theme or the motif library.
@@ -49,8 +49,8 @@ Things worth knowing:
 | Zoom | Scroll wheel | Pinch |
 | Fit the design to the view | `F` or **Fit** | **Fit** |
 | Undo / redo | `Ctrl/Cmd+Z` / `Ctrl/Cmd+Shift+Z` or `Ctrl/Cmd+Y` | Two-finger tap / three-finger tap |
-| Mesh overlay on or off | `M` | Inspector → Snapping & Overlays |
-| Grid on or off | `G` | Inspector → Snapping & Overlays |
+| Mesh overlay on or off | `M` | Inspector → Design → Snapping & Overlays |
+| Grid on or off | `G` | Inspector → Design → Snapping & Overlays |
 
 After you use a pen on the canvas, the pen edits and fingers only navigate, so a resting palm is ignored. Turn on **Finger drawing** under the tool rail to edit with fingers again.
 
@@ -159,10 +159,13 @@ A moved turn stays where you put it when you change the ribbon width or its Bend
 
 ## The inspector
 
-### Header
+| Tab | Sections |
+| --- | --- |
+| **Design** | Layers, Generate, Motifs, Symmetry, Mesh, Snapping & Overlays, and Stamp while you place one |
+| **Style** | Ribbon, Bends & Corners, Appearance, and 3D Extrusion in the 3D view |
+| **Info** | Topology |
 
-- **Make Single Strand** flips edges until the knot is one continuous strand.
-- **Open doors** and **Close doors** appear when the project has welded seams. They join the stamped pieces through their seams, or wall the seams up again.
+Picking the Shape tool or the 3D view opens **Style**, and placing a stamp opens **Design**.
 
 ### Layers
 
@@ -221,9 +224,14 @@ A live readout of the knot as mathematics:
 
 - **Tait Graph** overlays the graph the knot is built on.
 - **Highlight Redundant Crossings** marks crossings that a twist or a poke would remove.
-- **Subdivide (Catmull-Clark)** splits every face into quads. **Boundary** chooses whether the outline keeps its corners or is smoothed.
+- **Make Single Strand** flips edges until the knot is one continuous strand.
+- **Open doors** and **Close doors** appear when the project has welded seams. They join the stamped pieces through their seams, or wall the seams up again.
 
 Identification is skipped when more than 16 crossings remain after reduction, and is unavailable for open tangles and overlapping links.
+
+### Mesh
+
+**Subdivide (Catmull-Clark)** splits every face into quads. **Boundary** chooses whether the outline keeps its corners or is smoothed.
 
 ### Symmetry
 

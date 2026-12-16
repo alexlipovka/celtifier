@@ -41,6 +41,9 @@ export type CornerBrushStyle = "default" | CornerStyle;
 /** Corner (vertex corner) brush style; `"default"` clears the override so the vertex follows the global style. */
 export type VertexCornerBrushStyle = "default" | VertexCornerStyle;
 
+export const INSPECTOR_TABS = ["design", "style", "info"] as const;
+export type InspectorTab = (typeof INSPECTOR_TABS)[number];
+
 export const INSPECTOR_SECTION_IDS = [
   "layers",
   "extrusion3d",
@@ -52,6 +55,7 @@ export const INSPECTOR_SECTION_IDS = [
   "appearance",
   "topology",
   "symmetry",
+  "mesh",
   "snapping",
 ] as const;
 export type InspectorSectionId = (typeof INSPECTOR_SECTION_IDS)[number];
@@ -68,6 +72,7 @@ export const DEFAULT_INSPECTOR_SECTIONS: InspectorSections = {
   appearance: true,
   topology: true,
   symmetry: true,
+  mesh: true,
   snapping: true,
 };
 
@@ -76,8 +81,8 @@ export const COMPACT_INSPECTOR_SECTIONS: InspectorSections = {
   ...DEFAULT_INSPECTOR_SECTIONS,
   shape: false,
   appearance: false,
-  topology: false,
   symmetry: false,
+  mesh: false,
   snapping: false,
 };
 
@@ -172,6 +177,7 @@ export interface UiPreferences {
   readonly showTaitGraph: boolean;
   readonly showRedundantCrossings: boolean;
   readonly inspectorOpen: boolean;
+  readonly inspectorTab: InspectorTab;
   readonly inspectorSections: InspectorSections;
   readonly toolRailOpen: boolean;
   readonly actionBarOpen: boolean;
@@ -235,6 +241,7 @@ export interface UiStoreState extends UiPreferences {
   toggleShowRedundantCrossings: () => void;
   setInspectorOpen: (open: boolean) => void;
   toggleInspectorOpen: () => void;
+  setInspectorTab: (tab: InspectorTab) => void;
   setInspectorSections: (sections: InspectorSections) => void;
   setInspectorSectionOpen: (id: InspectorSectionId, open: boolean) => void;
   setToolRailOpen: (open: boolean) => void;
@@ -362,6 +369,7 @@ export function createUiStore() {
     showTaitGraph: false,
     showRedundantCrossings: false,
     inspectorOpen: true,
+    inspectorTab: "design",
     inspectorSections: DEFAULT_INSPECTOR_SECTIONS,
     toolRailOpen: true,
     actionBarOpen: true,
@@ -412,6 +420,7 @@ export function createUiStore() {
       set((state) => ({ showRedundantCrossings: !state.showRedundantCrossings })),
     setInspectorOpen: (inspectorOpen) => set({ inspectorOpen }),
     toggleInspectorOpen: () => set((state) => ({ inspectorOpen: !state.inspectorOpen })),
+    setInspectorTab: (inspectorTab) => set({ inspectorTab }),
     setInspectorSections: (inspectorSections) => set({ inspectorSections }),
     setInspectorSectionOpen: (id, open) =>
       set((state) => ({ inspectorSections: { ...state.inspectorSections, [id]: open } })),
@@ -463,6 +472,7 @@ export function createUiStore() {
         showTaitGraph: s.showTaitGraph,
         showRedundantCrossings: s.showRedundantCrossings,
         inspectorOpen: s.inspectorOpen,
+        inspectorTab: s.inspectorTab,
         inspectorSections: s.inspectorSections,
         toolRailOpen: s.toolRailOpen,
         actionBarOpen: s.actionBarOpen,
@@ -492,6 +502,7 @@ export function createUiStore() {
         next.showRedundantCrossings = prefs.showRedundantCrossings;
       }
       if (prefs.inspectorOpen !== undefined) next.inspectorOpen = prefs.inspectorOpen;
+      if (prefs.inspectorTab !== undefined) next.inspectorTab = prefs.inspectorTab;
       if (prefs.inspectorSections !== undefined) next.inspectorSections = prefs.inspectorSections;
       if (prefs.toolRailOpen !== undefined) next.toolRailOpen = prefs.toolRailOpen;
       if (prefs.actionBarOpen !== undefined) next.actionBarOpen = prefs.actionBarOpen;

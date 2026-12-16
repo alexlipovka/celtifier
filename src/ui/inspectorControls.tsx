@@ -20,7 +20,7 @@ interface InspectorSectionProps {
 export function InspectorSection({ ctx, id, title, summary, children }: InspectorSectionProps) {
   const open = useStore(ctx.ui, (s) => s.inspectorSections[id]);
   return (
-    <section className="studio-section" aria-label={title}>
+    <section className="studio-section" aria-label={title} data-section={id}>
       <button
         type="button"
         className="studio-section-toggle"

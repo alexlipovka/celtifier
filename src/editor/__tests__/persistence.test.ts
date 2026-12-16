@@ -77,6 +77,7 @@ describe("persistence - loadWorkspace", () => {
         showMeshOverlay: false,
         showGrid: false,
         inspectorOpen: false,
+        inspectorTab: "style",
         inspectorSections: { topology: false },
         toolRailOpen: false,
         actionBarOpen: "yes",
@@ -99,6 +100,7 @@ describe("persistence - loadWorkspace", () => {
       showMeshOverlay: false,
       showGrid: false,
       inspectorOpen: false,
+      inspectorTab: "style",
       inspectorSections: { ...DEFAULT_INSPECTOR_SECTIONS, topology: false },
       toolRailOpen: false,
     });

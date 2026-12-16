@@ -24,7 +24,7 @@ import {
   withProjectSeams,
   withProjectVertexCornerOverride,
 } from "../../editor/index.ts";
-import type { EditorContext } from "../../editor/index.ts";
+import type { EditorContext, InspectorTab } from "../../editor/index.ts";
 import { createInitialProject } from "../../editor/pipeline.ts";
 import {
   EXPORT_TABS,
@@ -1065,8 +1065,6 @@ describe("Inspector TopologySection", () => {
     expect(trefoilHtml).toContain("studio-math");
     expect(trefoilHtml).toContain("Tait Graph");
     expect(trefoilHtml).toContain("Highlight Redundant Crossings");
-    expect(trefoilHtml).toContain("Boundary");
-    expect(trefoilHtml).toContain("Subdivide (Catmull-Clark)");
 
     // 2. Reduced crossings + non-alternating + Unknot (0_1) + V(t)=1 + redundant crossing count
     const unknotMesh = generateMatrixMesh({ rows: 2, cols: 2, width: 100, height: 100 });
@@ -1120,12 +1118,34 @@ describe("Inspector TopologySection", () => {
   });
 });
 
+describe("Inspector tabs", () => {
+  const sectionsOf = (tab: InspectorTab, viewMode: "2d" | "3d" = "2d"): string[] => {
+    const ctx = createEditorContext(createInitialProject());
+    ctx.ui.getState().setInspectorTab(tab);
+    ctx.ui.getState().setViewMode(viewMode);
+    const html = renderWithLiveState(ctx, createElement(Inspector, { ctx, fitToView: () => {} }));
+    expect(html).toContain(`aria-labelledby="studio-inspector-tab-${tab}"`);
+    expect(html.match(/aria-selected="true"/g)).toHaveLength(1);
+    return [...html.matchAll(/data-section="(\w+)"/g)].map((m) => m[1]!);
+  };
+
+  test("each tab shows only its own sections", () => {
+    expect(sectionsOf("design")).toEqual(["layers", "generate", "motifs", "symmetry", "mesh", "snapping"]);
+    expect(sectionsOf("style")).toEqual(["ribbon", "shape", "appearance"]);
+    expect(sectionsOf("info")).toEqual(["topology"]);
+  });
+
+  test("the 3D view adds extrusion to Style and drops the 2D-only sections", () => {
+    expect(sectionsOf("style", "3d")).toEqual(["extrusion3d", "ribbon", "shape", "appearance"]);
+    expect(sectionsOf("design", "3d")).toEqual(["layers", "generate", "motifs", "mesh"]);
+  });
+});
+
 describe("Inspector seam door controls", () => {
   test("appear beside Make Single Strand only when the project has seams", () => {
     const render = (project: ReturnType<typeof createInitialProject>) => {
       const ctx = createEditorContext(project);
-      ctx.ui.getState().setInspectorOpen(true);
-      return renderWithLiveState(ctx, createElement(Inspector, { ctx, fitToView: () => {} }));
+      return renderWithLiveState(ctx, createElement(TopologySection, { ctx }));
     };
     const plain = createInitialProject();
     const plainHtml = render(plain);

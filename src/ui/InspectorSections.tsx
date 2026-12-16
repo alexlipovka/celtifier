@@ -48,11 +48,16 @@ import {
   END_CAP_OPTIONS,
 } from "./cornerStyleOptions.ts";
 import {
+  canMakeSingleStrand,
   centerSymmetryOnMesh,
+  closeSeamDoors,
   countShapeOverrides,
   findStrandIndex,
   fitRibbonWidthToMesh,
   hasCatsEars,
+  hasSeams,
+  makeSingleStrand,
+  openSeamDoors,
   subdivideMesh,
 } from "./inspectorActions.ts";
 import {
@@ -458,11 +463,12 @@ function renderTopologyClassification(invariants: KnotInvariants, linksOverlap: 
 }
 
 export function TopologySection({ ctx }: SectionProps) {
-  const [boundaryMode, setBoundaryMode] = useState<SubdivisionBoundaryMode>("pinCorners");
   const invariants = useStore(ctx.doc, (s) => s.getDerived().invariants);
   const linksOverlap = useStore(ctx.doc, (s) => s.getDerived().linkOverlaps.length > 0);
   const showTaitGraph = useStore(ctx.ui, (s) => s.showTaitGraph);
   const showRedundantCrossings = useStore(ctx.ui, (s) => s.showRedundantCrossings);
+  const singleStrandAvailable = useStore(ctx.doc, (s) => canMakeSingleStrand(s.getDerived()));
+  const seamDoorsAvailable = useStore(ctx.doc, (s) => hasSeams(s.project));
 
   const redundantCount = invariants.redundantCrossings.length;
   const isOpenTangle = invariants.openStrandCount > 0;
@@ -521,6 +527,36 @@ export function TopologySection({ ctx }: SectionProps) {
           )}
         </div>
 
+        <button
+          type="button"
+          className="studio-btn studio-btn-subtle studio-btn-block"
+          disabled={!singleStrandAvailable}
+          title="Flip edges until the knot is one continuous strand"
+          onClick={() => makeSingleStrand(ctx)}
+        >
+          Make Single Strand
+        </button>
+        {seamDoorsAvailable && (
+          <div className="studio-grid-2">
+            <button
+              type="button"
+              className="studio-btn studio-btn-subtle"
+              title="Open welded seams until the joined pieces share one strand"
+              onClick={() => openSeamDoors(ctx)}
+            >
+              Open doors
+            </button>
+            <button
+              type="button"
+              className="studio-btn studio-btn-subtle"
+              title="Turn every welded seam back into a wall"
+              onClick={() => closeSeamDoors(ctx)}
+            >
+              Close doors
+            </button>
+          </div>
+        )}
+
         <label className="studio-switch-row">
           <span>Tait Graph</span>
           <input
@@ -542,7 +578,16 @@ export function TopologySection({ ctx }: SectionProps) {
             onChange={(e) => ctx.ui.getState().setShowRedundantCrossings(e.target.checked)}
           />
         </label>
+      </>
+    </InspectorSection>
+  );
+}
 
+export function MeshSection({ ctx }: SectionProps) {
+  const [boundaryMode, setBoundaryMode] = useState<SubdivisionBoundaryMode>("pinCorners");
+  return (
+    <InspectorSection ctx={ctx} id="mesh" title="Mesh">
+      <>
         <Segmented label="Boundary" options={BOUNDARY_OPTIONS} value={boundaryMode} onChange={setBoundaryMode} />
         <button
           type="button"

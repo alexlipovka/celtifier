@@ -296,6 +296,7 @@ describe("inspector sections", () => {
     expect(ui.getState().inspectorSections).toEqual(DEFAULT_INSPECTOR_SECTIONS);
     ui.getState().setInspectorSectionOpen("generate", true);
     ui.getState().setInspectorSectionOpen("topology", false);
+    ui.getState().setInspectorTab("info");
     const prefs = ui.getState().extractUiPreferences();
     expect(prefs.inspectorSections).toEqual({ ...DEFAULT_INSPECTOR_SECTIONS, generate: true, topology: false });
 
@@ -303,6 +304,7 @@ describe("inspector sections", () => {
     other.getState().applyUiPreferences(prefs);
     expect(other.getState().inspectorSections.generate).toBe(true);
     expect(other.getState().inspectorSections.topology).toBe(false);
+    expect(other.getState().inspectorTab).toBe("info");
   });
 
   test("saved states are read over the defaults, ignoring unknown sections and wrong types", () => {

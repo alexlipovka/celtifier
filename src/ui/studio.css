@@ -145,6 +145,7 @@
 .studio-pill-btn,
 .studio-seg-btn,
 .studio-section-toggle,
+.studio-tab,
 .studio-warning-close {
   appearance: none;
   border: 1px solid transparent;
@@ -254,6 +255,7 @@
 .studio-pill-btn:focus-visible,
 .studio-seg-btn:focus-visible,
 .studio-section-toggle:focus-visible,
+.studio-tab:focus-visible,
 .studio-warning-close:focus-visible,
 .studio-input:focus-visible,
 .studio-select:focus-visible,
@@ -380,23 +382,30 @@
 .studio-inspector-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 8px 10px 8px 12px;
+  padding: 0 6px;
   border-bottom: 1px solid var(--studio-border);
   flex-shrink: 0;
 }
 
-.studio-inspector-title-group {
+.studio-inspector-tabs {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 8px;
+  flex: 1;
 }
 
-.studio-inspector-title {
+.studio-tab {
+  flex: 1;
+  height: 38px;
+  margin-bottom: -1px;
+  padding: 0;
+  border-bottom: 2px solid transparent;
   font-size: 12.5px;
-  font-weight: 700;
-  letter-spacing: 0.01em;
+  font-weight: 600;
+  color: var(--studio-text-muted);
+}
+
+.studio-tab.is-active {
+  border-bottom-color: var(--studio-accent);
+  color: var(--studio-text);
 }
 
 .studio-badge {
@@ -1059,6 +1068,10 @@ form.studio-motif-main {
 
   .studio-icon-btn {
     width: 44px;
+  }
+
+  .studio-tab {
+    height: 44px;
   }
 
   .studio-section-toggle {
