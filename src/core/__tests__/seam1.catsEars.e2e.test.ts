@@ -73,6 +73,20 @@ function fabricate(geometry: KnotGeometry, ribbonStyle: RibbonStyle, role?: stri
 const holds = ({ outer, holes }: FabricationPolygon, p: Vec2): boolean =>
   pointInPolygon(p, outer) && !holes.some((hole) => pointInPolygon(p, hole));
 
+/** Whether any of `polygons` holds a point. For many points: a polygon whose box misses the point is not looked at. */
+function coverage(polygons: readonly FabricationPolygon[]): (p: Vec2) => boolean {
+  const boxed = polygons.map((polygon) => {
+    const xs = polygon.outer.map(({ x }) => x);
+    const ys = polygon.outer.map(({ y }) => y);
+    return { polygon, minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+  });
+  return (p) =>
+    boxed.some(
+      ({ polygon, minX, maxX, minY, maxY }) =>
+        p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY && holds(polygon, p),
+    );
+}
+
 describe("trefoil with cat's ears (Kaplan & Cohen Fig. 4b)", () => {
   test("has a sharp outer tip at each lobe, while the rest of the ribbon is that of round corners", () => {
     expect(topology.strands).toHaveLength(1);
@@ -92,10 +106,11 @@ describe("trefoil with cat's ears (Kaplan & Cohen Fig. 4b)", () => {
     }
 
     // Nothing is taken away, and all that is added lies between a lobe's round outline and its vertex.
+    const [inPlain, inSharp] = [coverage(plain), coverage(sharp)];
     for (let x = -80; x <= 152; x += 1.5) {
       for (let y = -135; y <= 135; y += 1.5) {
         const p = { x: x + 0.013, y: y + 0.017 };
-        const [before, after] = [plain, sharp].map((polygons) => polygons.some((polygon) => holds(polygon, p)));
+        const [before, after] = [inPlain(p), inSharp(p)];
         if (before) expect(after).toBe(true);
         else if (after) {
           const lobe = lobes.reduce((best, l) => (dist(l, p) < dist(best, p) ? l : best));

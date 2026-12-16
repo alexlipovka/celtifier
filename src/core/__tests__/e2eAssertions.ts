@@ -1,7 +1,9 @@
 import { expect } from "bun:test";
 import { ClipType, Clipper64, FillRule, PathType } from "clipper2-ts";
 import { computeTriangleMeshSignedVolume, isSelfIntersectingPolygon, signedArea } from "../index.ts";
-import type { FabricationPolygon, TriangleMesh } from "../index.ts";
+import type { FabricationPolygon, TriangleMesh, Vec2 } from "../index.ts";
+
+const isFinitePoint = ({ x, y }: Vec2): boolean => Number.isFinite(x) && Number.isFinite(y);
 
 export function assertValidFabricationPolygons(polys: readonly FabricationPolygon[]): void {
   expect(polys.length).toBeGreaterThan(0);
@@ -9,18 +11,12 @@ export function assertValidFabricationPolygons(polys: readonly FabricationPolygo
     expect(poly.outer.length).toBeGreaterThanOrEqual(3);
     expect(signedArea(poly.outer)).toBeGreaterThan(0);
     expect(isSelfIntersectingPolygon(poly.outer)).toBe(false);
-    for (const pt of poly.outer) {
-      expect(Number.isFinite(pt.x)).toBe(true);
-      expect(Number.isFinite(pt.y)).toBe(true);
-    }
+    expect(poly.outer.every(isFinitePoint)).toBe(true);
     for (const hole of poly.holes) {
       expect(hole.length).toBeGreaterThanOrEqual(3);
       expect(signedArea(hole)).toBeLessThan(0);
       expect(isSelfIntersectingPolygon(hole)).toBe(false);
-      for (const pt of hole) {
-        expect(Number.isFinite(pt.x)).toBe(true);
-        expect(Number.isFinite(pt.y)).toBe(true);
-      }
+      expect(hole.every(isFinitePoint)).toBe(true);
     }
   }
 }
@@ -53,71 +49,53 @@ export function polygonPairOverlapArea(
   return Math.abs(area);
 }
 
+const MAX_REPORTED_DEFECTS = 5;
+
+/** The first few ways `mesh` fails to be a closed manifold. Collected rather than asserted one by one, as `expect` is slow. */
+function findManifoldDefects({ positions, indices }: TriangleMesh): string[] {
+  const defects: string[] = [];
+  const report = (defect: string): void => {
+    if (defects.length < MAX_REPORTED_DEFECTS) defects.push(defect);
+  };
+
+  const vertexCount = positions.length / 3;
+  positions.forEach((value, i) => {
+    if (!Number.isFinite(value)) report(`position ${i} is ${value}`);
+  });
+
+  const edges = new Set<number>();
+  const edgeKey = (from: number, to: number): number => from * vertexCount + to;
+  for (let t = 0; t < indices.length; t += 3) {
+    const corners = [indices[t]!, indices[t + 1]!, indices[t + 2]!] as const;
+    const [a, b, c] = corners;
+    if (corners.some((v) => !(v >= 0 && v < vertexCount)) || a === b || b === c || c === a) {
+      report(`triangle ${t / 3} has corners ${corners.join(", ")}`);
+      continue;
+    }
+    const at = (v: number, axis: number): number => positions[v * 3 + axis]!;
+    const [ux, uy, uz] = [at(b, 0) - at(a, 0), at(b, 1) - at(a, 1), at(b, 2) - at(a, 2)];
+    const [vx, vy, vz] = [at(c, 0) - at(a, 0), at(c, 1) - at(a, 1), at(c, 2) - at(a, 2)];
+    if (!(Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) > 0)) {
+      report(`triangle ${t / 3} has no area`);
+    }
+    for (const key of [edgeKey(a, b), edgeKey(b, c), edgeKey(c, a)]) {
+      if (edges.has(key)) report(`edge ${Math.floor(key / vertexCount)}-${key % vertexCount} is used twice in one direction`);
+      edges.add(key);
+    }
+  }
+  for (const key of edges) {
+    const from = Math.floor(key / vertexCount);
+    const to = key % vertexCount;
+    if (!edges.has(edgeKey(to, from))) report(`edge ${from}-${to} is open`);
+  }
+  return defects;
+}
+
 export function assertStrictClosedManifold(mesh: TriangleMesh): void {
   expect(mesh.positions.length % 3).toBe(0);
   expect(mesh.indices.length % 3).toBe(0);
   expect(mesh.indices.length).toBeGreaterThan(0);
-
-  const vertexCount = mesh.positions.length / 3;
-  for (let i = 0; i < mesh.positions.length; i++) {
-    expect(Number.isFinite(mesh.positions[i]!)).toBe(true);
-  }
-
-  const edgeCounts = new Map<string, number>();
-  const triCount = mesh.indices.length / 3;
-
-  for (let t = 0; t < triCount; t++) {
-    const i0 = mesh.indices[t * 3]!;
-    const i1 = mesh.indices[t * 3 + 1]!;
-    const i2 = mesh.indices[t * 3 + 2]!;
-    expect(i0).toBeGreaterThanOrEqual(0);
-    expect(i0).toBeLessThan(vertexCount);
-    expect(i1).toBeGreaterThanOrEqual(0);
-    expect(i1).toBeLessThan(vertexCount);
-    expect(i2).toBeGreaterThanOrEqual(0);
-    expect(i2).toBeLessThan(vertexCount);
-    expect(i0).not.toBe(i1);
-    expect(i1).not.toBe(i2);
-    expect(i2).not.toBe(i0);
-
-    const x0 = mesh.positions[i0 * 3]!;
-    const y0 = mesh.positions[i0 * 3 + 1]!;
-    const z0 = mesh.positions[i0 * 3 + 2]!;
-    const x1 = mesh.positions[i1 * 3]!;
-    const y1 = mesh.positions[i1 * 3 + 1]!;
-    const z1 = mesh.positions[i1 * 3 + 2]!;
-    const x2 = mesh.positions[i2 * 3]!;
-    const y2 = mesh.positions[i2 * 3 + 1]!;
-    const z2 = mesh.positions[i2 * 3 + 2]!;
-
-    const ux = x1 - x0;
-    const uy = y1 - y0;
-    const uz = z1 - z0;
-    const vx = x2 - x0;
-    const vy = y2 - y0;
-    const vz = z2 - z0;
-    const area2 = Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
-    expect(area2).toBeGreaterThan(0);
-
-    for (const [a, b] of [
-      [i0, i1],
-      [i1, i2],
-      [i2, i0],
-    ] as const) {
-      const key = `${a}:${b}`;
-      edgeCounts.set(key, (edgeCounts.get(key) ?? 0) + 1);
-    }
-  }
-
-  expect(edgeCounts.size).toBe(triCount * 3);
-  for (const [key, count] of edgeCounts.entries()) {
-    expect(count).toBe(1);
-    const sep = key.indexOf(":");
-    const a = key.slice(0, sep);
-    const b = key.slice(sep + 1);
-    expect(edgeCounts.get(`${b}:${a}`)).toBe(1);
-  }
-
+  expect(findManifoldDefects(mesh)).toEqual([]);
   expect(computeTriangleMeshSignedVolume(mesh)).toBeGreaterThan(0);
 }
 

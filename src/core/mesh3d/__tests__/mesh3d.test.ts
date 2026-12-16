@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { assertStrictClosedManifold } from "../../__tests__/e2eAssertions.ts";
 import * as coreExports from "../../index.ts";
 import { CORNER_STYLES, MAX_RIBBON_WIDTH, STRAND_STYLES } from "../../curves/index.ts";
 import type { RibbonParams } from "../../curves/index.ts";
@@ -29,79 +30,17 @@ import {
 } from "../index.ts";
 
 function assertClosedManifold(mesh: TriangleMesh, minExpectedVolume = 0): void {
-  expect(mesh.positions.length % 3).toBe(0);
-  expect(mesh.indices.length % 3).toBe(0);
-  expect(mesh.indices.length).toBeGreaterThan(0);
+  assertStrictClosedManifold(mesh);
 
-  const vertexCount = mesh.positions.length / 3;
-  for (let i = 0; i < mesh.positions.length; i++) {
-    expect(Number.isFinite(mesh.positions[i]!)).toBe(true);
-  }
-
-  const edgeCounts = new Map<string, number>();
-  const triCount = mesh.indices.length / 3;
+  const { positions: p, indices } = mesh;
   let signedVolume6 = 0;
-
-  for (let t = 0; t < triCount; t++) {
-    const i0 = mesh.indices[t * 3]!;
-    const i1 = mesh.indices[t * 3 + 1]!;
-    const i2 = mesh.indices[t * 3 + 2]!;
-    expect(i0).toBeGreaterThanOrEqual(0);
-    expect(i0).toBeLessThan(vertexCount);
-    expect(i1).toBeGreaterThanOrEqual(0);
-    expect(i1).toBeLessThan(vertexCount);
-    expect(i2).toBeGreaterThanOrEqual(0);
-    expect(i2).toBeLessThan(vertexCount);
-    expect(i0).not.toBe(i1);
-    expect(i1).not.toBe(i2);
-    expect(i2).not.toBe(i0);
-
-    const x0 = mesh.positions[i0 * 3]!;
-    const y0 = mesh.positions[i0 * 3 + 1]!;
-    const z0 = mesh.positions[i0 * 3 + 2]!;
-    const x1 = mesh.positions[i1 * 3]!;
-    const y1 = mesh.positions[i1 * 3 + 1]!;
-    const z1 = mesh.positions[i1 * 3 + 2]!;
-    const x2 = mesh.positions[i2 * 3]!;
-    const y2 = mesh.positions[i2 * 3 + 1]!;
-    const z2 = mesh.positions[i2 * 3 + 2]!;
-
-    const ux = x1 - x0;
-    const uy = y1 - y0;
-    const uz = z1 - z0;
-    const vx = x2 - x0;
-    const vy = y2 - y0;
-    const vz = z2 - z0;
-    const cx = uy * vz - uz * vy;
-    const cy = uz * vx - ux * vz;
-    const cz = ux * vy - uy * vx;
-    const area2 = Math.hypot(cx, cy, cz);
-    expect(area2).toBeGreaterThan(0);
-
+  for (let t = 0; t < indices.length; t += 3) {
+    const [a, b, c] = [indices[t]! * 3, indices[t + 1]! * 3, indices[t + 2]! * 3];
     signedVolume6 +=
-      x0 * (y1 * z2 - z1 * y2) -
-      y0 * (x1 * z2 - z1 * x2) +
-      z0 * (x1 * y2 - y1 * x2);
-
-    for (const [a, b] of [
-      [i0, i1],
-      [i1, i2],
-      [i2, i0],
-    ] as const) {
-      const key = `${a}:${b}`;
-      edgeCounts.set(key, (edgeCounts.get(key) ?? 0) + 1);
-    }
+      p[a]! * (p[b + 1]! * p[c + 2]! - p[b + 2]! * p[c + 1]!) -
+      p[a + 1]! * (p[b]! * p[c + 2]! - p[b + 2]! * p[c]!) +
+      p[a + 2]! * (p[b]! * p[c + 1]! - p[b + 1]! * p[c]!);
   }
-
-  expect(edgeCounts.size).toBe(triCount * 3);
-  for (const [key, count] of edgeCounts.entries()) {
-    expect(count).toBe(1);
-    const sep = key.indexOf(":");
-    const a = key.slice(0, sep);
-    const b = key.slice(sep + 1);
-    expect(edgeCounts.get(`${b}:${a}`)).toBe(1);
-  }
-
   expect(signedVolume6 / 6).toBeGreaterThan(minExpectedVolume);
   expect(computeTriangleMeshSignedVolume(mesh)).toBeCloseTo(signedVolume6 / 6, 4);
 }
@@ -129,9 +68,30 @@ function hitTriangle(p: Float32Array, a: number, b: number, c: number, x: number
   return { z: u * p[a + 2]! + v * p[b + 2]! + w * p[c + 2]!, enters: area < 0 };
 }
 
+type Faces = Pick<TriangleMesh, "positions" | "indices">;
+
+/** `shells` cut down to the faces that a vertical line within `reach` of (`x`, `y`) can meet. */
+function facesNear(shells: readonly Faces[], x: number, y: number, reach: number): Faces[] {
+  return shells.map(({ positions: p, indices }) => {
+    const near: number[] = [];
+    for (let t = 0; t < indices.length; t += 3) {
+      const [a, b, c] = [indices[t]! * 3, indices[t + 1]! * 3, indices[t + 2]! * 3];
+      if (
+        Math.min(p[a]!, p[b]!, p[c]!) <= x + reach &&
+        Math.max(p[a]!, p[b]!, p[c]!) >= x - reach &&
+        Math.min(p[a + 1]!, p[b + 1]!, p[c + 1]!) <= y + reach &&
+        Math.max(p[a + 1]!, p[b + 1]!, p[c + 1]!) >= y - reach
+      ) {
+        near.push(indices[t]!, indices[t + 1]!, indices[t + 2]!);
+      }
+    }
+    return { positions: p, indices: Uint32Array.from(near) };
+  });
+}
+
 /** Solid intervals hit by a vertical line through (x, y), one per shell pass, sorted by bottom. */
 function materialLayersAt(
-  shells: readonly TriangleMesh[],
+  shells: readonly Faces[],
   x: number,
   y: number,
 ): { bottom: number; top: number }[] {
@@ -156,39 +116,69 @@ function materialLayersAt(
   return layers.sort((m, n) => m.bottom - n.bottom);
 }
 
-/** Points of a `step` grid where two shells share space, or one shell overlaps itself. */
+/** Where the line at `x` meets the edge from 1 to 2 seen from above, or NaN if it passes beside it. */
+function edgeYAt(x: number, x1: number, y1: number, x2: number, y2: number): number {
+  return x1 > x === x2 > x ? Number.NaN : y1 + ((x - x1) / (x2 - x1)) * (y2 - y1);
+}
+
+/**
+ * Points of a `step` grid where two shells share space, or one shell overlaps itself. This looks at millions of
+ * points, so the hits at each one are chained through `next` rather than kept in an array of their own.
+ */
 function findOverlaps(shells: readonly TriangleMesh[], step: number): { x: number; y: number }[] {
-  const columns = new Map<number, { x: number; y: number; hits: FaceHit[] }>();
   // Uneven offsets keep the grid off triangle edges.
-  const [x0, y0] = [0.00713, 0.00379];
+  const xAt = (i: number): number => i * step + 0.00713;
+  const yAt = (j: number): number => j * step + 0.00379;
+  const firstColumn = Math.floor(Math.min(...shells.map(({ bounds }) => bounds.minX)) / step) - 1;
+  const firstRow = Math.floor(Math.min(...shells.map(({ bounds }) => bounds.minY)) / step) - 1;
+  const columns = Math.ceil(Math.max(...shells.map(({ bounds }) => bounds.maxX)) / step) + 2 - firstColumn;
+  const rows = Math.ceil(Math.max(...shells.map(({ bounds }) => bounds.maxY)) / step) + 2 - firstRow;
+  const lastHit = new Int32Array(columns * rows).fill(-1);
+  const next: number[] = [];
+  const heights: number[] = [];
+  const entering: boolean[] = [];
+
   for (const { positions: p, indices } of shells) {
     for (let t = 0; t < indices.length; t += 3) {
-      const a = indices[t]! * 3;
-      const b = indices[t + 1]! * 3;
-      const c = indices[t + 2]! * 3;
-      const maxX = Math.max(p[a]!, p[b]!, p[c]!);
-      const maxY = Math.max(p[a + 1]!, p[b + 1]!, p[c + 1]!);
-      const firstRow = Math.ceil((Math.min(p[a + 1]!, p[b + 1]!, p[c + 1]!) - y0) / step);
-      for (let i = Math.ceil((Math.min(p[a]!, p[b]!, p[c]!) - x0) / step); i * step + x0 <= maxX; i++) {
-        for (let j = firstRow; j * step + y0 <= maxY; j++) {
-          const x = i * step + x0;
-          const y = j * step + y0;
-          const hit = hitTriangle(p, a, b, c, x, y);
-          if (!hit) continue;
-          const key = i * 1e6 + j;
-          const column = columns.get(key);
-          if (column) column.hits.push(hit);
-          else columns.set(key, { x, y, hits: [hit] });
+      const [a, b, c] = [indices[t]! * 3, indices[t + 1]! * 3, indices[t + 2]! * 3];
+      const [ax, ay, bx, by, cx, cy] = [p[a]!, p[a + 1]!, p[b]!, p[b + 1]!, p[c]!, p[c + 1]!];
+      const maxX = Math.max(ax, bx, cx);
+      for (let i = Math.ceil((Math.min(ax, bx, cx) - xAt(0)) / step); xAt(i) <= maxX; i++) {
+        const x = xAt(i);
+        const ab = edgeYAt(x, ax, ay, bx, by);
+        const bc = edgeYAt(x, bx, by, cx, cy);
+        const ca = edgeYAt(x, cx, cy, ax, ay);
+        // The line at `x` meets two of the three edges.
+        const y1 = Number.isNaN(ab) ? bc : ab;
+        const y2 = Number.isNaN(ca) ? bc : ca;
+        // One row either side makes up for rounding; `hitTriangle` has the last word.
+        const lastRow = Math.floor((Math.max(y1, y2) - yAt(0)) / step) + 1;
+        for (let j = Math.ceil((Math.min(y1, y2) - yAt(0)) / step) - 1; j <= lastRow; j++) {
+          const hit = hitTriangle(p, a, b, c, x, yAt(j));
+          if (hit === null) continue;
+          const cell = (i - firstColumn) * rows + (j - firstRow);
+          next.push(lastHit[cell]!);
+          heights.push(hit.z);
+          lastHit[cell] = entering.push(hit.enters) - 1;
         }
       }
     }
   }
-  return [...columns.values()]
-    .filter(({ hits }) => {
-      let depth = 0;
-      return hits.sort((m, n) => m.z - n.z).some(({ enters }) => (depth += enters ? 1 : -1) > 1);
-    })
-    .map(({ x, y }) => ({ x, y }));
+
+  const overlaps: { x: number; y: number }[] = [];
+  for (let cell = 0; cell < lastHit.length; cell++) {
+    const last = lastHit[cell]!;
+    // An overlap takes two ways in, so at least three hits.
+    if (last < 0 || next[last]! < 0 || next[next[last]!]! < 0) continue;
+    const column: number[] = [];
+    for (let h = last; h >= 0; h = next[h]!) column.push(h);
+    column.reverse();
+    let depth = 0;
+    if (column.sort((m, n) => heights[m]! - heights[n]!).some((h) => (depth += entering[h] ? 1 : -1) > 1)) {
+      overlaps.push({ x: xAt(firstColumn + Math.floor(cell / rows)), y: yAt(firstRow + (cell % rows)) });
+    }
+  }
+  return overlaps;
 }
 
 describe("mesh3d — options & empty mesh", () => {
@@ -854,13 +844,14 @@ describe("mesh3d — ribbonStyle mapping (solid, outlined, double, interlaced)",
       const steps = 12;
       let minClearance = Infinity;
       for (const { crossingPoint: c } of planar.bridges) {
+        const nearby = facesNear(shells, c.x, c.y, reach);
         for (let i = 0; i <= steps; i++) {
           for (let j = 0; j <= steps; j++) {
             // Uneven offsets keep the probes off shared triangle edges.
             const dx = reach * ((2 * i) / steps - 1) + 0.00713;
             const dy = reach * ((2 * j) / steps - 1) + 0.00379;
             if (Math.hypot(dx, dy) > reach) continue;
-            const layers = materialLayersAt(shells, c.x + dx, c.y + dy);
+            const layers = materialLayersAt(nearby, c.x + dx, c.y + dy);
             for (let k = 1; k < layers.length; k++) {
               minClearance = Math.min(minClearance, layers[k]!.bottom - layers[k - 1]!.top);
             }
