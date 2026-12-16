@@ -8,7 +8,6 @@ import {
   PathType,
   PolyPath64,
   PolyTree64,
-  stripDuplicates,
 } from "clipper2-ts";
 import type { Path64, Paths64 } from "clipper2-ts";
 import { signedArea } from "../math/index.ts";
@@ -45,7 +44,8 @@ export function toPath64(pts: readonly Vec2[], scale: number, closed: boolean): 
       y: Math.round(pt.y * scale),
     };
   }
-  return stripDuplicates(raw, closed);
+  // The standalone `stripDuplicates` export is undefined under Bun's dev server.
+  return ClipperOffset.stripDuplicates(raw, closed);
 }
 
 export function fromPath64(path: Path64, invScale: number): Vec2[] {
