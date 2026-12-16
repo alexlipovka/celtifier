@@ -228,6 +228,9 @@ The background colour is shared by the whole design.
 
   In 3D, the join shapes Interlaced ribbons and the silhouette baseplate; other ribbons keep their own corners.
 - **End Cap** finishes the free ends of cut strands: **Flat** stops at the end, **Round** and **Square** run on by half the ribbon's width.
+
+![Line joins on a curved corner and on one sharper than the miter limit, and end caps past the end of a strand](./images/joins-and-caps.webp)
+
 - **Strand Colors**: a single colour, or a palette (Studio, Celtic, Parchment, Nordic and others) with one colour per strand. Pin a strand to give it its own colour.
 - **Ink** and **Background** set the canvas colours. **Reset to theme** appears once you have changed one.
 
