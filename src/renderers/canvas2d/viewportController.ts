@@ -12,11 +12,14 @@ import {
   panByScreenDelta,
   zoomAtScreenPoint,
 } from "./camera.ts";
+import { NO_INSETS } from "../viewportInsets.ts";
+import type { ViewportInsets } from "../viewportInsets.ts";
 import { TapGestureRecognizer } from "./tapGesture.ts";
 
 const WHEEL_ZOOM_SENSITIVITY = 0.0015;
 const LINE_SCROLL_PX = 16;
 const PAGE_SCROLL_PX = 400;
+const FIT_PADDING_PX = 24;
 const TOUCH_HOLD_MS = 100;
 /** A touch landing this soon after the last pen event is taken for the palm of the hand holding the pen. */
 const PALM_GUARD_MS = 300;
@@ -50,6 +53,7 @@ export class ViewportController {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: EditorContext;
   private readonly tools: EditorToolController;
+  private readonly getInsets: () => ViewportInsets;
   private readonly activePointers = new Map<number, Vec2>();
   private panPointerId: number | null = null;
   private lastPanPt: Vec2 | null = null;
@@ -70,10 +74,16 @@ export class ViewportController {
   private lastPenAt = -Infinity;
   private disposed = false;
 
-  constructor(canvas: HTMLCanvasElement, ctx: EditorContext, tools: EditorToolController) {
+  constructor(
+    canvas: HTMLCanvasElement,
+    ctx: EditorContext,
+    tools: EditorToolController,
+    getInsets: () => ViewportInsets = () => NO_INSETS,
+  ) {
     this.canvas = canvas;
     this.ctx = ctx;
     this.tools = tools;
+    this.getInsets = getInsets;
 
     canvas.addEventListener("wheel", this.handleWheel, { passive: false });
     canvas.addEventListener("pointerdown", this.handlePointerDown);
@@ -82,7 +92,7 @@ export class ViewportController {
     canvas.addEventListener("pointercancel", this.handlePointerCancel);
   }
 
-  /** Fit the staged Coons Patch, else the active knot (or mesh vertices fallback) and any staged stamp, in the canvas. */
+  /** Fit the staged Coons Patch, else the active knot (or mesh vertices fallback) and any staged stamp, in the uncovered part of the canvas. */
   fitToView(): CameraState {
     const { coonsDraft, stampDraft } = this.ctx.transient.getState();
     const doc = this.ctx.doc.getState();
@@ -102,7 +112,17 @@ export class ViewportController {
     const rect = this.canvas.getBoundingClientRect();
     const width = rect.width > 0 ? rect.width : this.canvas.clientWidth;
     const height = rect.height > 0 ? rect.height : this.canvas.clientHeight;
-    const camera = computeFitToViewCamera(bounds, width, height);
+    const insets = this.getInsets();
+    const camera = panByScreenDelta(
+      computeFitToViewCamera(
+        bounds,
+        width - insets.left - insets.right,
+        height - insets.top - insets.bottom,
+        FIT_PADDING_PX,
+      ),
+      insets.left,
+      insets.top,
+    );
     this.ctx.transient.getState().setCamera(camera);
     return camera;
   }

@@ -1566,6 +1566,19 @@ describe("ViewportController", () => {
     };
   }
 
+  test("fitToView centers the knot in the area the insets leave uncovered", () => {
+    const ctx = createEditorContext(createInitialProject());
+    const { canvas } = createMockCanvasWithRect(0, 0, 800, 600);
+    const insets = { top: 100, right: 200, bottom: 50, left: 0 };
+    const controller = new ViewportController(canvas, ctx, new EditorToolController(ctx), () => insets);
+
+    const fitted = controller.fitToView();
+    expect(fitted.x).toBeCloseTo(300, 5);
+    expect(fitted.y).toBeCloseTo(325, 5);
+    const { maxX } = ctx.doc.getState().getDerived().bounds!;
+    expect(fitted.x + maxX * fitted.zoom).toBeLessThanOrEqual(600 - 24 + 1e-6);
+  });
+
   test("handles wheel zoom-to-cursor, middle-mouse/tool/space panning, and fitToView", () => {
     const ctx = createEditorContext(createInitialProject());
     const tools = new EditorToolController(ctx);

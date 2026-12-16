@@ -20,6 +20,7 @@ import { ActionBar } from "./ui/ActionBar.tsx";
 import { ActionStrip } from "./ui/ActionStrip.tsx";
 import { CanvasViewport } from "./ui/CanvasViewport.tsx";
 import type { CanvasViewportHandle } from "./ui/CanvasViewport.tsx";
+import { measureChromeInsets } from "./ui/chromeInsets.ts";
 import { Inspector } from "./ui/Inspector.tsx";
 import { useImageDropAndPaste } from "./ui/LayersSection.tsx";
 import { StatusPill } from "./ui/StatusPill.tsx";
@@ -98,6 +99,8 @@ export function App({ ctx = defaultEditorContext }: AppProps) {
         ctx.ui.getState().setWarningMessage(warnings.join(" "));
       }
       viewportRef.current?.fitToView();
+      // The restored panels are not laid out yet, so fit again once they are.
+      requestAnimationFrame(() => requestAnimationFrame(() => viewportRef.current?.fitToView()));
     }
 
     const autosave = createAutosaveController(ctx, storage);
@@ -162,7 +165,7 @@ export function App({ ctx = defaultEditorContext }: AppProps) {
         <CanvasViewport ref={viewportRef} ctx={ctx} />
       ) : (
         <Suspense fallback={<div className="studio-viewport-loading">Loading 3D viewport…</div>}>
-          <LazyViewport3D ref={viewport3dRef} ctx={ctx} />
+          <LazyViewport3D ref={viewport3dRef} ctx={ctx} getInsets={measureChromeInsets} />
         </Suspense>
       )}
       <TopChrome>
