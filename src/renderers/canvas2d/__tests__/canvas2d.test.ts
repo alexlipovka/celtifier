@@ -1603,6 +1603,27 @@ describe("ViewportController", () => {
     expect(fitted.x + maxX * fitted.zoom).toBeLessThanOrEqual(600 - 24 + 1e-6);
   });
 
+  test("fitToView frames a mesh that reaches past its knot, but only while the mesh shows", () => {
+    const ctx = createEditorContext(createInitialProject());
+    const { project, setProject } = ctx.doc.getState();
+    const corner = project.vertices[0]!;
+    setProject({
+      ...project,
+      vertices: project.vertices.map((v) => (v.id === corner.id ? { ...v, x: v.x - 300, y: v.y - 300 } : v)),
+    });
+    const { canvas } = createMockCanvasWithRect(0, 0, 800, 600);
+    const controller = new ViewportController(canvas, ctx, new EditorToolController(ctx));
+    const cornerOnScreen = () => {
+      const { x, y, zoom } = controller.fitToView();
+      return { x: x + (corner.x - 300) * zoom, y: y + (corner.y - 300) * zoom };
+    };
+
+    expect(cornerOnScreen().x).toBeGreaterThan(0);
+    expect(cornerOnScreen().y).toBeGreaterThan(0);
+    ctx.ui.getState().setLayerMeshShown("knot-1", false);
+    expect(Math.min(cornerOnScreen().x, cornerOnScreen().y)).toBeLessThan(0);
+  });
+
   test("refitIfUntouched follows the panels until the user moves the camera", () => {
     const ctx = createEditorContext(createInitialProject());
     const { canvas } = createMockCanvasWithRect(0, 0, 800, 600);

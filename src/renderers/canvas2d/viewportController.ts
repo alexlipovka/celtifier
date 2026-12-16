@@ -5,6 +5,7 @@ import { getImageCorners } from "../../editor/tools/imageTransform.ts";
 import { screenToWorld } from "../../editor/tools/coords.ts";
 import { CLICK_DRAG_THRESHOLD_PX, type EditorToolController } from "../../editor/tools/toolController.ts";
 import { isPenMode, toPointerKind, type CameraState, type PointerKind } from "../../editor/transientStore.ts";
+import { isLayerMeshShown } from "../../editor/uiStore.ts";
 import {
   computeFitBounds,
   computeMeshVertexBounds,
@@ -93,10 +94,11 @@ export class ViewportController {
     canvas.addEventListener("pointercancel", this.handlePointerCancel);
   }
 
-  /** Fit the staged Coons Patch, else the active knot (or mesh vertices fallback) and any staged stamp, in the uncovered part of the canvas. */
+  /** Fit the staged Coons Patch, else every visible layer with any mesh it shows and a staged stamp, in the uncovered part of the canvas. */
   fitToView(): CameraState {
     const { coonsDraft, stampDraft } = this.ctx.transient.getState();
     const doc = this.ctx.doc.getState();
+    const ui = this.ctx.ui.getState();
     const edited = doc.getDerived();
     const otherPoints = doc.document.layers.flatMap((layer) => {
       if (!layer.visible) {
@@ -106,8 +108,15 @@ export class ViewportController {
         return getImageCorners(layer);
       }
       const derived = doc.getLayerDerived(layer.id);
-      const bounds = derived === null || derived === edited ? null : (derived.bounds ?? computeMeshVertexBounds(derived.mesh));
-      return bounds === null ? [] : [{ x: bounds.minX, y: bounds.minY }, { x: bounds.maxX, y: bounds.maxY }];
+      if (derived === null) {
+        return [];
+      }
+      const meshBounds = computeMeshVertexBounds(derived.mesh);
+      const drawn = [
+        derived === edited ? null : (derived.bounds ?? meshBounds),
+        isLayerMeshShown(ui, layer.id) ? meshBounds : null,
+      ];
+      return drawn.flatMap((b) => (b === null ? [] : [{ x: b.minX, y: b.minY }, { x: b.maxX, y: b.maxY }]));
     });
     const bounds = computeFitBounds(edited, coonsDraft, stampDraft, otherPoints);
     const rect = this.canvas.getBoundingClientRect();
