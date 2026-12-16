@@ -93,7 +93,7 @@ describe("Seam 1 E2E — vertex corner styling on the reference knots", () => {
       const joins = svg.match(/stroke-linejoin="[a-z]+"/g) ?? [];
       expect(joins.length).toBeGreaterThan(0);
       expect(new Set(joins)).toEqual(new Set([`stroke-linejoin="${knot.cornerJoin}"`]));
-      expect(svg.includes('stroke-miterlimit="2.5"')).toBe(knot.cornerJoin === "miter");
+      expect(svg.includes('stroke-miterlimit="3.864"')).toBe(knot.cornerJoin === "miter");
 
       const fab = buildKnotFabricationOutlines(geometry, { cornerJoin: knot.cornerJoin, ribbonStroke, topology });
       for (const strandFab of fab.strands) {

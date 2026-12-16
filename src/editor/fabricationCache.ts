@@ -23,6 +23,7 @@ function sameFabricationOptions(a: ResolvedFabricationOptions, b: ResolvedFabric
     a.cornerJoin === b.cornerJoin &&
     a.miterLimit === b.miterLimit &&
     a.mergeSilhouette === b.mergeSilhouette &&
+    a.ribbonStroke.endCap === b.ribbonStroke.endCap &&
     a.ribbonStroke.ribbonStyle === b.ribbonStroke.ribbonStyle &&
     a.ribbonStroke.outlineWidth === b.ribbonStroke.outlineWidth &&
     a.ribbonStroke.doubleGapRatio === b.ribbonStroke.doubleGapRatio

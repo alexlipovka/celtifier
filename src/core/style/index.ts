@@ -19,13 +19,17 @@ export {
   DEFAULT_PROJECT_STYLE,
   DEFAULT_RIBBON_STROKE_STYLE,
   END_CAP_STYLES,
+  LINE_CAPS,
   RIBBON_STYLES,
   isCornerJoin,
   isEndCapStyle,
+  needsDrawnJoin,
+  plainLineJoin,
   resolveProjectStyle,
   resolveRibbonStrokeStyle,
   resolveStrandColor,
 } from "./params.ts";
+export type { LineCap } from "./params.ts";
 export { computeRailMetrics } from "./railMetrics.ts";
 export type { RailMetrics } from "./railMetrics.ts";
 export type {

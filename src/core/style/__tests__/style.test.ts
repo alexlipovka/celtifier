@@ -17,17 +17,19 @@ import {
 
 describe("ribbon stroke style", () => {
   test("defaults to a solid ribbon with round cornerJoin following the theme ink for outlines", () => {
-    expect(CORNER_JOINS).toEqual(["round", "miter"]);
-    expect(DEFAULT_MITER_LIMIT).toBe(2.5);
+    expect(CORNER_JOINS).toEqual(["round", "miter", "miter-clip", "bevel", "arcs"]);
+    expect(DEFAULT_MITER_LIMIT).toBe(3.864);
     expect(isCornerJoin("round")).toBe(true);
     expect(isCornerJoin("miter")).toBe(true);
-    expect(isCornerJoin("bevel")).toBe(false);
+    expect(CORNER_JOINS.every(isCornerJoin)).toBe(true);
+    expect(isCornerJoin("square")).toBe(false);
     expect(DEFAULT_RIBBON_STROKE_STYLE).toEqual({
       ribbonStyle: "solid",
       outlineWidth: 1.5,
       outlineColor: null,
       doubleGapRatio: 0.4,
       cornerJoin: "round",
+      miterLimit: 3.864,
       endCap: "flat",
     });
     expect(resolveRibbonStrokeStyle()).toEqual(DEFAULT_RIBBON_STROKE_STYLE);
@@ -54,7 +56,9 @@ describe("ribbon stroke style", () => {
     expect(() => resolveRibbonStrokeStyle({ ribbonStyle: "dashed" as "solid" })).toThrow(
       /ribbonStyle must be "solid", "outlined", "double", or "interlaced"/,
     );
-    expect(() => resolveRibbonStrokeStyle({ cornerJoin: "bevel" as "round" })).toThrow(/cornerJoin/);
+    expect(() => resolveRibbonStrokeStyle({ cornerJoin: "notched" as "round" })).toThrow(/cornerJoin/);
+    expect(() => resolveRibbonStrokeStyle({ miterLimit: 0.5 })).toThrow(/miterLimit/);
+    expect(() => resolveRibbonStrokeStyle({ miterLimit: Infinity })).toThrow(/miterLimit/);
     expect(() => resolveRibbonStrokeStyle({ cornerJoin: null as unknown as "round" })).toThrow(/cornerJoin/);
     expect(() => resolveRibbonStrokeStyle({ outlineWidth: 0 })).toThrow(/outlineWidth/);
     expect(() => resolveRibbonStrokeStyle({ outlineWidth: Number.NaN })).toThrow(/outlineWidth/);

@@ -1,6 +1,8 @@
 export type RibbonStyle = "solid" | "outlined" | "double" | "interlaced";
-export type CornerJoin = "round" | "miter";
-export type EndCapStyle = "flat" | "round";
+/** Named after the SVG `stroke-linejoin` values. */
+export type CornerJoin = "round" | "miter" | "miter-clip" | "bevel" | "arcs";
+/** SVG calls `"flat"` a butt cap. */
+export type EndCapStyle = "flat" | "round" | "square";
 
 export interface RibbonStrokeStyle {
   readonly ribbonStyle: RibbonStyle;
@@ -10,9 +12,11 @@ export interface RibbonStrokeStyle {
   readonly outlineColor: string | null;
   /** Hollow slit width of `"double"` ribbons as a fraction of `ribbonWidth`, in (0, 1). */
   readonly doubleGapRatio: number;
-  /** Outer join style for sharp corners (`"round"` or `"miter"`). */
+  /** Outer join style for sharp corners. */
   readonly cornerJoin: CornerJoin;
-  /** End cap style for open strand ends (`"flat"` or `"round"`). */
+  /** Longest tip of the `"miter"`, `"miter-clip"` and `"arcs"` joins, as a multiple of the stroke width; at least 1. */
+  readonly miterLimit: number;
+  /** End cap style for open strand ends. */
   readonly endCap: EndCapStyle;
 }
 

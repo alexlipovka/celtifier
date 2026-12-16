@@ -47,12 +47,14 @@ import { StatusPill } from "../StatusPill.tsx";
 import { ModeBar, ToolRail } from "../ToolRail.tsx";
 import { ViewOptions } from "../ViewBar.tsx";
 import {
+  angleToMiterLimit,
   formatClassificationLabel,
   formatKnotBadge,
   formatStrandCount,
   formatZoomPercent,
   getThemeLabel,
   getToolHint,
+  miterLimitToAngle,
   parseNumberInput,
   resolveStatusReadout,
 } from "../studioHelpers.ts";
@@ -691,7 +693,6 @@ describe("ExportPopover helpers", () => {
     ctx.ui.getState().setExportOptions({
       activeTab: "fabrication",
       appearance: "filled",
-      cornerJoin: "miter",
       mergeSilhouette: true,
       transparentBackground: true,
       padding: 8,
@@ -706,7 +707,6 @@ describe("ExportPopover helpers", () => {
       padding: 8,
       transparentBackground: true,
       appearance: "filled",
-      cornerJoin: "miter",
       mergeSilhouette: true,
       unit: "mm",
       targetWidthText: "150",
@@ -719,33 +719,7 @@ describe("ExportPopover helpers", () => {
     expect(popoverSource).toContain("setExportOptions");
     expect(popoverSource).not.toMatch(/useState\s*<\s*ExportTabId/);
     expect(popoverSource).not.toMatch(/useState\s*<\s*FabricationSvgAppearance/);
-    expect(popoverSource).not.toMatch(/useState\s*<\s*CornerJoin/);
     expect(popoverSource).not.toMatch(/useState\s*<\s*FabricationSvgUnit/);
-  });
-});
-
-describe("ExportPopover fabrication corner join", () => {
-  function renderCornerJoin(ctx: ReturnType<typeof createEditorContext>): string {
-    const html = renderWithLiveState(ctx, createElement(ExportPopover, { ctx, onClose: () => {} }));
-    const start = html.indexOf('role="group" aria-label="Line Join"');
-    expect(start).toBeGreaterThanOrEqual(0);
-    return html.slice(start, html.indexOf("</div>", start));
-  }
-
-  test("follows the project's ribbon corner join until the user picks one, and can go back to following it", () => {
-    const ctx = createEditorContext(createInitialProject());
-    ctx.ui.getState().setExportOptions({ activeTab: "fabrication" });
-    expect(renderCornerJoin(ctx)).toContain('aria-pressed="true">Project (Round)</button>');
-
-    ctx.doc.getState().setRibbonStroke({ cornerJoin: "miter" });
-    expect(renderCornerJoin(ctx)).toContain('aria-pressed="true">Project (Miter)</button>');
-
-    ctx.ui.getState().setExportOptions({ cornerJoin: "round" });
-    expect(renderCornerJoin(ctx)).toContain('aria-pressed="true">Round</button>');
-    expect(renderCornerJoin(ctx)).toContain('aria-pressed="false">Project (Miter)</button>');
-
-    ctx.ui.getState().setExportOptions({ cornerJoin: null });
-    expect(renderCornerJoin(ctx)).toContain('aria-pressed="true">Project (Miter)</button>');
   });
 });
 
@@ -983,6 +957,24 @@ describe("Inspector Ribbon, Bends & Corners and Appearance sections", () => {
     ctx.doc.getState().setRibbonStroke({ cornerJoin: "miter" });
     group = segmentedGroup(renderWithLiveState(ctx, createElement(AppearanceSection, { ctx })), "Line Join");
     expect(group).toContain('aria-pressed="true">Miter</button>');
+  });
+
+  test("sets the Miter Limit by the angle of the sharpest corner that keeps its tip", () => {
+    expect(miterLimitToAngle(Math.SQRT2)).toBeCloseTo(90, 9);
+    for (const angle of [1, 30, 120]) expect(miterLimitToAngle(angleToMiterLimit(angle))).toBeCloseTo(angle, 1);
+    expect(angleToMiterLimit(90)).toBeGreaterThan(Math.SQRT2);
+    const ctx = createEditorContext(createInitialProject());
+    ctx.doc.getState().setRibbonStroke({ cornerJoin: "miter" });
+    expect(renderWithLiveState(ctx, createElement(AppearanceSection, { ctx }))).toContain("30°");
+  });
+
+  test("shows the Miter Limit only for joins that have a tip", () => {
+    const ctx = createEditorContext(createInitialProject());
+    const isShown = (): boolean => renderWithLiveState(ctx, createElement(AppearanceSection, { ctx })).includes("Miter Limit");
+    for (const [cornerJoin, expected] of [["round", false], ["miter", true], ["miter-clip", true], ["bevel", false], ["arcs", true]] as const) {
+      ctx.doc.getState().setRibbonStroke({ cornerJoin });
+      expect(isShown()).toBe(expected);
+    }
   });
 
   test("offers Interlaced in the Ribbon Style control and reveals Inner Gap Ratio", () => {

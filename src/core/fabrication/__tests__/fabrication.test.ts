@@ -35,7 +35,8 @@ import type {
   InterlacedKnotGeometry,
   InterlacedRailCurve,
 } from "../../ribbon/index.ts";
-import type { RailMetrics } from "../../style/index.ts";
+import { CORNER_JOINS } from "../../style/index.ts";
+import type { CornerJoin, RailMetrics } from "../../style/index.ts";
 import type { FabricationPolygon } from "../index.ts";
 import {
   buildKnotFabricationOutlines,
@@ -73,7 +74,7 @@ describe("resolveFabricationOptions", () => {
     expect(defaults.chordTolerance).toBeCloseTo(0.05, 6);
     expect(defaults.cornerJoin).toBe("round");
     expect(defaults.miterLimit).toBe(DEFAULT_FABRICATION_MITER_LIMIT);
-    expect(defaults.miterLimit).toBeCloseTo(2.5, 6);
+    expect(defaults.miterLimit).toBeCloseTo(3.864, 6);
     expect(defaults.mergeSilhouette).toBe(false);
     expect(defaults.ribbonStroke.ribbonStyle).toBe("solid");
 
@@ -83,7 +84,7 @@ describe("resolveFabricationOptions", () => {
     expect(() => resolveFabricationOptions({ miterLimit: 0.5 })).toThrow();
     expect(() => resolveFabricationOptions({ miterLimit: Number.POSITIVE_INFINITY })).toThrow();
     expect(() =>
-      resolveFabricationOptions({ cornerJoin: "bevel" as unknown as "round" }),
+      resolveFabricationOptions({ cornerJoin: "notched" as unknown as "round" }),
     ).toThrow();
   });
 });
@@ -1052,7 +1053,7 @@ describe("buildKnotFabricationOutlines — open strands", () => {
     const topology = solveKnot(mesh);
     const geometry = buildKnotGeometry(mesh, topology, { ribbonWidth: 10, crossingGap: 3 });
 
-    for (const endCap of ["flat", "round"] as const) {
+    for (const endCap of ["flat", "round", "square"] as const) {
       for (const ribbonStyle of ["solid", "outlined", "double", "interlaced"] as const) {
         const res = buildKnotFabricationOutlines(geometry, {
           topology,
@@ -1072,5 +1073,93 @@ describe("buildKnotFabricationOutlines — open strands", () => {
       });
       assertValidPolygons(sil);
     }
+  });
+
+  test("a square cap adds half a width to each free end, cut or not by crossings", () => {
+    const mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 200, height: 200 });
+    mesh.setEdgeCut(mesh.getEdges().find((e) => mesh.isBoundaryEdge(e.id))!.id, true);
+    const topology = solveKnot(mesh);
+    const geometry = buildKnotGeometry(mesh, topology, { ribbonWidth: 10, crossingGap: 3 });
+    const areaWith = (endCap: "flat" | "square", ribbonStyle: "solid" | "interlaced"): number =>
+      buildKnotFabricationOutlines(geometry, { topology, ribbonStroke: { ribbonStyle, endCap, doubleGapRatio: 0.4 } })
+        .strands.flatMap((s) => s.layers.flatMap((l) => l.polygons))
+        .reduce((sum, p) => sum + signedArea(p.outer) + p.holes.reduce((h, hole) => h + signedArea(hole), 0), 0);
+    expect(areaWith("square", "solid") - areaWith("flat", "solid")).toBeCloseTo(2 * 5 * 10, 1);
+    // Two rails of width 3 at each end.
+    expect(areaWith("square", "interlaced") - areaWith("flat", "interlaced")).toBeCloseTo(4 * 1.5 * 3, 1);
+  });
+});
+
+describe("buildKnotFabricationOutlines — line joins", () => {
+  const mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 200, height: 200 });
+  const topology = solveKnot(mesh);
+
+  test("every join gives valid polygons on sharp corners in every ribbon style", () => {
+    for (const cornerStyle of ["sharp", "pike", "pinched"] as const) {
+      const geometry = buildKnotGeometry(mesh, topology, { ribbonWidth: 12, crossingGap: 3, cornerStyle });
+      for (const cornerJoin of CORNER_JOINS) {
+        for (const ribbonStyle of ["solid", "outlined", "double", "interlaced"] as const) {
+          const { strands } = buildKnotFabricationOutlines(geometry, { topology, cornerJoin, ribbonStroke: { ribbonStyle } });
+          for (const strand of strands) {
+            for (const { polygons } of strand.layers) assertValidPolygons(polygons);
+          }
+        }
+        assertValidPolygons(buildKnotSilhouettePolygons(geometry, 4, { cornerJoin }));
+      }
+    }
+  });
+
+  test("sharp corners beside cuts leave no scraps with any join", () => {
+    const meshes = [
+      generatePerspectiveMesh({ rows: 2, cols: 3, width: 200, height: 150 }),
+      generatePolarRingMesh({ rings: 2, sectors: 7, outerRadius: 120 }),
+    ];
+    for (const knotMesh of meshes) {
+      const knot = solveKnot(knotMesh);
+      for (const strandStyle of ["curved", "straight"] as const) {
+        for (const cornerStyle of ["sharp", "pike", "pinched"] as const) {
+          const params = { strandStyle, cornerStyle, ribbonWidth: 10, crossingGap: 4, weaveAngleDeg: 60 };
+          const geometry = buildKnotGeometry(knotMesh, knot, params);
+          for (const cornerJoin of CORNER_JOINS) {
+            const { strands } = buildKnotFabricationOutlines(geometry, {
+              topology: knot,
+              cornerJoin,
+              ribbonStroke: { ribbonStyle: "interlaced", doubleGapRatio: 0.4 },
+            });
+            // Each rail passes under at half of its crossings, and every crossing of strands is four of rails.
+            const pieces = strands.flatMap((s) => s.layers[0]!.polygons);
+            expect(pieces).toHaveLength(4 * knot.crossings.length);
+          }
+        }
+      }
+    }
+  });
+
+  test("a hairpin never grows a spike, however far the miter limit goes", () => {
+    const knotMesh = generatePerspectiveMesh({ rows: 2, cols: 3, width: 200, height: 150 });
+    const geometry = buildKnotGeometry(knotMesh, solveKnot(knotMesh), { ribbonWidth: 10, cornerStyle: "pinched" });
+    const boundsAt = (miterLimit: number, chordTolerance: number): number[] => {
+      const points = buildKnotSilhouettePolygons(geometry, 6, { cornerJoin: "miter", miterLimit, chordTolerance }).flatMap((p) => p.outer);
+      const [xs, ys] = [points.map((p) => p.x), points.map((p) => p.y)];
+      return [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    };
+    for (const chordTolerance of [0.02, 0.05, 0.2]) {
+      boundsAt(115, chordTolerance).forEach((edge, i) => {
+        expect(Math.abs(edge - boundsAt(2.5, chordTolerance)[i]!)).toBeLessThan(25);
+      });
+    }
+  });
+
+  test("joins past the miter limit cover as much as their shapes say", () => {
+    const geometry = buildKnotGeometry(mesh, topology, { ribbonWidth: 12, cornerStyle: "pinched", vertexCornerStyle: "pike" });
+    const area = (cornerJoin: CornerJoin, miterLimit?: number): number =>
+      buildKnotSilhouettePolygons(geometry, 0, { cornerJoin, miterLimit }).reduce((sum, { outer }) => sum + signedArea(outer), 0);
+    expect(area("miter", 1.01) / area("bevel")).toBeCloseTo(1, 2);
+    expect(area("miter-clip", 1.5)).toBeGreaterThan(area("miter", 1.5));
+    expect(area("miter-clip", 50)).toBeCloseTo(area("miter", 50), 6);
+    expect(area("round")).toBeGreaterThan(area("bevel"));
+    const ofStroke = buildKnotSilhouettePolygons(geometry, 0, { cornerJoin: "miter", ribbonStroke: { miterLimit: 6 } });
+    expect(ofStroke.reduce((sum, { outer }) => sum + signedArea(outer), 0)).toBeCloseTo(area("miter", 6), 6);
+    expect(area("miter", 6)).toBeGreaterThan(area("miter", 2.5));
   });
 });

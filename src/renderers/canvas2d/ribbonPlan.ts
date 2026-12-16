@@ -1,6 +1,6 @@
-import { planKnotPaint } from "../../core/index.ts";
+import { LINE_CAPS, planKnotPaint } from "../../core/index.ts";
 import { HIGHLIGHT_ACCENT, HIGHLIGHT_ACCENT_ALTERNATE } from "../../editor/theme.ts";
-import type { ResolvedTheme, RibbonLayerRole, RibbonStrokeStyle } from "../../core/index.ts";
+import type { LineCap, ResolvedTheme, RibbonLayerRole, RibbonStrokeStyle } from "../../core/index.ts";
 
 export const DIMMED_STRAND_ALPHA = 0.22;
 
@@ -38,7 +38,7 @@ export interface RibbonStrokeOp {
   readonly role?: RibbonLayerRole;
   readonly color: string;
   readonly width: number;
-  readonly cap: "round" | "butt";
+  readonly cap: LineCap;
   readonly alpha: number;
 }
 
@@ -58,8 +58,8 @@ export function planKnotRibbonStrokes(input: KnotRibbonPlanInput): RibbonStrokeO
   });
   const alphaOf = (strandId: string): number =>
     highlightedStrandId !== null && highlightedStrandId !== strandId ? DIMMED_STRAND_ALPHA : 1;
-  const openCap: "round" | "butt" = input.stroke.endCap === "flat" ? "butt" : "round";
-  const capFor = (closed: boolean | undefined): "round" | "butt" => (closed === false ? openCap : "round");
+  const openCap = LINE_CAPS[input.stroke.endCap];
+  const capFor = (closed: boolean | undefined): LineCap => (closed === false ? openCap : "round");
   const highlightedIndex = strands.findIndex((s) => s.strandId === highlightedStrandId);
   let centerline: { color: string; width: number } | null = null;
   if (highlightedIndex >= 0) {

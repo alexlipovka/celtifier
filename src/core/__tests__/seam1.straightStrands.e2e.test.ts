@@ -134,7 +134,7 @@ function parsePath(d: string): { commands: string; coordinates: number[] } {
 function expectOnePiecePerUnderPass(mesh: HalfEdgeMesh, params: Partial<RibbonParams>): void {
   const topology = solveKnot(mesh);
   const geometry = buildKnotGeometry(mesh, topology, params);
-  for (const cornerJoin of ["round", "miter"] as const) {
+  for (const cornerJoin of ["round", "miter", "miter-clip", "bevel", "arcs"] as const) {
     const fab = buildKnotFabricationOutlines(geometry, { topology, cornerJoin });
     const pieces = new Map(fab.strands.map((s) => [s.strandId, s.layers[0]!.polygons]));
     for (const { strandId } of geometry.strands) {

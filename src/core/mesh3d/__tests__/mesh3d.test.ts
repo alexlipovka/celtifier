@@ -14,6 +14,7 @@ import {
 import { solveKnot, solveSingleStrand } from "../../knot/index.ts";
 import { HalfEdgeMesh, subdivideCatmullClark } from "../../mesh/index.ts";
 import { buildInterlacedRailGeometry, buildKnotGeometry, fitRibbonWidth } from "../../ribbon/index.ts";
+import { CORNER_JOINS } from "../../style/index.ts";
 import type { TriangleMesh } from "../index.ts";
 import {
   BASEPLATE_MODES,
@@ -1288,7 +1289,7 @@ describe("mesh3d — open strands and endCaps", () => {
     const topology = solveKnot(mesh);
     const geometry = buildKnotGeometry(mesh, topology, { ribbonWidth: 10, crossingGap: 4 });
 
-    for (const endCap of ["flat", "round"] as const) {
+    for (const endCap of ["flat", "round", "square"] as const) {
       for (const profile of EXTRUSION_PROFILES) {
         for (const ribbonStyle of ["solid", "double", "interlaced"] as const) {
           const res = buildKnotMesh3d(geometry, {
@@ -1315,7 +1316,7 @@ describe("mesh3d — open strands and endCaps", () => {
     }
   });
 
-  test.each(["flat", "round"] as const)("cut interlaced rails with sharp corners never share space: %s caps", (endCap) => {
+  test.each(["flat", "round", "square"] as const)("cut interlaced rails with sharp corners never share space: %s caps", (endCap) => {
     const mesh = generatePolarRingMesh({ rings: 2, sectors: 8, innerRadius: 40, outerRadius: 160 });
     mesh.setEdgeCut(mesh.getEdges().find((e) => mesh.isBoundaryEdge(e.id))!.id, true);
     const topology = solveKnot(mesh);
@@ -1324,6 +1325,35 @@ describe("mesh3d — open strands and endCaps", () => {
       const ribbonStroke = { ribbonStyle: "interlaced", doubleGapRatio: 0.4, cornerJoin: "miter", endCap } as const;
       const { strands } = buildKnotMesh3d(geometry, { profile: "flat", ribbonStroke, topology });
       expect(findOverlaps(strands.flatMap((s) => s.shells), 0.25)).toEqual([]);
+    }
+  });
+
+  test("a square cap runs on by half the width, as far as a round one", () => {
+    const mesh = generateMatrixMesh({ rows: 1, cols: 1, width: 100, height: 100 });
+    mesh.setEdgeCut(mesh.getEdges()[0]!.id, true);
+    const topology = solveKnot(mesh);
+    const geometry = buildKnotGeometry(mesh, topology, { ribbonWidth: 10 });
+    const volume = (endCap: "flat" | "round" | "square"): number => {
+      const { strands } = buildKnotMesh3d(geometry, { profile: "flat", thickness: 6, ribbonStroke: { endCap }, topology });
+      return strands.flatMap((s) => s.shells).reduce((sum, shell) => sum + computeTriangleMeshSignedVolume(shell), 0);
+    };
+    const openEnds = 2 * topology.strands.filter((s) => !s.closed).length;
+    expect(openEnds).toBeGreaterThan(0);
+    expect(volume("square") - volume("flat")).toBeCloseTo(openEnds * 5 * 10 * 6, 1);
+    expect(volume("round")).toBeLessThan(volume("square"));
+  });
+
+  test("interlaced rails stay watertight with every line join", () => {
+    const mesh = generateMatrixMesh({ rows: 2, cols: 2, width: 200, height: 200 });
+    const topology = solveKnot(mesh);
+    for (const cornerStyle of ["sharp", "pike", "pinched"] as const) {
+      const geometry = buildKnotGeometry(mesh, topology, { ribbonWidth: 14, cornerStyle });
+      for (const cornerJoin of CORNER_JOINS) {
+        const ribbonStroke = { ribbonStyle: "interlaced", cornerJoin } as const;
+        const { strands, baseplate } = buildKnotMesh3d(geometry, { profile: "flat", baseplate: "silhouette", ribbonStroke, topology });
+        for (const shell of strands.flatMap((s) => s.shells)) assertClosedManifold(shell, 1);
+        assertClosedManifold(baseplate!, 10);
+      }
     }
   });
 

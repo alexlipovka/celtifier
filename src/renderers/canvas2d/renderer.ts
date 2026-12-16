@@ -1,14 +1,14 @@
 import {
-  DEFAULT_MITER_LIMIT,
   getActiveLayer,
   getEditedKnotLayer,
   maxWidthScale,
+  needsDrawnJoin,
+  plainLineJoin,
   resolveRibbonStrokeStyle,
 } from "../../core/index.ts";
 import type {
   ImageLayer,
   BoundingBox,
-  CornerJoin,
   CornerStyle,
   HalfEdgeMesh,
   KnotFabricationResult,
@@ -209,11 +209,11 @@ function drawRibbonStrokes(
   ops: readonly RibbonStrokeOp[],
   resolvePath: (op: RibbonStrokeOp) => Path2D | undefined,
   resolveFill: (op: RibbonStrokeOp) => Path2D | null,
-  cornerJoin: CornerJoin,
+  { cornerJoin, miterLimit }: RibbonStrokeStyle,
 ): void {
   ctx2d.setLineDash([]);
-  ctx2d.lineJoin = cornerJoin;
-  ctx2d.miterLimit = DEFAULT_MITER_LIMIT;
+  ctx2d.lineJoin = plainLineJoin(cornerJoin);
+  ctx2d.miterLimit = miterLimit;
   for (const op of ops) {
     const area = resolveFill(op);
     if (area !== null) {
@@ -249,7 +249,8 @@ function drawStyledKnot(
 ): void {
   const stroke = resolveRibbonStrokeStyle(project.ribbonStroke);
   const { params } = drawn.geometry;
-  const hasOutlines = drawn.geometry.strands.some((s) => s.segments.some((seg) => seg.taper || seg.ear));
+  const hasOutlines =
+    needsDrawnJoin(stroke.cornerJoin, interlaced !== null) || drawn.geometry.strands.some((s) => s.segments.some((seg) => seg.taper || seg.ear));
   const { bridges } = interlaced ?? paths;
   const ops = planKnotRibbonStrokes({
     strands: paths.strands,
@@ -287,7 +288,7 @@ function drawStyledKnot(
       const role = op.pass === "halo" ? "halo" : op.role!;
       return pathCache.getTaperedFill(drawn, interlaced, stroke, { pass, index: op.index, role });
     },
-    stroke.cornerJoin,
+    stroke,
   );
 }
 
@@ -306,7 +307,7 @@ function drawKnotRibbons(
   const stroke = resolveRibbonStrokeStyle(derived.project.ribbonStroke);
   const interlaced =
     stroke.ribbonStyle === "interlaced"
-      ? pathCache.getInterlacedPaths(derived, stroke.doubleGapRatio, stroke.cornerJoin)
+      ? pathCache.getInterlacedPaths(derived, stroke)
       : null;
   const outlinedFillPaths =
     stroke.ribbonStyle === "outlined" && stroke.endCap === "flat" && derived.topology.openStrandCount > 0
@@ -1674,7 +1675,7 @@ export class Canvas2DRenderer {
 
   private getCoonsPreview(draft: CoonsDraftState, ribbon: RibbonParams, stroke: RibbonStrokeStyle) {
     const interlacedKey =
-      stroke.ribbonStyle === "interlaced" ? `${stroke.doubleGapRatio}:${stroke.cornerJoin}` : null;
+      stroke.ribbonStyle === "interlaced" ? `${stroke.doubleGapRatio}:${stroke.cornerJoin}:${stroke.miterLimit}` : null;
     const cached = this.coonsPreview;
     if (
       cached !== null &&
@@ -1692,7 +1693,7 @@ export class Canvas2DRenderer {
             paths: buildKnotPaths(geometry),
             interlaced:
               stroke.ribbonStyle === "interlaced"
-                ? buildInterlacedKnotPaths(geometry, stroke.doubleGapRatio, stroke.cornerJoin)
+                ? buildInterlacedKnotPaths(geometry, stroke)
                 : null,
             geometry,
             pathCache: new Canvas2DPathCache(),

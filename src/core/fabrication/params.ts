@@ -31,12 +31,13 @@ export function resolveFabricationOptions(
     );
   }
 
-  const cornerJoin = options?.cornerJoin ?? DEFAULT_FABRICATION_OPTIONS.cornerJoin;
+  const ribbonStroke = resolveRibbonStrokeStyle(options?.ribbonStroke);
+  const cornerJoin = options?.cornerJoin ?? ribbonStroke.cornerJoin;
   if (!isCornerJoin(cornerJoin)) {
-    throw new Error(`cornerJoin must be "round" or "miter", received ${String(cornerJoin)}`);
+    throw new Error(`cornerJoin must be one of ${CORNER_JOINS.join(", ")}, received ${String(cornerJoin)}`);
   }
 
-  const miterLimit = options?.miterLimit ?? DEFAULT_FABRICATION_MITER_LIMIT;
+  const miterLimit = options?.miterLimit ?? ribbonStroke.miterLimit;
   if (typeof miterLimit !== "number" || !Number.isFinite(miterLimit) || miterLimit < 1) {
     throw new Error(`miterLimit must be a finite number >= 1, received ${String(miterLimit)}`);
   }
@@ -50,7 +51,7 @@ export function resolveFabricationOptions(
     chordTolerance,
     cornerJoin,
     miterLimit,
-    ribbonStroke: resolveRibbonStrokeStyle(options?.ribbonStroke),
+    ribbonStroke,
     mergeSilhouette,
   };
 }

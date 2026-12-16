@@ -75,6 +75,7 @@ describe("KnotPipeline dirty stages", () => {
         outlineColor: "#abcdef",
         doubleGapRatio: 0.25,
         cornerJoin: "round",
+        miterLimit: 2.5,
         endCap: "flat",
       },
     });

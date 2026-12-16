@@ -31,7 +31,7 @@ describe("buildTaperedOutline", () => {
 
   test("round caps add half a disc of the local width", () => {
     const points: RibbonPoint[] = [{ x: 0, y: 0, widthScale: 2 }, { x: 100, y: 0, widthScale: 1 }];
-    const rings = buildTaperedOutline(points, half, { ...options, roundCaps: true });
+    const rings = buildTaperedOutline(points, half, { ...options, endCap: "round" });
     expect(winding(rings, { x: -9.8, y: 0 })).toBe(1);
     expect(winding(rings, { x: 104.8, y: 0 })).toBe(1);
     expect(winding(rings, { x: 105.2, y: 0 })).toBe(0);

@@ -10,9 +10,10 @@ import type {
 } from "./types.ts";
 
 export const RIBBON_STYLES: readonly RibbonStyle[] = ["solid", "outlined", "double", "interlaced"];
-export const CORNER_JOINS: readonly CornerJoin[] = ["round", "miter"];
-export const END_CAP_STYLES: readonly EndCapStyle[] = ["flat", "round"];
-export const DEFAULT_MITER_LIMIT = 2.5;
+export const CORNER_JOINS: readonly CornerJoin[] = ["round", "miter", "miter-clip", "bevel", "arcs"];
+export const END_CAP_STYLES: readonly EndCapStyle[] = ["flat", "round", "square"];
+/** Corners of 30 degrees between their sides just keep their tips. */
+export const DEFAULT_MITER_LIMIT = 3.864;
 const VALID_CORNER_JOINS: ReadonlySet<CornerJoin> = new Set(CORNER_JOINS);
 const VALID_END_CAPS: ReadonlySet<EndCapStyle> = new Set(END_CAP_STYLES);
 const COLOR_MODES: readonly ColorMode[] = ["single", "palette"];
@@ -26,12 +27,29 @@ export function isEndCapStyle(value: unknown): value is EndCapStyle {
   return typeof value === "string" && VALID_END_CAPS.has(value as EndCapStyle);
 }
 
+export const LINE_CAPS = { flat: "butt", round: "round", square: "square" } as const satisfies Record<EndCapStyle, string>;
+export type LineCap = (typeof LINE_CAPS)[EndCapStyle];
+
+/**
+ * Whether a plain stroke cannot draw `cornerJoin`: no canvas or browser supports `miter-clip` and `arcs`, and the
+ * edges of a miter only run on smoothly from a curve, not from the chords of a flattened one.
+ */
+export function needsDrawnJoin(cornerJoin: CornerJoin, isFlattened: boolean): boolean {
+  return cornerJoin === "miter-clip" || cornerJoin === "arcs" || (cornerJoin === "miter" && isFlattened);
+}
+
+/** The join that plain strokes use for `cornerJoin`, the same as it wherever the corner is gentle. */
+export function plainLineJoin(cornerJoin: CornerJoin): "round" | "miter" | "bevel" {
+  return cornerJoin === "miter-clip" || cornerJoin === "arcs" ? "miter" : cornerJoin;
+}
+
 export const DEFAULT_RIBBON_STROKE_STYLE: RibbonStrokeStyle = {
   ribbonStyle: "solid",
   outlineWidth: 1.5,
   outlineColor: null,
   doubleGapRatio: 0.4,
   cornerJoin: "round",
+  miterLimit: DEFAULT_MITER_LIMIT,
   endCap: "flat",
 };
 
@@ -63,6 +81,7 @@ export function resolveRibbonStrokeStyle(style?: Partial<RibbonStrokeStyle>): Ri
       style?.outlineColor !== undefined ? style.outlineColor : DEFAULT_RIBBON_STROKE_STYLE.outlineColor,
     doubleGapRatio: style?.doubleGapRatio ?? DEFAULT_RIBBON_STROKE_STYLE.doubleGapRatio,
     cornerJoin: style?.cornerJoin !== undefined ? style.cornerJoin : DEFAULT_RIBBON_STROKE_STYLE.cornerJoin,
+    miterLimit: style?.miterLimit ?? DEFAULT_RIBBON_STROKE_STYLE.miterLimit,
     endCap: style?.endCap !== undefined ? style.endCap : DEFAULT_RIBBON_STROKE_STYLE.endCap,
   };
 
@@ -72,12 +91,15 @@ export function resolveRibbonStrokeStyle(style?: Partial<RibbonStrokeStyle>): Ri
     );
   }
   if (!isCornerJoin(resolved.cornerJoin)) {
-    throw new Error(`cornerJoin must be "round" or "miter", received ${String(resolved.cornerJoin)}`);
+    throw new Error(`cornerJoin must be one of ${CORNER_JOINS.join(", ")}, received ${String(resolved.cornerJoin)}`);
   }
   if (!isEndCapStyle(resolved.endCap)) {
-    throw new Error(`endCap must be "flat" or "round", received ${String(resolved.endCap)}`);
+    throw new Error(`endCap must be one of ${END_CAP_STYLES.join(", ")}, received ${String(resolved.endCap)}`);
   }
-  const { outlineWidth, doubleGapRatio } = resolved;
+  const { outlineWidth, doubleGapRatio, miterLimit } = resolved;
+  if (typeof miterLimit !== "number" || !Number.isFinite(miterLimit) || miterLimit < 1) {
+    throw new Error(`miterLimit must be a finite number >= 1, received ${String(miterLimit)}`);
+  }
   if (typeof outlineWidth !== "number" || !Number.isFinite(outlineWidth) || outlineWidth <= 0) {
     throw new Error(`outlineWidth must be a finite number > 0, received ${String(outlineWidth)}`);
   }

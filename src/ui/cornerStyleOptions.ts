@@ -43,9 +43,13 @@ export const CORNER_BRUSH_STYLES: readonly (LabelledOption<VertexCornerBrushStyl
 export const CORNER_JOIN_OPTIONS: readonly LabelledOption<CornerJoin>[] = [
   { id: "round", label: "Round" },
   { id: "miter", label: "Miter" },
+  { id: "miter-clip", label: "Clip" },
+  { id: "bevel", label: "Bevel" },
+  { id: "arcs", label: "Arcs" },
 ];
 
 export const END_CAP_OPTIONS: readonly LabelledOption<EndCapStyle>[] = [
   { id: "flat", label: "Flat" },
   { id: "round", label: "Round" },
+  { id: "square", label: "Square" },
 ];

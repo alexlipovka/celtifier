@@ -59,6 +59,15 @@ describe("FabricationOutlineCache & DocumentStore lazy fabrication outlines", ()
     expect(buildCount).toBe(4);
     expect(merged.strands).toHaveLength(1);
     expect(merged.strands[0]!.strandId).toBe("silhouette");
+
+    doc.getState().setRibbonStroke({ endCap: "square" });
+    cache.getOutlines(doc.getState().getDerived());
+    doc.getState().setRibbonStroke({ miterLimit: 6 });
+    expect(cache.getOutlines(doc.getState().getDerived()).options.miterLimit).toBe(6);
+    expect(buildCount).toBe(6);
+    doc.getState().setRibbonStroke({ endCap: "round" });
+    cache.getOutlines(doc.getState().getDerived());
+    expect(buildCount).toBe(7);
   });
 
   test("DocumentStore.getFabricationOutlines caches across calls and reflects undo/redo", () => {

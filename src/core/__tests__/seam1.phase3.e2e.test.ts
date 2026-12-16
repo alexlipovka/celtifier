@@ -126,7 +126,7 @@ describe("Seam 1 Phase 3 — styled SVG export and schema v2", () => {
     const base = meshToProjectData(mesh, { ...DEFAULT_RIBBON_PARAMS, ribbonWidth: 12, crossingGap: 3 });
     const project: ProjectData = {
       ...base,
-      ribbonStroke: { ...DEFAULT_RIBBON_STROKE_STYLE, ribbonStyle: "interlaced", doubleGapRatio: 0.4, cornerJoin: "miter" },
+      ribbonStroke: { ...DEFAULT_RIBBON_STROKE_STYLE, ribbonStyle: "interlaced", doubleGapRatio: 0.4, cornerJoin: "bevel" },
       style: { ...DEFAULT_PROJECT_STYLE, colorMode: "palette", paletteId: "celtic", strandColors: { "0": "#123456" } },
     };
     const geometry = buildKnotGeometry(mesh, solveKnot(mesh), project.ribbon);
@@ -146,8 +146,7 @@ describe("Seam 1 Phase 3 — styled SVG export and schema v2", () => {
       expect(bridgeRails).toHaveLength(4 * geometry.bridges.length);
       for (const p of rails) {
         expect(p).toContain('stroke-width="3.6"');
-        expect(p).toContain('stroke-linejoin="miter"');
-        expect(p).toContain('stroke-miterlimit="2.5"');
+        expect(p).toContain('stroke-linejoin="bevel"');
       }
       for (const p of halos) {
         expect(p).toContain(`stroke="${expectedHaloColor}"`);

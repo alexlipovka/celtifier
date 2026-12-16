@@ -1,16 +1,17 @@
 import { resolveRibbonParams, trimStrandCurveEnds } from "../curves/index.ts";
 import { cubicBezierBounds } from "../math/index.ts";
 import type { BoundingBox, CubicBezier, Vec2 } from "../math/index.ts";
-import { bridgeSegments, buildInterlacedRailGeometry, buildLayerOutline, earTip, hasEar, maxWidthScale } from "../ribbon/index.ts";
+import { bridgeSegments, buildInterlacedRailGeometry, buildLayerOutline, earTip, flattenLayer, hasEar, maxWidthScale } from "../ribbon/index.ts";
 import type { KnotGeometry, LayerPath } from "../ribbon/index.ts";
 import {
-  DEFAULT_MITER_LIMIT,
+  LINE_CAPS,
+  plainLineJoin,
   planKnotPaint,
   resolveRibbonStrokeStyle,
   resolveStrandColor,
   THEME_INK,
 } from "../style/index.ts";
-import type { CornerJoin, ProjectStyle, ResolvedTheme, RibbonLayerRole, RibbonStrokeStyle } from "../style/index.ts";
+import type { EndCapStyle, ProjectStyle, ResolvedTheme, RibbonLayerRole, RibbonStrokeStyle } from "../style/index.ts";
 
 export interface SvgExportOptions {
   /** Ink color; overrides `style.inkColor` and the theme ink. */
@@ -35,15 +36,13 @@ function strokePath(
   cls: string | null,
   d: string,
   layer: { readonly color: string; readonly width: number },
-  linecap: "round" | "butt",
-  cornerJoin: CornerJoin,
+  endCap: EndCapStyle,
+  { cornerJoin, miterLimit }: RibbonStrokeStyle,
 ): string {
   const classAttr = cls !== null ? `class="${cls}" ` : "";
-  const join =
-    cornerJoin === "miter"
-      ? `stroke-linejoin="miter" stroke-miterlimit="${formatSvgNumber(DEFAULT_MITER_LIMIT)}"`
-      : `stroke-linejoin="round"`;
-  return `<path ${classAttr}d="${d}" fill="none" stroke="${escapeXmlAttr(layer.color)}" stroke-width="${formatSvgNumber(layer.width)}" stroke-linecap="${linecap}" ${join} />`;
+  const linejoin = plainLineJoin(cornerJoin);
+  const limit = linejoin === "miter" ? ` stroke-miterlimit="${formatSvgNumber(miterLimit)}"` : "";
+  return `<path ${classAttr}d="${d}" fill="none" stroke="${escapeXmlAttr(layer.color)}" stroke-width="${formatSvgNumber(layer.width)}" stroke-linecap="${LINE_CAPS[endCap]}" stroke-linejoin="${linejoin}"${limit} />`;
 }
 
 function fillPath(cls: string | null, rings: readonly (readonly Vec2[])[], color: string): string {
@@ -59,6 +58,18 @@ function assertFiniteBezier(b: CubicBezier): void {
       throw new Error("Strand or bridge cubic Bezier contains non-finite coordinates");
     }
   }
+}
+
+/** Bounds of `points`, inside out and infinite when there are none. */
+function computePointBounds(points: readonly Vec2[]): BoundingBox {
+  let [minX, minY, maxX, maxY] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const { x, y } of points) {
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x);
+    maxY = Math.max(maxY, y);
+  }
+  return { minX, minY, maxX, maxY };
 }
 
 function computeGeometryBounds(geometry: KnotGeometry): BoundingBox | null {
@@ -141,28 +152,14 @@ export function exportToSvg(geometry: KnotGeometry, options?: SvgExportOptions):
 
   const bounds = computeGeometryBounds(geometry);
   const widestScale = maxWidthScale(geometry);
-  const margin = padding + params.ribbonWidth * widestScale * 0.5 + params.crossingGap;
+  const hasSquareEnds = stroke.endCap === "square" && geometry.strands.some((strand) => !strand.closed);
+  const endReach = hasSquareEnds ? Math.SQRT1_2 : 0.5;
+  const margin = padding + params.ribbonWidth * widestScale * endReach + params.crossingGap;
   const tips = geometry.strands.flatMap(({ segments }) =>
     segments.filter(hasEar).map((segment) => earTip(segment, params.ribbonWidth / 2)),
   );
-  const tipsX = tips.map(({ x }) => x);
-  const tipsY = tips.map(({ y }) => y);
-  const vbMinX = bounds ? Math.min(bounds.minX - margin, ...tipsX.map((x) => x - padding)) : 0;
-  const vbMinY = bounds ? Math.min(bounds.minY - margin, ...tipsY.map((y) => y - padding)) : 0;
-  const vbWidth = bounds ? Math.max(bounds.maxX + margin, ...tipsX.map((x) => x + padding)) - vbMinX : 2 * padding;
-  const vbHeight = bounds ? Math.max(bounds.maxY + margin, ...tipsY.map((y) => y + padding)) - vbMinY : 2 * padding;
-
-  const viewBox = `${formatSvgNumber(vbMinX)} ${formatSvgNumber(vbMinY)} ${formatSvgNumber(vbWidth)} ${formatSvgNumber(vbHeight)}`;
-  const lines: string[] = [
-    '<?xml version="1.0" encoding="UTF-8"?>',
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" width="${formatSvgNumber(vbWidth)}" height="${formatSvgNumber(vbHeight)}">`,
-  ];
-
-  if (backgroundColor !== undefined) {
-    lines.push(
-      `  <rect x="${formatSvgNumber(vbMinX)}" y="${formatSvgNumber(vbMinY)}" width="${formatSvgNumber(vbWidth)}" height="${formatSvgNumber(vbHeight)}" fill="${escapeXmlAttr(backgroundColor)}" />`,
-    );
-  }
+  const outlines: (readonly Vec2[])[] = [];
+  const lines: string[] = [];
 
   const strandColors = geometry.strands.map((_, i) =>
     style !== undefined ? resolveStrandColor(style, i, theme, defaultStroke) : defaultStroke,
@@ -173,6 +170,7 @@ export function exportToSvg(geometry: KnotGeometry, options?: SvgExportOptions):
       ? buildInterlacedRailGeometry(geometry, {
           doubleGapRatio: stroke.doubleGapRatio,
           cornerJoin: stroke.cornerJoin,
+          miterLimit: stroke.miterLimit,
         })
       : null;
 
@@ -194,24 +192,29 @@ export function exportToSvg(geometry: KnotGeometry, options?: SvgExportOptions):
     path: LayerPath,
     closed: boolean,
     layer: { readonly role: RibbonLayerRole | "halo"; readonly color: string; readonly width: number },
-    linecap: "round" | "butt",
+    endCap: EndCapStyle,
   ): string | null => {
-    const rings = buildLayerOutline(path, closed, layer.role, { params, stroke }, linecap === "round");
+    const rings = buildLayerOutline(path, closed, layer.role, { params, stroke }, endCap);
     if (rings !== null) {
+      outlines.push(...rings);
       return fillPath(cls, rings, layer.color);
     }
     if (layer.width <= 0) {
       return null;
     }
+    if (stroke.cornerJoin === "miter") {
+      // Only a flattened path gets an outline for this join, which is needed here to make room for the tips.
+      const points = flattenLayer(path, closed, params.ribbonWidth);
+      outlines.push(...(buildLayerOutline({ points }, closed, layer.role, { params, stroke }, endCap) ?? []));
+    }
     const d = "points" in path ? polylinePath(path.points, closed) : `${bezierPath(path.segments)}${closed ? " Z" : ""}`;
-    return strokePath(cls, d, layer, linecap, stroke.cornerJoin);
+    return strokePath(cls, d, layer, endCap, stroke);
   };
 
-  const openCap: "round" | "butt" = stroke.endCap === "flat" ? "butt" : "round";
   lines.push('  <g class="strands">');
   geometry.strands.forEach((strand, i) => {
     lines.push(`    <g id="${escapeXmlAttr(strand.strandId)}">`);
-    const linecap = strand.closed ? "round" : openCap;
+    const endCap = strand.closed ? "round" : stroke.endCap;
     const paths: LayerPath[] = interlaced ? [...interlaced.railsByStrand.get(strand.strandId)!] : [strand];
     for (const path of paths.filter((p) => ("points" in p ? p.points : p.segments).length > 0)) {
       for (const layer of plan.strands[i]!) {
@@ -224,7 +227,7 @@ export function exportToSvg(geometry: KnotGeometry, options?: SvgExportOptions):
           layerPath = trimmed;
         }
         const cls = layer.role === "stroke" ? null : `ribbon-${layer.role}`;
-        const painted = paintLayer(cls, layerPath, strand.closed, layer, linecap);
+        const painted = paintLayer(cls, layerPath, strand.closed, layer, endCap);
         if (painted !== null) {
           lines.push(`      ${painted}`);
         }
@@ -239,11 +242,11 @@ export function exportToSvg(geometry: KnotGeometry, options?: SvgExportOptions):
     : geometry.bridges.map((bridge) => ({ segments: bridgeSegments(bridge) }));
   lines.push('  <g class="bridges">');
   for (const path of bridgePaths) {
-    lines.push(`    ${paintLayer("bridge-halo", path, false, { ...plan.halo, role: "halo" }, "butt")}`);
+    lines.push(`    ${paintLayer("bridge-halo", path, false, { ...plan.halo, role: "halo" }, "flat")}`);
   }
   bridgePaths.forEach((path, i) => {
     for (const layer of plan.bridges[i]!) {
-      const painted = paintLayer(`bridge-${layer.role}`, path, false, layer, "butt");
+      const painted = paintLayer(`bridge-${layer.role}`, path, false, layer, "flat");
       if (painted !== null) {
         lines.push(`    ${painted}`);
       }
@@ -251,6 +254,23 @@ export function exportToSvg(geometry: KnotGeometry, options?: SvgExportOptions):
   });
   lines.push("  </g>");
 
-  lines.push("</svg>");
-  return lines.join("\n");
+  const drawn = computePointBounds([...tips, ...outlines.flat()]);
+  const vbMinX = bounds ? Math.min(bounds.minX - margin, drawn.minX - padding) : 0;
+  const vbMinY = bounds ? Math.min(bounds.minY - margin, drawn.minY - padding) : 0;
+  const vbWidth = bounds ? Math.max(bounds.maxX + margin, drawn.maxX + padding) - vbMinX : 2 * padding;
+  const vbHeight = bounds ? Math.max(bounds.maxY + margin, drawn.maxY + padding) - vbMinY : 2 * padding;
+
+  const viewBox = `${formatSvgNumber(vbMinX)} ${formatSvgNumber(vbMinY)} ${formatSvgNumber(vbWidth)} ${formatSvgNumber(vbHeight)}`;
+  const header: string[] = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" width="${formatSvgNumber(vbWidth)}" height="${formatSvgNumber(vbHeight)}">`,
+  ];
+
+  if (backgroundColor !== undefined) {
+    header.push(
+      `  <rect x="${formatSvgNumber(vbMinX)}" y="${formatSvgNumber(vbMinY)}" width="${formatSvgNumber(vbWidth)}" height="${formatSvgNumber(vbHeight)}" fill="${escapeXmlAttr(backgroundColor)}" />`,
+    );
+  }
+
+  return [...header, ...lines, "</svg>"].join("\n");
 }

@@ -8,6 +8,7 @@ import {
   STRAND_PALETTE_IDS,
   hasAutoCrossingAngles,
   getKnotLayers,
+  plainLineJoin,
 } from "../core/index.ts";
 import type {
   BaseplateMode,
@@ -70,7 +71,8 @@ import {
   useLiveEditCommitter,
   useSliderTransaction,
 } from "./inspectorControls.tsx";
-import { BEND_GLYPHS, CORNER_GLYPHS, RIBBON_GLYPHS } from "./styleGlyphs.tsx";
+import { angleToMiterLimit, miterLimitToAngle } from "./studioHelpers.ts";
+import { BEND_GLYPHS, CAP_GLYPHS, CORNER_GLYPHS, JOIN_GLYPHS, RIBBON_GLYPHS } from "./styleGlyphs.tsx";
 import { ClassificationLabel, JonesPolynomial, formatSignedInteger } from "./KnotMath.tsx";
 
 interface SectionProps {
@@ -333,20 +335,40 @@ export function AppearanceSection({ ctx }: SectionProps) {
           />
         )}
 
-        <div className="studio-grid-2">
-          <Segmented
-            label="Line Join"
-            options={CORNER_JOIN_OPTIONS}
-            value={stroke.cornerJoin}
-            onChange={(cornerJoin) => ctx.doc.getState().setRibbonStroke({ cornerJoin })}
+        <Segmented
+          label="Line Join"
+          options={CORNER_JOIN_OPTIONS}
+          glyphs={JOIN_GLYPHS}
+          value={stroke.cornerJoin}
+          onChange={(cornerJoin) => ctx.doc.getState().setRibbonStroke({ cornerJoin })}
+        />
+        {plainLineJoin(stroke.cornerJoin) === "miter" && (
+          <SliderRow
+            label="Miter Limit"
+            title="The sharpest corner that keeps its whole tip"
+            min={1}
+            max={120}
+            step={1}
+            decimals={0}
+            unit="°"
+            value={miterLimitToAngle(stroke.miterLimit)}
+            tx={tx}
+            onChange={(angle) => {
+              const miterLimit = angleToMiterLimit(angle);
+              tx.change(
+                (doc) => doc.updateRibbonStrokeLive({ miterLimit }),
+                (doc) => doc.setRibbonStroke({ miterLimit }),
+              );
+            }}
           />
-          <Segmented
-            label="End Cap"
-            options={END_CAP_OPTIONS}
-            value={stroke.endCap}
-            onChange={(endCap) => ctx.doc.getState().setRibbonStroke({ endCap })}
-          />
-        </div>
+        )}
+        <Segmented
+          label="End Cap"
+          options={END_CAP_OPTIONS}
+          glyphs={CAP_GLYPHS}
+          value={stroke.endCap}
+          onChange={(endCap) => ctx.doc.getState().setRibbonStroke({ endCap })}
+        />
 
         <label className="studio-field-row">
           <span className="studio-field-label">Strand Colors</span>
