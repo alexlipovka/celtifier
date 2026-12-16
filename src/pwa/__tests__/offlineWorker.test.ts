@@ -99,6 +99,17 @@ describe("offline worker", () => {
     expect(worker.calls).toEqual(["claim"]);
   });
 
+  test("serves a folder's page offline", async () => {
+    const site = { "index.html": "app", "help/index.html": "help", "help/theory/index.html": "theory" };
+    const browser = createBrowser(site);
+    const worker = browser.start("1", Object.keys(site));
+    await worker.install();
+    browser.online = false;
+
+    expect(await worker.request("help/", { mode: "navigate" })).toBe("help");
+    expect(await worker.request("help/theory/#anchor", { mode: "navigate" })).toBe("theory");
+  });
+
   test("leaves writes, other origins and other pages of the site to the network", async () => {
     const browser = createBrowser(V1);
     const worker = browser.start("1", Object.keys(V1));

@@ -57,6 +57,7 @@ describe("offline build", () => {
     const files = [...new Bun.Glob("**/*").scanSync(dist)];
     const needed = files.filter((f) => f !== "sw.js");
     expect(needed).toContain("index.html");
+    expect(needed).toContain("help/index.html");
     expect(needed.some((f) => f.startsWith("Viewport3D-"))).toBe(true);
     for (const file of needed) {
       expect(worker).toContain(`"${file}"`);

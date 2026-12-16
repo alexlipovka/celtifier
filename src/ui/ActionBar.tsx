@@ -15,6 +15,7 @@ import {
   ChevronUpIcon,
   ExportSvgIcon,
   FitIcon,
+  HelpIcon,
   LoadIcon,
   MoreIcon,
   RedoIcon,
@@ -415,6 +416,18 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
                 <ResetIcon />
                 <span>Reset workspace</span>
               </button>
+              {/* Help returns to this window through its opener, rather than start a second studio. */}
+              <a
+                role="menuitem"
+                className="studio-btn studio-menu-item"
+                href="./help/"
+                target="_blank"
+                rel="opener"
+                onClick={() => setOpenMenu(null)}
+              >
+                <HelpIcon />
+                <span>Help</span>
+              </a>
               <a
                 role="menuitem"
                 className="studio-btn studio-menu-item"

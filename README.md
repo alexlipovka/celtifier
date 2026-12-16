@@ -2,9 +2,9 @@
 
 A browser studio for designing Celtic knotwork on arbitrary polygon meshes. Build or generate a mesh, mark its edges as crossings, walls or straight passes, and Celtifier solves the knot (strands and over/under weave) and renders it as smooth ribbons. Export it as styled SVG, a fabrication-ready cut SVG, or a 3D mesh (STL / GLB) for printing.
 
-![The Celtifier studio](docs/images/studio-overview.png)
+![The Celtifier studio](docs/images/studio-overview.webp)
 
-**Documentation:** [user guide](docs/USER_GUIDE.md) · [knotwork theory](docs/KNOTWORK_THEORY.md) · [glossary](docs/GLOSSARY.md) · [references](docs/REFERENCES.md) · [all docs](docs/README.md)
+**Documentation:** [celtifier.com/help](https://celtifier.com/help/), built from `docs/`: [user guide](docs/USER_GUIDE.md) · [knotwork theory](docs/KNOTWORK_THEORY.md) · [glossary](docs/GLOSSARY.md) · [references](docs/REFERENCES.md) · [all docs](docs/README.md)
 
 Built with Bun, React 19, Zustand (with zundo undo/redo), Canvas 2D, three.js for the 3D view, and Clipper2 for polygon offsetting.
 
@@ -96,7 +96,7 @@ src/
   renderers/   canvas2d (2D studio), three3d (3D viewport and GLB export)
   ui/          React studio chrome: tool rail, inspector, action bar, export popover
   icons/       app icons; the PNGs are rendered from icon.svg
-scripts/       build steps that add the offline worker and third-party licenses to dist/
+scripts/       build steps that add the help pages, offline worker and third-party licenses to dist/
 ```
 
 The editor derives everything from the project document in stages: mesh → topology → geometry, each with its own version number so that only stale stages recompute. `docs/ARCHITECTURE_REVIEW.md` records the original design research and roadmap.

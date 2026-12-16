@@ -35,7 +35,6 @@ export function startOfflineWorker(scope: WorkerScope, release: Release): void {
   const cacheName = CACHE_PREFIX + release.version;
   const root = scope.registration.scope;
   const resolve = (file: string): string => new URL(file, root).href;
-  const pageUrl = resolve("index.html");
   /** Entry marking a cache whose release has run, unlike one replaced while still waiting. */
   const usedMarkerUrl = resolve(".used");
 
@@ -89,6 +88,6 @@ export function startOfflineWorker(scope: WorkerScope, release: Release): void {
     if (request.method !== "GET" || !url.startsWith(root)) {
       return;
     }
-    event.respondWith(answer(request, url === root ? pageUrl : url));
+    event.respondWith(answer(request, url.endsWith("/") ? `${url}index.html` : url));
   });
 }
