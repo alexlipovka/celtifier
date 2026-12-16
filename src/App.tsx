@@ -27,6 +27,7 @@ import { StatusPill } from "./ui/StatusPill.tsx";
 import { defaultInspectorOpen } from "./ui/studioHelpers.ts";
 import { ModeBar, ToolRail } from "./ui/ToolRail.tsx";
 import { TopChrome } from "./ui/TopChrome.tsx";
+import { ViewBar } from "./ui/ViewBar.tsx";
 import { useKeyboardShortcuts } from "./ui/useKeyboardShortcuts.ts";
 import { NARROW_QUERY, PHONE_WIDTH_QUERY, useMediaQuery } from "./ui/useMediaQuery.ts";
 import "./index.css";
@@ -192,7 +193,7 @@ export function App({ ctx = defaultEditorContext }: AppProps) {
       )}
       <TopChrome>
         {viewMode === "2d" && !phone && <ModeBar ctx={ctx} compact={narrow} />}
-        <ActionBar ctx={ctx} fitToView={fitToView} />
+        <ActionBar ctx={ctx} fitToView={fitToView} phone={phone} />
       </TopChrome>
       {viewMode === "2d" && !phone && <ToolRail ctx={ctx} getToolController={getToolController} />}
       <Inspector ctx={ctx} fitToView={fitToView} />
@@ -210,7 +211,10 @@ export function App({ ctx = defaultEditorContext }: AppProps) {
           )}
         </div>
       ) : (
-        status
+        <>
+          <ViewBar ctx={ctx} fitToView={fitToView} />
+          {status}
+        </>
       )}
     </main>
   );

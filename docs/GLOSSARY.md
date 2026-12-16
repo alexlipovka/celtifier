@@ -100,6 +100,7 @@ Terms as the app uses them, with the name used in the code and in the papers whe
 | **Mode pill** | The row beside the tool rail with the active tool's modes |
 | **Action bar** | The toolbar at the top right |
 | **Inspector** | The panel on the right, with the Design, Style and Info tabs |
+| **View bar** | The toolbar at the bottom left, with the view options, Fit and the zoom |
 | **Status pill** | The readout at the bottom |
 | **Mesh overlay** | The drawing of vertices and edges on top of the knot |
 | **Symmetry gizmo** | The on-canvas handle for the symmetry centre and angle |

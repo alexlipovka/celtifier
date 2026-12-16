@@ -45,6 +45,7 @@ import {
 } from "../KnotMath.tsx";
 import { StatusPill } from "../StatusPill.tsx";
 import { ModeBar, ToolRail } from "../ToolRail.tsx";
+import { ViewOptions } from "../ViewBar.tsx";
 import {
   formatClassificationLabel,
   formatKnotBadge,
@@ -374,7 +375,7 @@ describe("studioHelpers", () => {
   });
 
   test("getThemeLabel names each theme preference", () => {
-    expect(getThemeLabel("system")).toBe("Match device");
+    expect(getThemeLabel("system")).toBe("Auto");
     expect(getThemeLabel("light")).toBe("Light");
     expect(getThemeLabel("dark")).toBe("Dark");
   });
@@ -647,7 +648,6 @@ describe("studioHelpers", () => {
     ctx.ui.getState().setPinnedStrandId("s0");
     ctx.ui.getState().setViewMode("3d");
     const readout = resolveStatusReadout(ctx.ui.getState(), ctx.transient.getState());
-    expect(readout.zoomText).toBe("3D");
     expect(readout.strandText).toBeNull();
     expect(readout.isHintError).toBe(false);
     expect(readout.hintText).toContain("orbit");
@@ -1144,7 +1144,7 @@ describe("Inspector tabs", () => {
   };
 
   test("each tab shows only its own sections", () => {
-    expect(sectionsOf("design")).toEqual(["layers", "generate", "motifs", "symmetry", "mesh", "snapping"]);
+    expect(sectionsOf("design")).toEqual(["layers", "generate", "motifs", "symmetry", "mesh"]);
     expect(sectionsOf("style")).toEqual(["ribbon", "shape", "appearance"]);
     expect(sectionsOf("info")).toEqual(["topology"]);
   });
@@ -1152,6 +1152,21 @@ describe("Inspector tabs", () => {
   test("the 3D view adds extrusion to Style and drops the 2D-only sections", () => {
     expect(sectionsOf("style", "3d")).toEqual(["extrusion3d", "ribbon", "shape", "appearance"]);
     expect(sectionsOf("design", "3d")).toEqual(["layers", "generate", "motifs", "mesh"]);
+  });
+});
+
+describe("View options", () => {
+  test("offer snapping and overlays in 2D, and only the theme in 3D", () => {
+    const ctx = createEditorContext(createInitialProject());
+    ctx.ui.getState().setGridSnapEnabled(true);
+    const flat = renderWithLiveState(ctx, createElement(ViewOptions, { ctx }));
+    for (const label of ["Vertex Snap", "Grid Spacing", "Mesh Overlay", "Fabrication Outlines", "Theme"]) {
+      expect(flat).toContain(label);
+    }
+    ctx.ui.getState().setViewMode("3d");
+    const solid = renderWithLiveState(ctx, createElement(ViewOptions, { ctx }));
+    expect(solid).not.toContain("Vertex Snap");
+    expect(solid).toMatch(/aria-pressed="true"[^>]*>Auto</);
   });
 });
 

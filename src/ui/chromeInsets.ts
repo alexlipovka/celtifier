@@ -6,6 +6,7 @@ const CHROME_SELECTOR = [
   ".studio-mode-bar",
   ".studio-floating-top-right",
   ".studio-inspector",
+  ".studio-view-bar",
   ".studio-phone-dock",
   // A phone clears its status hint by itself, so only the desktop one takes space for good.
   ".studio-shell > .studio-floating-bottom-center .studio-status-row",

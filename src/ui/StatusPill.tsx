@@ -22,7 +22,6 @@ export function StatusPill({ ctx, children }: StatusPillProps) {
   const linksOverlap = useStore(ctx.doc, (s) => s.getDerived().linkOverlaps.length > 0);
   const knotBadge = formatKnotBadge(invariants, linksOverlap);
 
-  const zoomRef = useRef<HTMLSpanElement | null>(null);
   const strandRef = useRef<HTMLSpanElement | null>(null);
   const hintRef = useRef<HTMLSpanElement | null>(null);
   const pillRef = useRef<HTMLDivElement | null>(null);
@@ -39,10 +38,6 @@ export function StatusPill({ ctx, children }: StatusPillProps) {
         isTouchToolDrag(transient.toolDrag),
         ctx.doc.getState().project,
       );
-
-      if (zoomRef.current) {
-        zoomRef.current.textContent = readout.zoomText;
-      }
 
       if (strandRef.current) {
         if (readout.strandText !== null) {
@@ -122,9 +117,6 @@ export function StatusPill({ ctx, children }: StatusPillProps) {
 
       <div className="studio-status-row">
         <div ref={pillRef} className="studio-panel studio-status-pill" aria-label="Editor status">
-          <span ref={zoomRef} className="studio-status-zoom studio-mono">
-            100%
-          </span>
           {knotBadge !== null && (
             <span className="studio-status-knot" data-testid="status-knot-badge">
               {invariants.classification !== null && !linksOverlap ? (
@@ -135,7 +127,7 @@ export function StatusPill({ ctx, children }: StatusPillProps) {
             </span>
           )}
           <span ref={strandRef} className="studio-status-strand" hidden />
-          <span className="studio-divider" aria-hidden="true" />
+          {knotBadge !== null && <span className="studio-divider" aria-hidden="true" />}
           <span ref={hintRef} className="studio-status-hint" />
         </div>
         {children}

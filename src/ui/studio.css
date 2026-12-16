@@ -139,7 +139,7 @@
 }
 
 /* A landscape phone or a very short window: the rail folds into two columns. */
-@media (max-height: 480px) {
+@media (max-height: 520px) {
   .studio-shell {
     --studio-rail-width: 126px;
   }
@@ -149,7 +149,15 @@
   }
 }
 
+.studio-view-bar {
+  position: fixed;
+  bottom: 12px;
+  left: 12px;
+  z-index: 35;
+}
+
 .studio-action-bar,
+.studio-view-bar,
 .studio-submode-pill {
   display: inline-flex;
   align-items: center;
@@ -335,6 +343,25 @@
   width: 344px;
 }
 
+.studio-view-popover {
+  top: auto;
+  right: auto;
+  bottom: calc(100% + 10px);
+  left: -4px;
+  max-height: calc(100dvh - 84px);
+  overflow-y: auto;
+}
+
+.studio-view-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.studio-menu .studio-view-options {
+  padding: 4px 10px;
+}
+
 .studio-popover-export .studio-seg-btn {
   height: auto;
   min-height: 26px;
@@ -353,21 +380,6 @@
   width: 100%;
   gap: 8px;
   text-decoration: none;
-}
-
-.studio-menu-group {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.studio-menu-heading {
-  padding: 2px 8px;
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--studio-text-muted);
 }
 
 .studio-menu-divider {
@@ -900,7 +912,11 @@ form.studio-motif-main {
   min-width: 0;
 }
 
-.studio-status-zoom {
+.studio-view-zoom {
+  min-width: 44px;
+  padding-right: 6px;
+  font-size: 12px;
+  text-align: right;
   font-weight: 600;
 }
 
@@ -914,8 +930,6 @@ form.studio-motif-main {
 .studio-status-knot {
   font-weight: 600;
   color: var(--studio-text);
-  padding-left: 8px;
-  border-left: 1px solid var(--studio-border);
 }
 
 .studio-status-hint {
@@ -999,6 +1013,12 @@ form.studio-motif-main {
 
   .studio-status-hint {
     max-width: 360px;
+  }
+
+  /* Centred in what the view bar leaves free. */
+  .studio-floating-bottom-center {
+    left: calc(50% + 105px);
+    max-width: calc(100vw - 234px);
   }
 }
 
@@ -1092,6 +1112,10 @@ form.studio-motif-main {
     height: 44px;
   }
 
+  .studio-switch-row {
+    min-height: 44px;
+  }
+
   .studio-section-toggle {
     min-height: 44px;
   }
@@ -1166,6 +1190,7 @@ form.studio-motif-main {
   position: static;
   transform: none;
   align-self: center;
+  max-width: calc(100vw - 24px);
 }
 
 /* With the dock hidden, the hint needs its own gap above the sheet. */
@@ -1246,10 +1271,6 @@ form.studio-motif-main {
     display: none;
   }
 
-  .studio-fit-btn .studio-btn-label {
-    display: none;
-  }
-
   .studio-popover-anchor {
     position: static;
   }
@@ -1291,7 +1312,6 @@ form.studio-motif-main {
     transform: rotate(90deg);
   }
 
-  .studio-status-zoom,
   .studio-status-knot,
   .studio-status-pill .studio-divider {
     display: none;

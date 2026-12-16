@@ -56,7 +56,6 @@ export const INSPECTOR_SECTION_IDS = [
   "topology",
   "symmetry",
   "mesh",
-  "snapping",
 ] as const;
 export type InspectorSectionId = (typeof INSPECTOR_SECTION_IDS)[number];
 export type InspectorSections = Readonly<Record<InspectorSectionId, boolean>>;
@@ -73,7 +72,6 @@ export const DEFAULT_INSPECTOR_SECTIONS: InspectorSections = {
   topology: true,
   symmetry: true,
   mesh: true,
-  snapping: true,
 };
 
 /** For a phone's bottom sheet: only what a task in progress needs starts expanded. */
@@ -83,7 +81,6 @@ export const COMPACT_INSPECTOR_SECTIONS: InspectorSections = {
   appearance: false,
   symmetry: false,
   mesh: false,
-  snapping: false,
 };
 
 /** Read untrusted persisted section states over the defaults, or `null` if `value` is not a record. */

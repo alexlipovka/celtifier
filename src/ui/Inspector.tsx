@@ -12,8 +12,6 @@ import {
 import type { BraidFriezePreset, PrimeKnotId } from "../core/index.ts";
 import {
   INSPECTOR_TABS,
-  MAX_VERTEX_SNAP_RADIUS_PX,
-  MIN_VERTEX_SNAP_RADIUS_PX,
   applyGenerator,
   stageGenerator,
   startCoonsStaging,
@@ -24,6 +22,7 @@ import type {
   GeneratorKind,
   GeneratorOptionsMap,
   ImageGeneratorOptions,
+  InspectorSectionId,
   InspectorTab,
   PatternKind,
 } from "../editor/index.ts";
@@ -457,96 +456,6 @@ export function GeneratorControls({ ctx, fitToView = () => {} }: GeneratorContro
   );
 }
 
-function SnappingSection({ ctx }: { readonly ctx: EditorContext }) {
-  const vertexSnapEnabled = useStore(ctx.ui, (s) => s.vertexSnapEnabled);
-  const vertexSnapRadiusPx = useStore(ctx.ui, (s) => s.vertexSnapRadiusPx);
-  const gridSnapEnabled = useStore(ctx.ui, (s) => s.gridSnapEnabled);
-  const gridSpacing = useStore(ctx.ui, (s) => s.gridSpacing);
-  const showMeshOverlay = useStore(ctx.ui, (s) => s.showMeshOverlay);
-  const showGrid = useStore(ctx.ui, (s) => s.showGrid);
-  const showFabricationOutlines = useStore(ctx.ui, (s) => s.showFabricationOutlines);
-
-  return (
-    <InspectorSection ctx={ctx} id="snapping" title="Snapping & Overlays">
-      <>
-        <label className="studio-switch-row">
-          <span>Vertex Snap</span>
-          <input
-            type="checkbox"
-            checked={vertexSnapEnabled}
-            onChange={(e) => ctx.ui.getState().setVertexSnapEnabled(e.target.checked)}
-          />
-        </label>
-
-        {vertexSnapEnabled && (
-          <NumberField
-            label="Snap Radius (px)"
-            min={MIN_VERTEX_SNAP_RADIUS_PX}
-            max={MAX_VERTEX_SNAP_RADIUS_PX}
-            step={1}
-            value={vertexSnapRadiusPx}
-            onChange={(radius) => ctx.ui.getState().setVertexSnapRadiusPx(radius)}
-          />
-        )}
-
-        <label className="studio-switch-row">
-          <span>Grid Snap</span>
-          <input
-            type="checkbox"
-            checked={gridSnapEnabled}
-            onChange={(e) => ctx.ui.getState().setGridSnapEnabled(e.target.checked)}
-          />
-        </label>
-
-        {gridSnapEnabled && (
-          <NumberField
-            label="Grid Spacing"
-            min={4}
-            step={5}
-            value={gridSpacing}
-            onChange={(spacing) => {
-              if (spacing > 0) {
-                ctx.ui.getState().setGridSpacing(spacing);
-              }
-            }}
-          />
-        )}
-
-        <label className="studio-switch-row">
-          <span>
-            Mesh Overlay <kbd className="studio-kbd">M</kbd>
-          </span>
-          <input
-            type="checkbox"
-            checked={showMeshOverlay}
-            onChange={(e) => ctx.ui.getState().setShowMeshOverlay(e.target.checked)}
-          />
-        </label>
-
-        <label className="studio-switch-row">
-          <span>
-            Grid <kbd className="studio-kbd">G</kbd>
-          </span>
-          <input
-            type="checkbox"
-            checked={showGrid}
-            onChange={(e) => ctx.ui.getState().setShowGrid(e.target.checked)}
-          />
-        </label>
-
-        <label className="studio-switch-row">
-          <span>Fabrication Outlines</span>
-          <input
-            type="checkbox"
-            checked={showFabricationOutlines}
-            onChange={(e) => ctx.ui.getState().setShowFabricationOutlines(e.target.checked)}
-          />
-        </label>
-      </>
-    </InspectorSection>
-  );
-}
-
 const TAB_LABELS: Readonly<Record<InspectorTab, string>> = { design: "Design", style: "Style", info: "Info" };
 
 function InspectorTabs({ ctx, tab }: { readonly ctx: EditorContext; readonly tab: InspectorTab }) {
@@ -604,6 +513,15 @@ export function DockTabs({ ctx }: { readonly ctx: EditorContext }) {
   );
 }
 
+/** Open `tab` with `section` at the top. Returns a cancel function. */
+function revealSection(ctx: EditorContext, tab: InspectorTab, section: InspectorSectionId): () => void {
+  ctx.ui.getState().setInspectorTab(tab);
+  const frame = requestAnimationFrame(() => {
+    document.querySelector(`.studio-inspector [data-section="${section}"]`)?.scrollIntoView({ block: "start" });
+  });
+  return () => cancelAnimationFrame(frame);
+}
+
 /** Switch to the tab holding the settings of whatever the user just started. */
 function useTabFollowsWork(ctx: EditorContext): void {
   const shapeTool = useStore(ctx.ui, (s) => s.activeTool === "shape");
@@ -611,20 +529,15 @@ function useTabFollowsWork(ctx: EditorContext): void {
   const stamping = useStore(ctx.transient, (s) => s.stampDraft !== null);
 
   useEffect(() => {
-    if (!shapeTool) return;
-    ctx.ui.getState().setInspectorTab("style");
-    const frame = requestAnimationFrame(() => {
-      document.querySelector('.studio-inspector [data-section="shape"]')?.scrollIntoView({ block: "start" });
-    });
-    return () => cancelAnimationFrame(frame);
+    return shapeTool ? revealSection(ctx, "style", "shape") : undefined;
   }, [ctx, shapeTool]);
 
   useEffect(() => {
-    if (in3d) ctx.ui.getState().setInspectorTab("style");
+    return in3d ? revealSection(ctx, "style", "extrusion3d") : undefined;
   }, [ctx, in3d]);
 
   useEffect(() => {
-    if (stamping) ctx.ui.getState().setInspectorTab("design");
+    return stamping ? revealSection(ctx, "design", "stamp") : undefined;
   }, [ctx, stamping]);
 }
 
@@ -719,7 +632,6 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
             <MotifsSection ctx={ctx} />
             {viewMode === "2d" && <SymmetrySection ctx={ctx} />}
             <MeshSection ctx={ctx} />
-            {viewMode === "2d" && <SnappingSection ctx={ctx} />}
           </>
         )}
         {tab === "style" && (

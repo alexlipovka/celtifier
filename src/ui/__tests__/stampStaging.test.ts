@@ -224,8 +224,6 @@ describe("stamp controls", () => {
     const noop = () => {};
     const html = renderToStaticMarkup(
       createElement(WorkspaceMenu, {
-        theme: "system",
-        onTheme: noop,
         onSave: noop,
         onLoad: noop,
         onStamp: noop,

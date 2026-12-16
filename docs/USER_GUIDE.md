@@ -28,15 +28,16 @@ Everything else, such as ribbon width, corner shapes, colours and 3D height, is 
 | --- | --- | --- |
 | **Tool rail** | Left | The nine tools. Hover one to see its shortcut key |
 | **Mode pill** | Beside the tool rail | The active tool's modes and brush settings |
-| **Action bar** | Top right | 2D / 3D switch, undo, redo, Fit, Export, and the `⋯` menu with Save, Load, Stamp, Clear, Reset, Theme and Help |
+| **Action bar** | Top right | 2D / 3D switch, undo, redo, Export, and the `⋯` menu with Save, Load, Stamp, Clear, Reset and Help |
+| **View bar** | Bottom left | **View** with snapping, overlays and theme, then Fit and the zoom |
 | **Inspector** | Right | Three tabs: **Design**, **Style** and **Info** |
-| **Status pill** | Bottom centre | Zoom, the knot's name or crossing count, and a hint for the current tool |
+| **Status pill** | Bottom centre | The knot's name or crossing count, and a hint for the current tool |
 | **Canvas** | Everything else | The knot, with the mesh overlay and grid on top |
 
 Things worth knowing:
 
 - The inspector collapses with its chevron. The design refits to the free space, unless you have panned or zoomed.
-- On a phone, the tools sit along the bottom edge with the inspector's tabs below them. Tap a tab to open it as a sheet, and the chevron to get the tools back. There is no Pan tool, as two fingers pan.
+- On a phone, the tools sit along the bottom edge with the inspector's tabs below them. Tap a tab to open it as a sheet, and the chevron to get the tools back. There is no Pan tool, as two fingers pan. Fit is in the action bar, and the view options are in its `⋯` menu.
 - The inspector remembers its tab, and which of its sections you collapsed.
 - The status pill says what the current tool expects. On a phone it clears after a few seconds. Warnings appear above it and can be dismissed.
 - The project and your preferences save themselves in the browser. **Clear** empties the canvas and can be undone. **Reset workspace** brings back the starting pattern and forgets the undo history.
@@ -50,8 +51,8 @@ Things worth knowing:
 | Zoom | Scroll wheel | Pinch |
 | Fit the design to the view | `F` or **Fit** | **Fit** |
 | Undo / redo | `Ctrl/Cmd+Z` / `Ctrl/Cmd+Shift+Z` or `Ctrl/Cmd+Y` | Two-finger tap / three-finger tap |
-| Mesh overlay on or off | `M` | Inspector → Design → Snapping & Overlays |
-| Grid on or off | `G` | Inspector → Design → Snapping & Overlays |
+| Mesh overlay on or off | `M` | **View**, or `⋯` on a phone |
+| Grid on or off | `G` | **View**, or `⋯` on a phone |
 
 After you use a pen on the canvas, the pen edits and fingers only navigate, so a resting palm is ignored. Turn on **Finger drawing** beside the tool rail to edit with fingers again.
 
@@ -158,11 +159,15 @@ Set either for the whole project in **Bends & Corners**, or paint individual one
 
 A moved turn stays where you put it when you change the ribbon width or its Bend style, and it follows its edge when the mesh is moved, rotated or scaled. Painting **Default** clears the style but not the position. A moved turn is cleared when its wall becomes a crossing or straight, when its edge is cut, when the mesh is subdivided, and by the next Sketch stroke. Stamping, welding, motifs and vertex merges keep it.
 
+## View options
+
+**View**, at the bottom left, holds Vertex Snap and its radius, Grid Snap and its spacing, the Mesh Overlay, Grid and Fabrication Outlines toggles, and the theme. They change the editor, not the design. The 3D view has only the theme.
+
 ## The inspector
 
 | Tab | Sections |
 | --- | --- |
-| **Design** | Layers, Generate, Motifs, Symmetry, Mesh, Snapping & Overlays, and Stamp while you place one |
+| **Design** | Layers, Generate, Motifs, Symmetry, Mesh, and Stamp while you place one |
 | **Style** | Ribbon, Bends & Corners, Appearance, and 3D Extrusion in the 3D view |
 | **Info** | Topology |
 
@@ -237,10 +242,6 @@ Identification is skipped when more than 16 crossings remain after reduction, an
 ### Symmetry
 
 **D1** and **D2** mirror edits across one or two axes. **Cn** repeats them by rotation, and **Dn** by rotation and reflection. **Order** sets *n*. Position the centre and angle with the fields, or drag the gizmo with the Select tool. **Snap angle** holds the gizmo to 15° steps.
-
-### Snapping & Overlays
-
-Vertex Snap and its radius, Grid Snap and its spacing, and the Mesh Overlay, Grid and Fabrication Outlines toggles.
 
 ### Motifs
 

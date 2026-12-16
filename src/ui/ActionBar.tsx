@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import type { ChangeEvent } from "react";
+import { useCallback, useRef, useState } from "react";
+import type { ChangeEvent, ReactNode } from "react";
 import { useStore } from "zustand";
 import {
   exportDocumentJson,
@@ -9,7 +9,7 @@ import {
   clearCanvas,
   resetWorkspace,
 } from "../editor/index.ts";
-import type { EditorContext, ThemePreference, ViewMode } from "../editor/index.ts";
+import type { EditorContext, ViewMode } from "../editor/index.ts";
 import { ExportPopover } from "./ExportPopover.tsx";
 import {
   ExportSvgIcon,
@@ -22,50 +22,21 @@ import {
   ResetIcon,
   SaveIcon,
   StampIcon,
-  ThemeIcon,
   UndoIcon,
 } from "./Icons.tsx";
-import { THEME_PREFERENCES, downloadTextFile, getThemeLabel, stageStampFile, withFileText } from "./studioHelpers.ts";
-
-interface ThemeChoicesProps {
-  readonly value: ThemePreference;
-  readonly onChange: (preference: ThemePreference) => void;
-}
-
-/** One menu row per theme, the current one marked, so every choice is visible at once. */
-function ThemeChoices({ value, onChange }: ThemeChoicesProps) {
-  return (
-    <div className="studio-menu-group" role="group" aria-label="Theme">
-      <span className="studio-menu-heading">Theme</span>
-      {THEME_PREFERENCES.map((preference) => {
-        const active = preference === value;
-        return (
-          <button
-            key={preference}
-            type="button"
-            role="menuitemradio"
-            aria-checked={active}
-            className={`studio-btn studio-menu-item${active ? " is-active" : ""}`}
-            onClick={() => onChange(preference)}
-          >
-            <ThemeIcon preference={preference} />
-            <span>{getThemeLabel(preference)}</span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
+import { downloadTextFile, stageStampFile, withFileText } from "./studioHelpers.ts";
+import { useDismiss } from "./useDismiss.ts";
+import { ViewOptions } from "./ViewBar.tsx";
 
 interface WorkspaceMenuProps {
-  readonly theme: ThemePreference;
-  readonly onTheme: (preference: ThemePreference) => void;
   readonly onSave: () => void;
   readonly onLoad: () => void;
   readonly onStamp: () => void;
   readonly onClear: () => void;
   readonly onReset: () => void;
   readonly onClose: () => void;
+  /** Extra settings shown above Help. */
+  readonly children?: ReactNode;
 }
 
 export function WorkspaceMenu(props: WorkspaceMenuProps) {
@@ -94,8 +65,12 @@ export function WorkspaceMenu(props: WorkspaceMenuProps) {
       {item("Clear canvas", ClearIcon, props.onClear, "Can be undone")}
       {item("Reset workspace", ResetIcon, props.onReset, "Back to the starting pattern; forgets undo history")}
       <span className="studio-menu-divider" aria-hidden="true" />
-      <ThemeChoices value={props.theme} onChange={props.onTheme} />
-      <span className="studio-menu-divider" aria-hidden="true" />
+      {props.children !== undefined && (
+        <>
+          {props.children}
+          <span className="studio-menu-divider" aria-hidden="true" />
+        </>
+      )}
       {/* Help returns to this window through its opener, rather than start a second studio. */}
       <a
         role="menuitem"
@@ -125,13 +100,14 @@ export function WorkspaceMenu(props: WorkspaceMenuProps) {
 export interface ActionBarProps {
   readonly ctx: EditorContext;
   readonly fitToView: () => void;
+  /** Also holds what the view bar does on wider screens. */
+  readonly phone?: boolean;
 }
 
-export function ActionBar({ ctx, fitToView }: ActionBarProps) {
+export function ActionBar({ ctx, fitToView, phone = false }: ActionBarProps) {
   const canUndo = useStore(ctx.doc.temporal, (s) => s.pastStates.length > 0);
   const canRedo = useStore(ctx.doc.temporal, (s) => s.futureStates.length > 0);
   const historyLocked = useStore(ctx.transient, isHistoryLocked);
-  const themePreference = useStore(ctx.ui, (s) => s.themePreference);
   const viewMode = useStore(ctx.ui, (s) => s.viewMode);
 
   const [openMenu, setOpenMenu] = useState<"export" | "more" | null>(null);
@@ -141,31 +117,8 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
   const exportWrapRef = useRef<HTMLDivElement | null>(null);
   const moreWrapRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    if (openMenu === null) {
-      return;
-    }
-    const wrap = { export: exportWrapRef, more: moreWrapRef }[openMenu];
-    const handlePointerDown = (e: PointerEvent): void => {
-      if (wrap.current && !wrap.current.contains(e.target as Node)) {
-        setOpenMenu(null);
-      }
-    };
-    const handleKeyDown = (e: KeyboardEvent): void => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        e.stopImmediatePropagation();
-        setOpenMenu(null);
-      }
-    };
-    window.addEventListener("pointerdown", handlePointerDown);
-    window.addEventListener("keydown", handleKeyDown, true);
-    return () => {
-      window.removeEventListener("pointerdown", handlePointerDown);
-      window.removeEventListener("keydown", handleKeyDown, true);
-    };
-  }, [openMenu]);
+  const closeMenu = useCallback(() => setOpenMenu(null), []);
+  useDismiss(openMenu === null ? null : { export: exportWrapRef, more: moreWrapRef }[openMenu], closeMenu);
 
   const handleSaveJson = (): void => {
     const json = exportDocumentJson(ctx);
@@ -199,10 +152,6 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
 
   const toggleMenu = (menu: "export" | "more"): void => {
     setOpenMenu((open) => (open === menu ? null : menu));
-  };
-
-  const handleSetTheme = (preference: ThemePreference): void => {
-    ctx.ui.getState().setThemePreference(preference);
   };
 
   const handleSwitchViewMode = (mode: ViewMode): void => {
@@ -258,17 +207,11 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
 
         <span className="studio-divider" aria-hidden="true" />
 
-        <button
-          type="button"
-          className="studio-btn studio-fit-btn"
-          title="Fit to view [F]"
-          aria-label="Fit to view"
-          onClick={fitToView}
-        >
-          <FitIcon />
-          <span className="studio-btn-label">Fit</span>
-          <kbd className="studio-kbd">F</kbd>
-        </button>
+        {phone && (
+          <button type="button" className="studio-btn studio-icon-btn" aria-label="Fit to view" onClick={fitToView}>
+            <FitIcon />
+          </button>
+        )}
 
         <div className="studio-popover-anchor" ref={exportWrapRef}>
           <button
@@ -283,7 +226,7 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
           </button>
 
           {openMenu === "export" && (
-            <ExportPopover ctx={ctx} onClose={() => setOpenMenu(null)} />
+            <ExportPopover ctx={ctx} onClose={closeMenu} />
           )}
         </div>
 
@@ -301,15 +244,15 @@ export function ActionBar({ ctx, fitToView }: ActionBarProps) {
 
           {openMenu === "more" && (
             <WorkspaceMenu
-              theme={themePreference}
-              onTheme={handleSetTheme}
               onSave={handleSaveJson}
               onLoad={() => fileInputRef.current?.click()}
               onStamp={() => stampInputRef.current?.click()}
               onClear={() => clearCanvas(ctx)}
               onReset={handleReset}
-              onClose={() => setOpenMenu(null)}
-            />
+              onClose={closeMenu}
+            >
+              {phone ? <ViewOptions ctx={ctx} /> : undefined}
+            </WorkspaceMenu>
           )}
           <input
             ref={fileInputRef}
