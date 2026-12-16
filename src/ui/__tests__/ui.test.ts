@@ -223,9 +223,8 @@ describe("keyboard shortcuts", () => {
     expect(handleEditorKeyDown(makeKeyEvent("v"), ctx, actions)).toBe(true);
     expect(ctx.ui.getState().activeTool).toBe("select");
 
-    const prevMesh = ctx.ui.getState().showMeshOverlay;
     expect(handleEditorKeyDown(makeKeyEvent("m"), ctx, actions)).toBe(true);
-    expect(ctx.ui.getState().showMeshOverlay).toBe(!prevMesh);
+    expect(ctx.ui.getState().hiddenMeshLayers).toEqual(["knot-1"]);
 
     const prevGrid = ctx.ui.getState().showGrid;
     expect(handleEditorKeyDown(makeKeyEvent("g"), ctx, actions)).toBe(true);
@@ -345,7 +344,7 @@ describe("keyboard shortcuts", () => {
     expect(ctx.doc.getState().project.ribbon.ribbonWidth).toBe(originalWidth + 6);
 
     // 2D-only tool & overlay shortcuts no-op cleanly in 3D
-    const prevMesh = ctx.ui.getState().showMeshOverlay;
+    const prevMesh = ctx.ui.getState().hiddenMeshLayers;
     const prevGrid = ctx.ui.getState().showGrid;
     for (const key of ["v", "d", "b", "x", "e", "h", "m", "g"]) {
       expect(handleEditorKeyDown(makeKeyEvent(key), ctx, actions)).toBe(false);
@@ -356,7 +355,7 @@ describe("keyboard shortcuts", () => {
     expect(handleEditorKeyDown(makeKeyEvent("Enter", { code: "Enter" }), ctx, actions)).toBe(false);
 
     expect(ctx.ui.getState().activeTool).toBe("select");
-    expect(ctx.ui.getState().showMeshOverlay).toBe(prevMesh);
+    expect(ctx.ui.getState().hiddenMeshLayers).toBe(prevMesh);
     expect(ctx.ui.getState().showGrid).toBe(prevGrid);
     expect(ctx.transient.getState().spacePanning).toBe(false);
     expect(ctx.ui.getState().pinnedStrandId).toBe("s0");

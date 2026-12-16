@@ -270,6 +270,18 @@ export function CloseIcon(props: IconProps) {
   );
 }
 
+export function MeshIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M5 5h14v14H5zM12 5v14M5 12h14" strokeWidth="1.5" />
+      <circle cx="5" cy="5" r="1.8" fill="currentColor" />
+      <circle cx="19" cy="5" r="1.8" fill="currentColor" />
+      <circle cx="5" cy="19" r="1.8" fill="currentColor" />
+      <circle cx="19" cy="19" r="1.8" fill="currentColor" />
+    </SvgIcon>
+  );
+}
+
 export function EyeIcon(props: IconProps) {
   return (
     <SvgIcon {...props}>

@@ -46,10 +46,10 @@ function round(p: Vec2): Vec2 {
 
 describe("corner override indicators", () => {
   test("show with the mesh overlay, and always while the Shape tool is active", () => {
-    expect(shouldShowCornerIndicators({ showMeshOverlay: true, activeTool: "select" })).toBe(true);
-    expect(shouldShowCornerIndicators({ showMeshOverlay: false, activeTool: "shape" })).toBe(true);
-    expect(shouldShowCornerIndicators({ showMeshOverlay: false, activeTool: "breakline" })).toBe(false);
-    expect(shouldShowCornerIndicators({ showMeshOverlay: false, activeTool: "draw" })).toBe(false);
+    expect(shouldShowCornerIndicators(true, "select")).toBe(true);
+    expect(shouldShowCornerIndicators(false, "shape")).toBe(true);
+    expect(shouldShowCornerIndicators(false, "breakline")).toBe(false);
+    expect(shouldShowCornerIndicators(false, "draw")).toBe(false);
   });
 
   test("one vertex marker per overridden vertex, at the vertex", () => {

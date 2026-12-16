@@ -3,6 +3,7 @@ import {
   createDocument,
   deserializeDocument,
   getEditedKnotLayer,
+  getKnotLayers,
   resolveProjectStyle,
   serializeDocument,
   withLayerProject,
@@ -134,8 +135,8 @@ function parseUiPreferences(parsed: Record<string, unknown>): Partial<UiPreferen
   if (gridSpacing !== null) {
     prefs.gridSpacing = gridSpacing;
   }
-  if (typeof parsed.showMeshOverlay === "boolean") {
-    prefs.showMeshOverlay = parsed.showMeshOverlay;
+  if (Array.isArray(parsed.hiddenMeshLayers)) {
+    prefs.hiddenMeshLayers = parsed.hiddenMeshLayers.filter((id) => typeof id === "string");
   }
   if (typeof parsed.showGrid === "boolean") {
     prefs.showGrid = parsed.showGrid;
@@ -215,6 +216,11 @@ export function loadWorkspace(storage: StorageAdapter | null): LoadedWorkspace {
       const { id, project } = getEditedKnotLayer(document);
       const style = resolveProjectStyle({ ...project.style, ...legacyStylePatch(prefsRecord) });
       document = withLayerProject(document, id, { ...project, style });
+    }
+    // Older preferences had one mesh switch for every layer.
+    if (prefsRecord.showMeshOverlay === false && uiPrefs.hiddenMeshLayers === undefined) {
+      const hiddenMeshLayers = getKnotLayers(document).map(({ id }) => id);
+      return loaded(document, { ...uiPrefs, hiddenMeshLayers }, null);
     }
     return loaded(document, uiPrefs, null);
   } catch (err) {

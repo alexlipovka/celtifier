@@ -51,7 +51,7 @@ Things worth knowing:
 | Zoom | Scroll wheel | Pinch |
 | Fit the design to the view | `F` or **Fit** | **Fit** |
 | Undo / redo | `Ctrl/Cmd+Z` / `Ctrl/Cmd+Shift+Z` or `Ctrl/Cmd+Y` | Two-finger tap / three-finger tap |
-| Mesh overlay on or off | `M` | **View**, or `⋯` on a phone |
+| Mesh overlay on or off, for the layer you are editing | `M` | The mesh button beside the layer, or **View** |
 | Grid on or off | `G` | **View**, or `⋯` on a phone |
 
 After you use a pen on the canvas, the pen edits and fingers only navigate, so a resting palm is ignored. Turn on **Finger drawing** beside the tool rail to edit with fingers again.
@@ -185,6 +185,7 @@ Click a layer to make it the active one. The tools and the rest of the inspector
 | Control | Effect |
 | --- | --- |
 | Eye | Shows or hides the layer |
+| Mesh | Shows or hides the mesh of a knot layer. `M` does it for the layer you are editing. The meshes of other layers are drawn fainter |
 | Opacity | How see-through the active layer is. A new image starts at 50% |
 | Up / Down | Moves the active layer in the stack |
 | Duplicate, Delete | A design always keeps at least one knot layer |

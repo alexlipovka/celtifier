@@ -795,7 +795,7 @@ form.studio-motif-main {
 .studio-layer {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   border-radius: 7px;
   border: 1px solid transparent;
 }
@@ -803,6 +803,10 @@ form.studio-motif-main {
 .studio-layer.is-active {
   border-color: var(--studio-border);
   background: var(--studio-badge-bg);
+}
+
+.studio-layer-mesh[aria-pressed="false"] svg {
+  opacity: 0.35;
 }
 
 .studio-layer.is-hidden .studio-layer-name {

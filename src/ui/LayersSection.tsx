@@ -11,9 +11,10 @@ import {
   encodeImageFile,
   raiseLayer,
   selectLayer,
+  isLayerMeshShown,
 } from "../editor/index.ts";
 import type { EditorContext } from "../editor/index.ts";
-import { ChevronDownIcon, ChevronUpIcon, EyeIcon, EyeOffIcon } from "./Icons.tsx";
+import { ChevronDownIcon, ChevronUpIcon, EyeIcon, EyeOffIcon, MeshIcon } from "./Icons.tsx";
 import { InspectorSection, SliderRow, useSliderTransaction } from "./inspectorControls.tsx";
 
 /** Add the picture in `file` as an image layer; a file that is not a readable image only leaves a warning. */
@@ -74,6 +75,7 @@ interface LayerRowProps {
 
 function LayerRow({ ctx, layer, active }: LayerRowProps) {
   const { id, name, visible } = layer;
+  const meshShown = useStore(ctx.ui, (s) => isLayerMeshShown(s, id));
   /** The name being typed, or null when not renaming. */
   const [draft, setDraft] = useState<string | null>(null);
 
@@ -102,6 +104,20 @@ function LayerRow({ ctx, layer, active }: LayerRowProps) {
       >
         {visible ? <EyeIcon /> : <EyeOffIcon />}
       </button>
+      {layer.kind === "knot" ? (
+        <button
+          type="button"
+          className="studio-btn studio-icon-btn studio-btn-subtle studio-layer-mesh"
+          aria-label={`Mesh of ${name}`}
+          aria-pressed={meshShown}
+          title={`${meshShown ? "Hide mesh" : "Show mesh"}${active ? " [M]" : ""}`}
+          onClick={() => ctx.ui.getState().toggleLayerMesh(id)}
+        >
+          <MeshIcon />
+        </button>
+      ) : (
+        <span className="studio-icon-btn" aria-hidden="true" />
+      )}
       {draft === null ? (
         <button
           type="button"

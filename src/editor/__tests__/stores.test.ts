@@ -332,7 +332,7 @@ describe("uiStore", () => {
     expect(s.vertexSnapRadiusPx).toBe(12);
     expect(s.gridSnapEnabled).toBe(false);
     expect(s.gridSpacing).toBe(25);
-    expect(s.showMeshOverlay).toBe(true);
+    expect(s.hiddenMeshLayers).toEqual([]);
     expect(s.showGrid).toBe(true);
     expect(s.inspectorOpen).toBe(true);
     expect(s.warningMessage).toBeNull();
@@ -345,7 +345,7 @@ describe("uiStore", () => {
     ui.getState().setSystemDark(true);
     ui.getState().toggleVertexSnapEnabled();
     ui.getState().toggleGridSnapEnabled();
-    ui.getState().toggleShowMeshOverlay();
+    ui.getState().toggleLayerMesh("knot-1");
     ui.getState().toggleShowGrid();
     ui.getState().toggleInspectorOpen();
     ui.getState().setWarningMessage("Invalid polygon");
@@ -358,7 +358,7 @@ describe("uiStore", () => {
     expect(ui.getState().systemDark).toBe(true);
     expect(ui.getState().vertexSnapEnabled).toBe(false);
     expect(ui.getState().gridSnapEnabled).toBe(true);
-    expect(ui.getState().showMeshOverlay).toBe(false);
+    expect(ui.getState().hiddenMeshLayers).toEqual(["knot-1"]);
     expect(ui.getState().showGrid).toBe(false);
     expect(ui.getState().inspectorOpen).toBe(false);
     expect(ui.getState().warningMessage).toBe("Invalid polygon");
@@ -383,7 +383,7 @@ describe("uiStore", () => {
     uiA.getState().setVertexSnapRadiusPx(24);
     uiA.getState().setGridSnapEnabled(true);
     uiA.getState().setGridSpacing(40);
-    uiA.getState().setShowMeshOverlay(false);
+    uiA.getState().setLayerMeshShown("knot-1", false);
 
     const prefs = uiA.getState().extractUiPreferences();
     const uiB = createUiStore();

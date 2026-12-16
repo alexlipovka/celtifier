@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import { useStore } from "zustand";
-import { MAX_VERTEX_SNAP_RADIUS_PX, MIN_VERTEX_SNAP_RADIUS_PX } from "../editor/index.ts";
+import { getEditedKnotLayer } from "../core/index.ts";
+import { MAX_VERTEX_SNAP_RADIUS_PX, MIN_VERTEX_SNAP_RADIUS_PX, isLayerMeshShown } from "../editor/index.ts";
 import type { EditorContext } from "../editor/index.ts";
 import { ChevronUpIcon, FitIcon } from "./Icons.tsx";
 import { NumberField, Segmented } from "./inspectorControls.tsx";
@@ -14,7 +15,8 @@ function CanvasOptions({ ctx }: { readonly ctx: EditorContext }) {
   const vertexSnapRadiusPx = useStore(ctx.ui, (s) => s.vertexSnapRadiusPx);
   const gridSnapEnabled = useStore(ctx.ui, (s) => s.gridSnapEnabled);
   const gridSpacing = useStore(ctx.ui, (s) => s.gridSpacing);
-  const showMeshOverlay = useStore(ctx.ui, (s) => s.showMeshOverlay);
+  const editedLayerId = useStore(ctx.doc, (s) => getEditedKnotLayer(s.document).id);
+  const meshShown = useStore(ctx.ui, (s) => isLayerMeshShown(s, editedLayerId));
   const showGrid = useStore(ctx.ui, (s) => s.showGrid);
   const showFabricationOutlines = useStore(ctx.ui, (s) => s.showFabricationOutlines);
 
@@ -63,14 +65,14 @@ function CanvasOptions({ ctx }: { readonly ctx: EditorContext }) {
         />
       )}
 
-      <label className="studio-switch-row">
+      <label className="studio-switch-row" title="The mesh of the layer being edited. Each layer has its own switch under Layers">
         <span>
           Mesh Overlay <kbd className="studio-kbd">M</kbd>
         </span>
         <input
           type="checkbox"
-          checked={showMeshOverlay}
-          onChange={(e) => ctx.ui.getState().setShowMeshOverlay(e.target.checked)}
+          checked={meshShown}
+          onChange={(e) => ctx.ui.getState().setLayerMeshShown(editedLayerId, e.target.checked)}
         />
       </label>
 

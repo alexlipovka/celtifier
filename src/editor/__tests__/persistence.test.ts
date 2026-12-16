@@ -95,12 +95,20 @@ describe("persistence - loadWorkspace", () => {
       vertexSnapRadiusPx: 24,
       gridSnapEnabled: true,
       gridSpacing: 50,
-      showMeshOverlay: false,
+      hiddenMeshLayers: ["knot-1"],
       showGrid: false,
       inspectorOpen: false,
       inspectorTab: "style",
       inspectorSections: { ...DEFAULT_INSPECTOR_SECTIONS, topology: false },
     });
+  });
+
+  test("reads the hidden meshes by layer, and ignores the old switch once they are saved", () => {
+    const storage = createMemoryStorage({
+      [PROJECT_STORAGE_KEY]: serializeProject(createInitialProject()),
+      [UI_PREFS_STORAGE_KEY]: JSON.stringify({ showMeshOverlay: false, hiddenMeshLayers: ["knot-2", 7] }),
+    });
+    expect(loadWorkspace(storage).uiPrefs.hiddenMeshLayers).toEqual(["knot-2"]);
   });
 
   test("upgrades a v1 autosave and folds legacy color prefs into the project style", () => {

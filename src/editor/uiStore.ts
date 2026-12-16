@@ -97,6 +97,10 @@ export function sanitizeInspectorSections(value: unknown): InspectorSections | n
   return sections;
 }
 
+export function isLayerMeshShown(ui: Pick<UiPreferences, "hiddenMeshLayers">, layerId: string): boolean {
+  return !ui.hiddenMeshLayers.includes(layerId);
+}
+
 export const MIN_VERTEX_SNAP_RADIUS_PX = 4;
 export const MAX_VERTEX_SNAP_RADIUS_PX = 40;
 
@@ -166,7 +170,8 @@ export interface UiPreferences {
   readonly vertexSnapRadiusPx: number;
   readonly gridSnapEnabled: boolean;
   readonly gridSpacing: number;
-  readonly showMeshOverlay: boolean;
+  /** Ids of the knot layers whose mesh is not drawn. */
+  readonly hiddenMeshLayers: readonly string[];
   readonly showGrid: boolean;
   readonly allLayers3d: boolean;
   readonly showFabricationOutlines: boolean;
@@ -222,8 +227,8 @@ export interface UiStoreState extends UiPreferences {
   setGridSnapEnabled: (enabled: boolean) => void;
   toggleGridSnapEnabled: () => void;
   setGridSpacing: (spacing: number) => void;
-  setShowMeshOverlay: (show: boolean) => void;
-  toggleShowMeshOverlay: () => void;
+  setLayerMeshShown: (layerId: string, shown: boolean) => void;
+  toggleLayerMesh: (layerId: string) => void;
   setShowGrid: (show: boolean) => void;
   setAllLayers3d: (show: boolean) => void;
   toggleShowGrid: () => void;
@@ -354,7 +359,7 @@ export function createUiStore() {
     vertexSnapRadiusPx: 12,
     gridSnapEnabled: false,
     gridSpacing: 25,
-    showMeshOverlay: true,
+    hiddenMeshLayers: [],
     showGrid: true,
     allLayers3d: true,
     showFabricationOutlines: false,
@@ -395,8 +400,15 @@ export function createUiStore() {
     setGridSnapEnabled: (gridSnapEnabled) => set({ gridSnapEnabled }),
     toggleGridSnapEnabled: () => set((state) => ({ gridSnapEnabled: !state.gridSnapEnabled })),
     setGridSpacing: (spacing) => set({ gridSpacing: validateGridSpacing(spacing) }),
-    setShowMeshOverlay: (showMeshOverlay) => set({ showMeshOverlay }),
-    toggleShowMeshOverlay: () => set((state) => ({ showMeshOverlay: !state.showMeshOverlay })),
+    setLayerMeshShown: (layerId, shown) =>
+      set((state) => {
+        if (isLayerMeshShown(state, layerId) === shown) {
+          return state;
+        }
+        const others = state.hiddenMeshLayers.filter((id) => id !== layerId);
+        return { hiddenMeshLayers: shown ? others : [...others, layerId] };
+      }),
+    toggleLayerMesh: (layerId) => get().setLayerMeshShown(layerId, !isLayerMeshShown(get(), layerId)),
     setShowGrid: (showGrid) => set({ showGrid }),
     setAllLayers3d: (allLayers3d) => set({ allLayers3d }),
     toggleShowGrid: () => set((state) => ({ showGrid: !state.showGrid })),
@@ -453,7 +465,7 @@ export function createUiStore() {
         vertexSnapRadiusPx: s.vertexSnapRadiusPx,
         gridSnapEnabled: s.gridSnapEnabled,
         gridSpacing: s.gridSpacing,
-        showMeshOverlay: s.showMeshOverlay,
+        hiddenMeshLayers: s.hiddenMeshLayers,
         showGrid: s.showGrid,
         allLayers3d: s.allLayers3d,
         showFabricationOutlines: s.showFabricationOutlines,
@@ -477,7 +489,7 @@ export function createUiStore() {
       if (prefs.gridSpacing !== undefined) {
         next.gridSpacing = validateGridSpacing(prefs.gridSpacing);
       }
-      if (prefs.showMeshOverlay !== undefined) next.showMeshOverlay = prefs.showMeshOverlay;
+      if (prefs.hiddenMeshLayers !== undefined) next.hiddenMeshLayers = prefs.hiddenMeshLayers;
       if (prefs.showGrid !== undefined) next.showGrid = prefs.showGrid;
       if (prefs.allLayers3d !== undefined) next.allLayers3d = prefs.allLayers3d;
       if (prefs.showFabricationOutlines !== undefined) {

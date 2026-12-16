@@ -4,6 +4,7 @@ import {
   createImageLayer,
   createKnotLayer,
   duplicateLayer,
+  getEditedKnotLayer,
   moveLayer,
   removeLayer,
   withActiveLayer,
@@ -49,10 +50,21 @@ export function selectLayer(ctx: EditorContext, layerId: string): void {
   changeLayers(ctx, (document) => withActiveLayer(document, layerId));
 }
 
+/** A new layer may reuse the id of a deleted one, and must not inherit its hidden mesh. */
+function showActiveLayerMesh(ctx: EditorContext): void {
+  ctx.ui.getState().setLayerMeshShown(ctx.doc.getState().document.activeLayerId, true);
+}
+
+/** Show or hide the mesh of the knot layer being edited. */
+export function toggleEditedLayerMesh(ctx: EditorContext): void {
+  ctx.ui.getState().toggleLayerMesh(getEditedKnotLayer(ctx.doc.getState().document).id);
+}
+
 /** Add an empty knot layer above the active one, with the ribbon and colours of the layer being edited. */
 export function addKnotLayer(ctx: EditorContext): void {
   const { generator: _generator, ...project } = withMesh(ctx.doc.getState().project, new HalfEdgeMesh());
   changeLayers(ctx, (document) => addLayer(document, createKnotLayer(project, document)));
+  showActiveLayerMesh(ctx);
 }
 
 export function deleteLayer(ctx: EditorContext, layerId: string): void {
@@ -61,6 +73,7 @@ export function deleteLayer(ctx: EditorContext, layerId: string): void {
 
 export function copyLayer(ctx: EditorContext, layerId: string): void {
   changeLayers(ctx, (document) => duplicateLayer(document, layerId));
+  showActiveLayerMesh(ctx);
 }
 
 /** Move a layer `steps` places up the stack, or down when negative. */

@@ -75,7 +75,7 @@ describe("keyboard while a stamp is staged", () => {
     }
     expect(key("z", { ctrlKey: true })).toBe(true);
     expect(ctx.ui.getState().activeTool).toBe(ui.activeTool);
-    expect(ctx.ui.getState().showMeshOverlay).toBe(ui.showMeshOverlay);
+    expect(ctx.ui.getState().hiddenMeshLayers).toBe(ui.hiddenMeshLayers);
     expect(ctx.ui.getState().showGrid).toBe(ui.showGrid);
     expect(ctx.doc.getState().project.ribbon.ribbonWidth).toBe(7);
     expect(ctx.transient.getState().stampDraft).not.toBeNull();
