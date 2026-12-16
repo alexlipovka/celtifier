@@ -132,6 +132,27 @@ function minDistToClosedPolyline(pt: { x: number; y: number }, poly: readonly { 
   return best;
 }
 
+/**
+ * A test for lying within `tolerance` of the closed `poly`. It starts looking where the last point was found, so
+ * points that follow the polyline are quick.
+ */
+function nearClosedPolyline(poly: readonly Vec2[], tolerance: number): (pt: Vec2) => boolean {
+  const n = poly.length;
+  let last = 0;
+  return (pt) => {
+    for (let k = 0; k < n; k++) {
+      // Alternates ahead of and behind the last find: 0, 1, -1, 2, -2, ...
+      const offset = k % 2 === 1 ? (k + 1) / 2 : -k / 2;
+      const i = (last + offset + n) % n;
+      if (pointToSegmentDistance(pt, poly[i]!, poly[(i + 1) % n]!) <= tolerance) {
+        last = i;
+        return true;
+      }
+    }
+    return false;
+  };
+}
+
 function assertValidInterlacedWeave(
   result: InterlacedKnotGeometry,
   baseCrossingCount: number,
@@ -419,6 +440,7 @@ describe("buildInterlacedRailGeometry — tight corners", () => {
       const centerline = geometry.strands
         .find((s) => s.strandId === strandId)!
         .segments.flatMap((seg) => Array.from({ length: 32 }, (_, k) => evalCubicBezier(seg, k / 32)));
+      const runsAlongside = nearClosedPolyline(centerline, 0.15 * metrics.railOffset);
       points.forEach((a, i) => {
         if (!closed && i + 1 === points.length) return;
         const b = points[(i + 1) % points.length]!;
@@ -427,7 +449,7 @@ describe("buildInterlacedRailGeometry — tight corners", () => {
         if (length < 0.05) return;
         const step = (side * metrics.railOffset) / length;
         const foot = { x: (a.x + b.x) / 2 + step * (b.y - a.y), y: (a.y + b.y) / 2 - step * (b.x - a.x) };
-        if (minDistToClosedPolyline(foot, centerline) > 0.15 * metrics.railOffset) {
+        if (!runsAlongside(foot)) {
           stray.push(`${strandId}:${side} at ${a.x.toFixed(1)},${a.y.toFixed(1)}`);
         }
       });
