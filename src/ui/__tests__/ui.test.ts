@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createElement } from "react";
+import { Fragment, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   BRAID_FRIEZE_PRESETS,
@@ -44,7 +44,7 @@ import {
   formatSignedInteger,
 } from "../KnotMath.tsx";
 import { StatusPill } from "../StatusPill.tsx";
-import { ToolRail } from "../ToolRail.tsx";
+import { ModeBar, ToolRail } from "../ToolRail.tsx";
 import {
   formatClassificationLabel,
   formatKnotBadge,
@@ -763,8 +763,22 @@ describe("canvas cursor", () => {
 
 describe("ToolRail", () => {
   function renderToolRail(ctx: ReturnType<typeof createEditorContext>): string {
-    return renderWithLiveState(ctx, createElement(ToolRail, { ctx, getToolController: () => null }));
+    const rail = createElement(ToolRail, { ctx, getToolController: () => null });
+    return renderWithLiveState(ctx, createElement(Fragment, null, rail, createElement(ModeBar, { ctx })));
   }
+
+  test("the phone dock drops Pan and offers brush styles as a menu", () => {
+    const ctx = createEditorContext(createInitialProject());
+    const rail = { ctx, getToolController: () => null };
+    expect(renderWithLiveState(ctx, createElement(ToolRail, rail))).toContain('aria-label="Pan"');
+    expect(renderWithLiveState(ctx, createElement(ToolRail, { ...rail, withPan: false }))).not.toContain('aria-label="Pan"');
+
+    ctx.ui.getState().setActiveTool("shape");
+    ctx.ui.getState().setCornerBrushStyle("pike");
+    const html = renderWithLiveState(ctx, createElement(ModeBar, { ctx, compact: true }));
+    expect(html).toMatch(/<select[^>]*aria-label="Bend brush style"/);
+    expect(html).toContain('<option value="pike" selected="">Pike</option>');
+  });
 
   test("offers the Strand and Shape tools with their T and C shortcuts", () => {
     const html = renderToolRail(createEditorContext(createInitialProject()));

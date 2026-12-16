@@ -46,6 +46,7 @@ import {
 } from "./InspectorSections.tsx";
 import { formatRolfsenUnicode } from "./KnotMath.tsx";
 import { formatStrandCount } from "./studioHelpers.ts";
+import { PHONE_WIDTH_QUERY, useMediaQuery } from "./useMediaQuery.ts";
 
 export interface InspectorProps {
   readonly ctx: EditorContext;
@@ -63,9 +64,6 @@ export const PATTERN_KINDS: readonly { readonly id: PatternKind; readonly label:
   { id: "coonsPatch", label: "Coons Patch" },
   { id: "image", label: "Image" },
 ];
-
-/** Matches the `max-width: 640px` phone layout in studio.css. */
-const PHONE_WIDTH_QUERY = "(max-width: 640px)";
 
 export interface GeneratorControlsProps {
   readonly ctx: EditorContext;
@@ -584,6 +582,28 @@ function InspectorTabs({ ctx, tab }: { readonly ctx: EditorContext; readonly tab
   );
 }
 
+/** The phone dock's row of tabs, each opening the inspector as a sheet. */
+export function DockTabs({ ctx }: { readonly ctx: EditorContext }) {
+  return (
+    <div className="studio-dock-tabs" role="group" aria-label="Inspector">
+      {INSPECTOR_TABS.map((id) => (
+        <button
+          key={id}
+          type="button"
+          className="studio-tab"
+          aria-expanded={false}
+          onClick={() => {
+            ctx.ui.getState().setInspectorTab(id);
+            ctx.ui.getState().setInspectorOpen(true);
+          }}
+        >
+          {TAB_LABELS[id]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** Switch to the tab holding the settings of whatever the user just started. */
 function useTabFollowsWork(ctx: EditorContext): void {
   const shapeTool = useStore(ctx.ui, (s) => s.activeTool === "shape");
@@ -611,6 +631,7 @@ function useTabFollowsWork(ctx: EditorContext): void {
 export function Inspector({ ctx, fitToView }: InspectorProps) {
   const viewMode = useStore(ctx.ui, (s) => s.viewMode);
   const tab = useStore(ctx.ui, (s) => s.inspectorTab);
+  const phone = useMediaQuery(PHONE_WIDTH_QUERY);
   useTabFollowsWork(ctx);
   const inspectorOpen = useStore(ctx.ui, (s) => s.inspectorOpen);
 
@@ -644,6 +665,10 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
       root.style.removeProperty("--studio-inspector-height");
     };
   }, [inspectorOpen]);
+
+  if (!inspectorOpen && phone) {
+    return null;
+  }
 
   if (!inspectorOpen) {
     return (

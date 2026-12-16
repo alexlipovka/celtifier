@@ -26,19 +26,20 @@ Everything else, such as ribbon width, corner shapes, colours and 3D height, is 
 
 | Area | Where | What it holds |
 | --- | --- | --- |
-| **Tool rail** | Top left | The nine tools, each with its shortcut key |
-| **Mode pill** | Below the tool rail | The active tool's modes and brush settings |
-| **Action bar** | Top right | 2D / 3D switch, undo, redo, Fit, Theme, Save, Load, Stamp, Export, Clear, More (Reset, Help) |
+| **Tool rail** | Left | The nine tools. Hover one to see its shortcut key |
+| **Mode pill** | Beside the tool rail | The active tool's modes and brush settings |
+| **Action bar** | Top right | 2D / 3D switch, undo, redo, Fit, Export, and the `⋯` menu with Save, Load, Stamp, Clear, Reset, Theme and Help |
 | **Inspector** | Right | Three tabs: **Design**, **Style** and **Info** |
 | **Status pill** | Bottom centre | Zoom, the knot's name or crossing count, and a hint for the current tool |
 | **Canvas** | Everything else | The knot, with the mesh overlay and grid on top |
 
 Things worth knowing:
 
-- The tool rail, action bar and inspector each collapse with their chevron. On a narrow screen the bars stack, and the inspector becomes a bottom sheet.
+- The inspector collapses with its chevron. The design refits to the free space, unless you have panned or zoomed.
+- On a phone, the tools sit along the bottom edge with the inspector's tabs below them. Tap a tab to open it as a sheet, and the chevron to get the tools back. There is no Pan tool, as two fingers pan.
 - The inspector remembers its tab, and which of its sections you collapsed.
-- The status pill always says what the current tool expects. Warnings appear above it and can be dismissed.
-- The project and your preferences save themselves in the browser. **Clear** empties the canvas and can be undone. **Reset**, in the More menu, brings back the starting pattern and forgets the undo history.
+- The status pill says what the current tool expects. On a phone it clears after a few seconds. Warnings appear above it and can be dismissed.
+- The project and your preferences save themselves in the browser. **Clear** empties the canvas and can be undone. **Reset workspace** brings back the starting pattern and forgets the undo history.
 - Undo and redo cover every change to the project. They do not cover the view, the theme or the motif library.
 
 ### Navigating
@@ -52,7 +53,7 @@ Things worth knowing:
 | Mesh overlay on or off | `M` | Inspector → Design → Snapping & Overlays |
 | Grid on or off | `G` | Inspector → Design → Snapping & Overlays |
 
-After you use a pen on the canvas, the pen edits and fingers only navigate, so a resting palm is ignored. Turn on **Finger drawing** under the tool rail to edit with fingers again.
+After you use a pen on the canvas, the pen edits and fingers only navigate, so a resting palm is ignored. Turn on **Finger drawing** beside the tool rail to edit with fingers again.
 
 ## Three ways to start
 
@@ -247,7 +248,7 @@ A library of saved designs kept in the browser. Save the current design under a 
 
 ## Combining designs: stamping
 
-**Stamp** in the action bar, or the stamp button on a motif, places a saved design on the canvas as a ghost.
+**Stamp from file…** in the `⋯` menu, or the stamp button on a motif, places a saved design on the canvas as a ghost.
 
 - Drag to move it. Use its handles to rotate (`Shift` for 15° steps) and scale.
 - `R` rotates by 90° and `F` flips.
@@ -278,7 +279,7 @@ Switch to **3D** in the action bar. Drag to orbit, right-drag or `Shift`-drag to
 
 | Output | Where | Use |
 | --- | --- | --- |
-| Project JSON | **Save** / **Load** | The whole project, with every layer and its pictures. Stamp and Motifs read the knot layer that was active |
+| Project JSON | **Save project** / **Load project…** | The whole project, with every layer and its pictures. Stamp and Motifs read the knot layer that was active |
 | Visual SVG | **Export** | The styled knot as you see it. With several visible knot layers, one group per layer; images are left out |
 | Fabrication SVG | **Export** | Closed cut contours, as hairlines or filled shapes, in px, mm or in, scaled to a target width. One group per visible knot layer |
 | 3D Mesh | **Export** | STL or GLB for printing or rendering. Each visible knot layer is its own body, unless **All layers** is off |
@@ -308,7 +309,7 @@ Celtifier installs as an app and works fully offline after the first visit, with
 
 Your project, preferences and motifs are stored in the browser, on your device. They do not sync between browsers or devices, and clearing the browser's site data deletes them, so save a Project JSON of anything you want to keep.
 
-On iPad the installed app keeps its own storage, apart from Safari's. To bring a project over, use **Save** in Safari and **Load** in the app. Motifs do not carry over by themselves: save each one's design as a project file and add it to **Motifs** in the app.
+On iPad the installed app keeps its own storage, apart from Safari's. To bring a project over, use **Save project** in Safari and **Load project…** in the app. Motifs do not carry over by themselves: save each one's design as a project file and add it to **Motifs** in the app.
 
 ### Updates
 

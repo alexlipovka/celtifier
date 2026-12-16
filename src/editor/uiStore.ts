@@ -179,8 +179,6 @@ export interface UiPreferences {
   readonly inspectorOpen: boolean;
   readonly inspectorTab: InspectorTab;
   readonly inspectorSections: InspectorSections;
-  readonly toolRailOpen: boolean;
-  readonly actionBarOpen: boolean;
   readonly symmetry: SymmetryConfig;
   readonly extrusion3d: Extrusion3dPreferences;
 }
@@ -244,8 +242,6 @@ export interface UiStoreState extends UiPreferences {
   setInspectorTab: (tab: InspectorTab) => void;
   setInspectorSections: (sections: InspectorSections) => void;
   setInspectorSectionOpen: (id: InspectorSectionId, open: boolean) => void;
-  setToolRailOpen: (open: boolean) => void;
-  setActionBarOpen: (open: boolean) => void;
   setSymmetry: (patch: Partial<SymmetryConfig>) => void;
   /** Move the symmetry origin back to (0, 0) and the angle to 0, keeping mode and order. */
   resetSymmetry: () => void;
@@ -371,8 +367,6 @@ export function createUiStore() {
     inspectorOpen: true,
     inspectorTab: "design",
     inspectorSections: DEFAULT_INSPECTOR_SECTIONS,
-    toolRailOpen: true,
-    actionBarOpen: true,
     symmetry: DEFAULT_SYMMETRY_CONFIG,
     extrusion3d: DEFAULT_EXTRUSION_3D_PREFERENCES,
     exportOptions: DEFAULT_EXPORT_OPTIONS,
@@ -424,8 +418,6 @@ export function createUiStore() {
     setInspectorSections: (inspectorSections) => set({ inspectorSections }),
     setInspectorSectionOpen: (id, open) =>
       set((state) => ({ inspectorSections: { ...state.inspectorSections, [id]: open } })),
-    setToolRailOpen: (toolRailOpen) => set({ toolRailOpen }),
-    setActionBarOpen: (actionBarOpen) => set({ actionBarOpen }),
     setSymmetry: (patch) => set({ symmetry: resolveSymmetryConfig({ ...get().symmetry, ...patch }) }),
     resetSymmetry: () =>
       set({
@@ -474,8 +466,6 @@ export function createUiStore() {
         inspectorOpen: s.inspectorOpen,
         inspectorTab: s.inspectorTab,
         inspectorSections: s.inspectorSections,
-        toolRailOpen: s.toolRailOpen,
-        actionBarOpen: s.actionBarOpen,
         symmetry: s.symmetry,
         extrusion3d: s.extrusion3d,
       };
@@ -504,8 +494,6 @@ export function createUiStore() {
       if (prefs.inspectorOpen !== undefined) next.inspectorOpen = prefs.inspectorOpen;
       if (prefs.inspectorTab !== undefined) next.inspectorTab = prefs.inspectorTab;
       if (prefs.inspectorSections !== undefined) next.inspectorSections = prefs.inspectorSections;
-      if (prefs.toolRailOpen !== undefined) next.toolRailOpen = prefs.toolRailOpen;
-      if (prefs.actionBarOpen !== undefined) next.actionBarOpen = prefs.actionBarOpen;
       if (prefs.symmetry !== undefined) next.symmetry = resolveSymmetryConfig(prefs.symmetry);
       if (prefs.extrusion3d !== undefined) {
         next.extrusion3d = resolveExtrusion3dPreferences(prefs.extrusion3d);

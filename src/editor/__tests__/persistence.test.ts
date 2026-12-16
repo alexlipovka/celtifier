@@ -79,8 +79,6 @@ describe("persistence - loadWorkspace", () => {
         inspectorOpen: false,
         inspectorTab: "style",
         inspectorSections: { topology: false },
-        toolRailOpen: false,
-        actionBarOpen: "yes",
         symmetry: { mode: "cn", order: 8, origin: { x: 1, y: 2 }, angleDeg: 30 },
         unknownKey: "ignored",
       }),
@@ -102,7 +100,6 @@ describe("persistence - loadWorkspace", () => {
       inspectorOpen: false,
       inspectorTab: "style",
       inspectorSections: { ...DEFAULT_INSPECTOR_SECTIONS, topology: false },
-      toolRailOpen: false,
     });
   });
 

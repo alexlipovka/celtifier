@@ -2,11 +2,13 @@ import { computePanelInsets } from "../renderers/viewportInsets.ts";
 import type { ViewportInsets } from "../renderers/viewportInsets.ts";
 
 const CHROME_SELECTOR = [
-  ".studio-floating-top-left",
+  ".studio-tool-rail",
+  ".studio-mode-bar",
   ".studio-floating-top-right",
   ".studio-inspector",
-  ".studio-floating-inspector-collapsed",
-  ".studio-status-row",
+  ".studio-phone-dock",
+  // A phone clears its status hint by itself, so only the desktop one takes space for good.
+  ".studio-shell > .studio-floating-bottom-center .studio-status-row",
 ].join(",");
 
 /** Measure how much of the window the floating toolbars and panels cover. */

@@ -72,6 +72,7 @@ export class ViewportController {
   /** Touches taken for a palm; nothing they do counts until they lift. */
   private readonly palmIds = new Set<number>();
   private lastPenAt = -Infinity;
+  private fittedCamera: CameraState | null = null;
   private disposed = false;
 
   constructor(
@@ -124,7 +125,17 @@ export class ViewportController {
       insets.top,
     );
     this.ctx.transient.getState().setCamera(camera);
+    this.fittedCamera = camera;
     return camera;
+  }
+
+  /** Fit again after the panels moved, unless the user has panned or zoomed since the last fit. */
+  refitIfUntouched(): void {
+    const { camera } = this.ctx.transient.getState();
+    const fitted = this.fittedCamera;
+    if (fitted !== null && camera.x === fitted.x && camera.y === fitted.y && camera.zoom === fitted.zoom) {
+      this.fitToView();
+    }
   }
 
   /** Remove all DOM event listeners attached by this controller. */

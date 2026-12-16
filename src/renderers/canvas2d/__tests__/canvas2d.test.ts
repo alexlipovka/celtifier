@@ -1579,6 +1579,24 @@ describe("ViewportController", () => {
     expect(fitted.x + maxX * fitted.zoom).toBeLessThanOrEqual(600 - 24 + 1e-6);
   });
 
+  test("refitIfUntouched follows the panels until the user moves the camera", () => {
+    const ctx = createEditorContext(createInitialProject());
+    const { canvas } = createMockCanvasWithRect(0, 0, 800, 600);
+    let insets = { top: 0, right: 0, bottom: 0, left: 0 };
+    const controller = new ViewportController(canvas, ctx, new EditorToolController(ctx), () => insets);
+    controller.fitToView();
+
+    insets = { ...insets, right: 200 };
+    controller.refitIfUntouched();
+    expect(ctx.transient.getState().camera.x).toBeCloseTo(300, 5);
+
+    const moved = { ...ctx.transient.getState().camera, x: 123 };
+    ctx.transient.getState().setCamera(moved);
+    insets = { ...insets, right: 0 };
+    controller.refitIfUntouched();
+    expect(ctx.transient.getState().camera).toEqual(moved);
+  });
+
   test("handles wheel zoom-to-cursor, middle-mouse/tool/space panning, and fitToView", () => {
     const ctx = createEditorContext(createInitialProject());
     const tools = new EditorToolController(ctx);

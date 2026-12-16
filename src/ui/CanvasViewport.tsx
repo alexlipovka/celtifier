@@ -6,6 +6,7 @@ import { measureChromeInsets } from "./chromeInsets.ts";
 
 export interface CanvasViewportHandle {
   fitToView: () => void;
+  refitIfUntouched: () => void;
   getToolController: () => EditorToolController | null;
 }
 
@@ -46,6 +47,7 @@ export const CanvasViewport = forwardRef<CanvasViewportHandle, CanvasViewportPro
         fitToView: () => {
           viewportRef.current?.fitToView();
         },
+        refitIfUntouched: () => viewportRef.current?.refitIfUntouched(),
         getToolController: () => toolsRef.current,
       }),
       [],
@@ -92,6 +94,7 @@ export const CanvasViewport = forwardRef<CanvasViewportHandle, CanvasViewportPro
 
       onReadyRef.current?.({
         fitToView: () => viewport.fitToView(),
+        refitIfUntouched: () => viewport.refitIfUntouched(),
         getToolController: () => tools,
       });
 

@@ -11,7 +11,6 @@ import type {
 } from "../editor/index.ts";
 import {
   BreaklineIcon,
-  ChevronUpIcon,
   DeleteFaceIcon,
   DrawIcon,
   ExtrudeIcon,
@@ -29,11 +28,15 @@ import { selectEditorTool } from "./useKeyboardShortcuts.ts";
 export interface ToolRailProps {
   readonly ctx: EditorContext;
   readonly getToolController: () => EditorToolController | null;
+  /** Two fingers pan a touch screen, so phones spend the width on the other tools. */
+  readonly withPan?: boolean;
 }
 
 interface ToolItem {
   readonly id: EditorTool;
   readonly label: string;
+  /** Shown under the icon when `label` is too wide. */
+  readonly shortLabel?: string;
   readonly shortcut: string;
   readonly hint: string;
   readonly Icon: typeof SelectIcon;
@@ -46,7 +49,7 @@ const TOOL_ITEMS: readonly ToolItem[] = [
   { id: "breakline", label: "Breakline", shortcut: "B", hint: "Set where strands cross or turn back", Icon: BreaklineIcon },
   { id: "strand", label: "Strand", shortcut: "T", hint: "Strand widths, cuts and links", Icon: StrandIcon },
   { id: "shape", label: "Shape", shortcut: "C", hint: "Bend and corner styles, moving turns", Icon: ShapeIcon },
-  { id: "deleteFace", label: "Delete Face", shortcut: "X", hint: "Remove faces from the mesh", Icon: DeleteFaceIcon },
+  { id: "deleteFace", label: "Delete Face", shortLabel: "Delete", shortcut: "X", hint: "Remove faces from the mesh", Icon: DeleteFaceIcon },
   { id: "extrude", label: "Extrude", shortcut: "E", hint: "Pull new faces out of a boundary edge", Icon: ExtrudeIcon },
   { id: "pan", label: "Pan", shortcut: "H", hint: "Move the view", Icon: PanIcon },
 ];
@@ -119,7 +122,67 @@ function ModePill<T extends string>({ label, ariaLabel, options, value, onChange
   );
 }
 
-export function ToolRail({ ctx, getToolController }: ToolRailProps) {
+export function ToolRail({ ctx, getToolController, withPan = true }: ToolRailProps) {
+  const activeTool = useStore(ctx.ui, (s) => s.activeTool);
+  const items = withPan ? TOOL_ITEMS : TOOL_ITEMS.filter((item) => item.id !== "pan");
+  return (
+    <nav className="studio-panel studio-tool-rail" aria-label="Editor tools">
+      {items.map(({ id, label, shortLabel = label, shortcut, hint, Icon }) => {
+        const active = activeTool === id;
+        return (
+          <button
+            key={id}
+            type="button"
+            className={`studio-btn studio-tool-btn${active ? " is-active" : ""}`}
+            aria-pressed={active}
+            title={`${label}: ${hint} [${shortcut}]`}
+            aria-label={label}
+            onClick={() => selectEditorTool(ctx, id, getToolController())}
+          >
+            <Icon />
+            <span>{shortLabel}</span>
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
+interface BrushStylePickerProps<T extends string> extends ModePillProps<T> {
+  readonly compact: boolean;
+}
+
+/** A row of styles, or a menu naming the current one where a row would not fit. */
+function BrushStylePicker<T extends string>({ compact, ...pill }: BrushStylePickerProps<T>) {
+  if (!compact) {
+    return <ModePill {...pill} />;
+  }
+  return (
+    <label className="studio-panel studio-submode-pill">
+      <span className="studio-submode-label">Brush</span>
+      <select
+        className="studio-select"
+        aria-label={pill.ariaLabel}
+        value={pill.value}
+        onChange={(e) => pill.onChange(e.target.value as T)}
+      >
+        {pill.options.map((option) => (
+          <option key={option.id} value={option.id}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+export interface ModeBarProps {
+  readonly ctx: EditorContext;
+  readonly compact?: boolean;
+}
+
+/** The active tool's modes and brush settings; nothing for a tool without any. */
+export function ModeBar({ ctx, compact = false }: ModeBarProps) {
   const activeTool = useStore(ctx.ui, (s) => s.activeTool);
   const drawMode = useStore(ctx.ui, (s) => s.drawMode);
   const sketchMode = useStore(ctx.ui, (s) => s.sketchMode);
@@ -134,62 +197,10 @@ export function ToolRail({ ctx, getToolController }: ToolRailProps) {
   const lockToNormal = useStore(ctx.ui, (s) => s.lockToNormal);
   const penUsed = useStore(ctx.transient, (s) => s.penUsed);
   const fingerDrawing = useStore(ctx.transient, (s) => s.fingerDrawing);
-  const open = useStore(ctx.ui, (s) => s.toolRailOpen);
   const ui = ctx.ui.getState();
 
-  if (!open) {
-    const current = TOOL_ITEMS.find((item) => item.id === activeTool) ?? TOOL_ITEMS[0]!;
-    return (
-      <div className="studio-floating-top-left">
-        <button
-          type="button"
-          className="studio-panel studio-btn"
-          aria-expanded={false}
-          aria-label={`Show tools (current: ${current.label})`}
-          title="Show tools"
-          onClick={() => ctx.ui.getState().setToolRailOpen(true)}
-        >
-          <current.Icon />
-          <span>{current.label}</span>
-        </button>
-      </div>
-    );
-  }
-
   return (
-    <div className="studio-floating-top-left">
-      <nav className="studio-panel studio-tool-rail" aria-label="Editor tools">
-        {TOOL_ITEMS.map(({ id, label, shortcut, hint, Icon }) => {
-          const active = activeTool === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              className={`studio-btn studio-tool-btn${active ? " is-active" : ""}`}
-              aria-pressed={active}
-              title={`${label}: ${hint} [${shortcut}]`}
-              aria-label={label}
-              onClick={() => selectEditorTool(ctx, id, getToolController())}
-            >
-              <Icon />
-              <span className="studio-btn-label">{label}</span>
-              <kbd className="studio-kbd">{shortcut}</kbd>
-            </button>
-          );
-        })}
-        <span className="studio-divider" aria-hidden="true" />
-        <button
-          type="button"
-          className="studio-btn studio-icon-btn"
-          aria-expanded={true}
-          aria-label="Collapse tools"
-          title="Collapse tools"
-          onClick={() => ctx.ui.getState().setToolRailOpen(false)}
-        >
-          <ChevronUpIcon />
-        </button>
-      </nav>
-
+    <div className="studio-mode-bar">
       {activeTool === "select" && symmetryOn && (
         <div className="studio-panel studio-submode-pill" role="group" aria-label="Symmetry gizmo">
           <span className="studio-submode-label">Gizmo</span>
@@ -287,7 +298,8 @@ export function ToolRail({ ctx, getToolController }: ToolRailProps) {
       )}
 
       {activeTool === "shape" && shapeMode === "edge" && (
-        <ModePill
+        <BrushStylePicker
+          compact={compact}
           label="Bend"
           ariaLabel="Bend brush style"
           options={BEND_BRUSH_STYLES}
@@ -297,7 +309,8 @@ export function ToolRail({ ctx, getToolController }: ToolRailProps) {
       )}
 
       {activeTool === "shape" && shapeMode === "vertex" && (
-        <ModePill
+        <BrushStylePicker
+          compact={compact}
           label="Corner"
           ariaLabel="Corner brush style"
           options={CORNER_BRUSH_STYLES}

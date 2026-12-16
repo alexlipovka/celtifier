@@ -5,6 +5,7 @@ import { ThreeViewportController } from "./ThreeViewportController.ts";
 
 export interface Viewport3DHandle {
   fitToView: () => void;
+  refitIfUntouched: () => void;
 }
 
 export interface Viewport3DProps {
@@ -27,6 +28,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
       fitToView: () => {
         controllerRef.current?.fitToView();
       },
+      refitIfUntouched: () => controllerRef.current?.refitIfUntouched(),
     }),
     [],
   );

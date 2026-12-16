@@ -83,6 +83,7 @@ export class ThreeViewportController {
   private rafId: number | null = null;
   private needsRender = true;
   private hasAutoFitted = false;
+  private cameraTouched = false;
   private disposed = false;
 
   constructor(canvas: HTMLCanvasElement, ctx: EditorContext, getInsets: () => ViewportInsets = () => NO_INSETS) {
@@ -116,6 +117,7 @@ export class ThreeViewportController {
     this.controls.screenSpacePanning = true;
     this.controls.maxPolarAngle = Math.PI * 0.92;
     this.controls.addEventListener("change", this.handleControlsChange);
+    this.controls.addEventListener("start", this.handleControlsStart);
 
     this.hemiLight = new THREE.HemisphereLight(0xffffff, 0x64748b, 0.9);
     this.keyLight = new THREE.DirectionalLight(0xfffaf0, 1.55);
@@ -157,6 +159,10 @@ export class ThreeViewportController {
   private readonly handleControlsChange = (): void => {
     this.needsRender = true;
     this.scheduleRender();
+  };
+
+  private readonly handleControlsStart = (): void => {
+    this.cameraTouched = true;
   };
 
   /** Resize renderer and camera aspect ratio to match the canvas CSS box. */
@@ -391,6 +397,7 @@ export class ThreeViewportController {
     if (this.disposed) {
       return;
     }
+    this.cameraTouched = false;
     const insets = this.getInsets();
     this.centerViewBetween(insets);
 
@@ -417,6 +424,13 @@ export class ThreeViewportController {
     this.controls.update();
     this.needsRender = true;
     this.scheduleRender();
+  }
+
+  /** Fit again after the panels moved, unless the user has moved the camera since the last fit. */
+  refitIfUntouched(): void {
+    if (!this.cameraTouched) {
+      this.fitToView();
+    }
   }
 
   scheduleRender(): void {
