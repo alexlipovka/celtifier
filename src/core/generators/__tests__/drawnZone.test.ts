@@ -9,6 +9,8 @@ import {
   addDrawnZone,
   findDrawnAreas,
   planDrawnZone,
+  drawnZoneUnit,
+  warpZone,
   weaveZone,
 } from "../zones/index.ts";
 import type { ZoneArea } from "../zones/index.ts";
@@ -30,7 +32,7 @@ const RIBBON = 10;
 
 function weave(areas: readonly ZoneArea[], options = DEFAULT_DRAWN_ZONE_OPTIONS, mesh = new HalfEdgeMesh()) {
   const result = addDrawnZone(mesh, planDrawnZone(areas, RIBBON, options).map(weaveZone), RIBBON, options.fill);
-  return { mesh, ...result };
+  return { mesh, cells: result.faceIds.length, ...result };
 }
 
 test("a ring inside another cuts a hole, whatever the order and direction they were drawn in", () => {
@@ -147,4 +149,30 @@ test("the tips of a triangle follow its corner as it moves by a little", () => {
   };
   const gaps = Array.from({ length: 10 }, (_, k) => top(k));
   expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThan(20);
+});
+
+test("a weave bends with a moved corner, keeping to the outline, until cells would be spoiled", () => {
+  const ring = square(600);
+  const hole = square(200);
+  const before = findDrawnAreas([[ring], [hole]]);
+  const woven = planDrawnZone(before, RIBBON, DEFAULT_DRAWN_ZONE_OPTIONS).map(weaveZone);
+  const unit = drawnZoneUnit(RIBBON);
+  const bend = (by: number) =>
+    warpZone(woven, before, findDrawnAreas([[ring.map((p, i) => (i === 2 ? { x: p.x + by, y: p.y + by } : p))], [hole]]), unit);
+
+  const same = bend(0)!;
+  same[0]!.points.forEach((p, i) => {
+    expect(p.x).toBeCloseTo(woven[0]!.points[i]!.x, 6);
+    expect(p.y).toBeCloseTo(woven[0]!.points[i]!.y, 6);
+  });
+  const bent = bend(60)!;
+  expect(bent[0]!.cells).toBe(woven[0]!.cells);
+  const reach = Math.max(...bent[0]!.points.map(({ x, y }) => Math.min(x, y) * unit));
+  expect(reach).toBeGreaterThan(330);
+  expect(reach).toBeLessThan(360);
+  for (const { x, y } of bent[0]!.points) {
+    expect(Math.max(Math.abs(x), Math.abs(y)) * unit).toBeGreaterThan(99);
+  }
+  expect(bend(-195)).toBeNull();
+  expect(warpZone(woven, before, findDrawnAreas([[ring]]), unit)).toBeNull();
 });

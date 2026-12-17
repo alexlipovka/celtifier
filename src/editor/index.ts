@@ -49,6 +49,7 @@ export * from "./imageAssetStore.ts";
 export * from "./layerActions.ts";
 export * from "./projectEdits.ts";
 export * from "./sketchProject.ts";
+export * from "./projectZones.ts";
 export * from "./persistence.ts";
 export * from "./exportController.ts";
 export * from "./knotBodies.ts";

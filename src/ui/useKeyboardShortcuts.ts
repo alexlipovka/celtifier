@@ -27,6 +27,9 @@ export interface KeyboardShortcutActions {
   readonly toolController: Pick<EditorToolController, "onKeyDown" | "cancelActiveTool"> | null;
 }
 
+/** Select moves the corners of a zone that waits to be applied, and Zone adds rings to it. */
+const STAGED_ZONE_TOOLS: ReadonlySet<EditorTool> = new Set(["select", "zone", "pan"]);
+
 const ALWAYS_EDITABLE_TAG_NAMES = new Set(["TEXTAREA", "SELECT"]);
 const NON_TEXT_INPUT_TYPES = new Set([
   "range",
@@ -211,8 +214,11 @@ export function handleEditorKeyDown(
     return lowerKey === "m";
   }
 
-  const mappedTool = isZoneStaged(ctx.transient.getState()) ? undefined : SINGLE_KEY_TOOL_MAP[lowerKey];
+  const mappedTool = SINGLE_KEY_TOOL_MAP[lowerKey];
   if (mappedTool !== undefined) {
+    if (isZoneStaged(ctx.transient.getState()) && !STAGED_ZONE_TOOLS.has(mappedTool)) {
+      return false;
+    }
     selectEditorTool(ctx, mappedTool, actions.toolController);
     return true;
   }

@@ -65,9 +65,14 @@ import {
   zonePointerMove,
 } from "./zoneStaging.ts";
 import {
+  cancelZoneCornerDrag,
   clearZoneCursor,
   confirmZoneDrawing,
+  endZoneCornerDrag,
   escapeZoneDrawing,
+  moveZoneCorner,
+  settleZoneOutline,
+  startZoneCornerDrag,
   undoZoneCorner,
   zoneDrawClick,
   zoneDrawMove,
@@ -440,6 +445,7 @@ export class EditorToolController {
     const isDirect = !isStaging(this.ctx.transient.getState()) && isDirectInput(modifiers.pointerType);
     this.linkPressed = false;
     if (ui.activeTool === "zone" || isZoneStaged(this.ctx.transient.getState())) {
+      cancelZoneCornerDrag(this.ctx);
       clearZoneCursor(this.ctx);
     } else if (isDirect && ui.activeTool === "draw") {
       this.clearDrawPreview();
@@ -492,7 +498,7 @@ export class EditorToolController {
       };
     }
     if (isZoneStaged(this.ctx.transient.getState())) {
-      return this.zoneDrawHandler();
+      return this.ctx.ui.getState().activeTool === "select" ? this.zoneCornerHandler() : this.zoneDrawHandler();
     }
     if (this.imageTransform.activeImage() !== null) {
       return {
@@ -588,6 +594,18 @@ export class EditorToolController {
       case "pan":
         return { move: () => this.clearToolHover() };
     }
+  }
+
+  private zoneCornerHandler(): ToolPointerHandler {
+    return {
+      down: (_screenPt, worldPt, modifiers) =>
+        void startZoneCornerDrag(this.ctx, worldPt, pickRadiusPx(VERTEX_PICK_RADIUS_PX, modifiers)),
+      move: (_screenPt, worldPt, modifiers) => {
+        this.clearToolHover();
+        moveZoneCorner(this.ctx, worldPt, snapSettingsFor(this.ctx.ui.getState(), modifiers));
+      },
+      up: () => endZoneCornerDrag(this.ctx),
+    };
   }
 
   /** Corners are placed on press with a mouse and on release with a finger or pen, as in draw. */
@@ -800,7 +818,8 @@ export class EditorToolController {
     this.groupDrag = null;
     const transient = this.ctx.transient.getState();
     this.zonePress = null;
-    const { coonsDraft, stampDraft, zoneDraft, zoneOutline } = transient;
+    settleZoneOutline(this.ctx);
+    const { coonsDraft, stampDraft, zoneDraft, zoneOutline } = this.ctx.transient.getState();
     transient.resetTransientInteractions();
     // Only Escape, Cancel or Apply end staging.
     if (coonsDraft !== null) {
@@ -813,8 +832,8 @@ export class EditorToolController {
       transient.setZoneDraft(zoneDraft);
       clearZoneHover(this.ctx);
     }
-    if (zoneOutline !== null && zoneOutline.rings.length > 0) {
-      transient.setZoneOutline({ ...zoneOutline, corners: [], cursor: null, isClosing: false });
+    if (zoneOutline !== null) {
+      transient.setZoneOutline(zoneOutline);
     }
     this.ctx.ui.getState().clearWarning();
   }
@@ -961,6 +980,15 @@ export class EditorToolController {
       transient.camera,
       pickRadiusPx(VERTEX_PICK_RADIUS_PX, modifiers),
     );
+
+    const cornerReachPx =
+      hitVertex === null
+        ? pickRadiusPx(VERTEX_PICK_RADIUS_PX, modifiers)
+        : dist(worldToScreen(hitVertex, transient.camera), screenPt);
+    if (modifiers.shiftKey !== true && startZoneCornerDrag(this.ctx, worldPt, cornerReachPx)) {
+      this.pendingStrandClick = null;
+      return;
+    }
 
     if (hitVertex !== null) {
       this.pendingStrandClick = null;

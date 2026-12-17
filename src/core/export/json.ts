@@ -94,6 +94,9 @@ export interface ProjectGeneratorMetadata {
   readonly options?: Readonly<Record<string, unknown>>;
 }
 
+/** Read by the editor, which ignores records it cannot use. */
+export type ProjectZoneRecord = Readonly<Record<string, unknown>>;
+
 export interface ProjectData {
   readonly version: typeof PROJECT_SCHEMA_VERSION;
   readonly vertices: readonly ProjectVertex[];
@@ -111,6 +114,8 @@ export interface ProjectData {
   readonly ribbonStroke: RibbonStrokeStyle;
   readonly style: ProjectStyle;
   readonly generator?: ProjectGeneratorMetadata;
+  /** Records of the zones that were drawn by hand, for weaving them anew. Absent when there are none. */
+  readonly zones?: readonly ProjectZoneRecord[];
 }
 
 const VALID_EDGE_STATES: ReadonlySet<EdgeState> = new Set(["cross", "wall", "straight"]);
@@ -194,6 +199,13 @@ function validateGeneratorMetadata(raw: unknown): ProjectGeneratorMetadata {
     kind,
     options: structuredClone(raw.options),
   };
+}
+
+function validateZoneRecords(raw: unknown): ProjectZoneRecord[] {
+  if (!Array.isArray(raw) || !raw.every(isPlainObject)) {
+    throw new Error("zones must be a list of objects");
+  }
+  return structuredClone(raw);
 }
 
 function validateVertexPair(
@@ -469,6 +481,7 @@ function validateProjectStructure(raw: unknown): ProjectData {
   const turnPositions =
     isV1 || raw.turnPositions === undefined ? [] : validateTurnPositions(raw.turnPositions, vertexIds);
   const links = isV1 || raw.links === undefined ? [] : validateLinks(raw.links, vertexIds, edgeStates);
+  const zones = isV1 || raw.zones === undefined ? [] : validateZoneRecords(raw.zones);
   const ribbonStroke = isV1
     ? resolveRibbonStrokeStyle()
     : validateStyleObject(raw.ribbonStroke, "ribbonStroke", resolveRibbonStrokeStyle);
@@ -489,6 +502,7 @@ function validateProjectStructure(raw: unknown): ProjectData {
       ribbon,
       ribbonStroke,
       style,
+      ...(zones.length > 0 ? { zones } : {}),
     },
     generator,
   );

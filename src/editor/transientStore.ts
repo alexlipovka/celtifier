@@ -4,6 +4,7 @@ import type {
   CoonsPatchControls,
   CoonsPatchPreset,
   CrossingChirality,
+  DrawnZoneOptions,
   EdgeState,
   HalfEdgeMesh,
   ImageRaster,
@@ -17,6 +18,8 @@ import type {
   ZoneEdit,
   ZonePicture,
 } from "../core/index.ts";
+import type { AppliedZone } from "./projectZones.ts";
+import type { SymmetryConfig } from "./tools/symmetry.ts";
 import type { ImageGeneratorOptions } from "./tools/generators.ts";
 import type { PaintTarget } from "./uiStore.ts";
 
@@ -69,6 +72,23 @@ export interface DrawDraftState {
   readonly previewError: string | null;
 }
 
+/** A zone of the knot that has been opened to change it. The knot keeps it until the change is applied. */
+export interface EditedZone {
+  readonly zone: AppliedZone;
+  readonly options: DrawnZoneOptions;
+  readonly symmetry: SymmetryConfig;
+  /** Set when only a corner is dragged, so that there is nothing to confirm. */
+  readonly appliesItself: boolean;
+}
+
+/** A corner of a closed ring being dragged. */
+export interface ZoneCornerDrag {
+  readonly ring: number;
+  readonly corner: number;
+  readonly startPointer: Vec2;
+  readonly startRings: ZoneOutlineState["rings"];
+}
+
 /** A zone being outlined with the Zone tool, with a preview of its knot once it has a ring. */
 export interface ZoneOutlineState {
   readonly rings: readonly (readonly Vec2[])[];
@@ -84,6 +104,11 @@ export interface ZoneOutlineState {
   readonly isWeaving: boolean;
   /** Why there is no preview, or what it is missing. */
   readonly problem: string | null;
+  /** Null for a new zone, which follows the tool's options and the symmetry that is set. */
+  readonly edited: EditedZone | null;
+  readonly drag: ZoneCornerDrag | null;
+  /** Rings before each corner that was moved since a ring was last closed. */
+  readonly moves: readonly (readonly (readonly Vec2[])[])[];
 }
 
 export const EMPTY_ZONE_OUTLINE: ZoneOutlineState = {
@@ -95,11 +120,14 @@ export const EMPTY_ZONE_OUTLINE: ZoneOutlineState = {
   preview: null,
   isWeaving: false,
   problem: null,
+  edited: null,
+  drag: null,
+  moves: [],
 };
 
-/** Whether a drawn zone has a closed ring, so that it waits to be applied or cancelled. */
+/** Whether a drawn zone has a closed ring or was opened from the knot, so that it waits to be applied or cancelled. */
 export function isZoneStaged({ zoneOutline }: Pick<TransientStoreState, "zoneOutline">): boolean {
-  return zoneOutline !== null && zoneOutline.rings.length > 0;
+  return zoneOutline !== null && (zoneOutline.rings.length > 0 || zoneOutline.edited !== null);
 }
 
 /** A stroke being drawn with Sketch; the last point follows the pointer. */
@@ -156,7 +184,7 @@ export function isStaging(
 
 /** Whether a zone has corners or rings, which undo takes back one by one. */
 export function isDrawingZone({ zoneOutline }: Pick<TransientStoreState, "zoneOutline">): boolean {
-  return zoneOutline !== null && zoneOutline.rings.length + zoneOutline.corners.length > 0;
+  return isZoneStaged({ zoneOutline }) || (zoneOutline !== null && zoneOutline.corners.length > 0);
 }
 
 /** Whether undo and redo of the document are off: they would change it under a staged stamp or zones being edited or drawn. */

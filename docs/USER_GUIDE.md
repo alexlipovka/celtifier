@@ -179,16 +179,22 @@ The **Zone** tool (`Z`) fills any outline with a knot whose rows follow it, the 
 
 - A zone never overlaps the knot that is on the layer already: it is woven around it, as a piece of its own.
 - With symmetry on, the rings are copied. The outline is symmetric then, but the weave inside need not be.
-- Once applied, a zone is an ordinary mesh. To change its settings afterwards, undo and draw it again.
 - The ribbon **Width** decides how fine the weave is. A zone can have about 4000 cells.
+
+#### Changing a zone
+
+- **Reshape it:** with **Select**, drag one of its square corner handles. The weave bends with the corner, so small changes keep its pattern; once cells would get too distorted, it is woven anew. Corners show while the layer's mesh does.
+- **Change its settings or add rings:** with the **Zone** tool, click the zone to open it, then press `Enter` or **Apply**. `Esc` leaves it as it was.
+
+Either way is one undo step, and works after saving and loading too. Weaving a zone anew replaces edits made inside it with other tools, such as Breakline. A zone whose vertices were moved, whose faces were changed or joined to others, or that was subdivided becomes an ordinary mesh and cannot be opened; undo brings it back.
 
 ## Tools
 
 | Tool | Key | Modes | Use it to |
 | --- | --- | --- | --- |
-| Select | `V` | | Move, merge and delete vertices; pin a strand; move the symmetry gizmo |
+| Select | `V` | | Move, merge and delete vertices; drag the corners of drawn zones; pin a strand; move the symmetry gizmo |
 | Draw | `D` | Quad, Polygon | Add faces |
-| Zone | `Z` | | Outline an area and fill it with a knot |
+| Zone | `Z` | | Outline an area and fill it with a knot, or open such a zone to change it |
 | Sketch | `S` | Freehand, Line, Erase | Draw a graph whose strokes become crossings |
 | Breakline | `B` | Toggle, Wall, Cross, Straight, Flip | Set edge states, or flip which strand goes over |
 | Strand | `T` | Width, Cut, Link | Paint strand widths; cut a strand at the boundary; link two boundary edges |

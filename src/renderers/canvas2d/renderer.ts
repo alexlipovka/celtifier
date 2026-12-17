@@ -26,17 +26,21 @@ import type {
 } from "../../core/index.ts";
 import type { EditorContext } from "../../editor/index.ts";
 import type { ImageAsset } from "../../editor/imageAssetStore.ts";
-import { getPassSpots } from "../../editor/pipeline.ts";
+import { KnotPipeline, getPassSpots } from "../../editor/pipeline.ts";
 import type { DerivedKnotState } from "../../editor/pipeline.ts";
 import { resolveStrandColors, resolveUiCanvasColors } from "../../editor/theme.ts";
 import type { ResolvedCanvasColors, ResolvedTheme } from "../../editor/theme.ts";
 import { canMergeInto, getStagedZoneLayer, getZoneOutlines } from "../../editor/tools/zoneStaging.ts";
+import { findZoneCornerAt, findZoneToOpen, getZoneCorners, getZoneSymmetry } from "../../editor/tools/zoneDrawing.ts";
+import type { AppliedZone } from "../../editor/projectZones.ts";
+import type { ZoneCorner } from "../../editor/tools/zoneDrawing.ts";
+import { readProjectZones, withoutProjectZone } from "../../editor/projectZones.ts";
 import { getCoonsDraftPreview, getCoonsHandlePoints } from "../../editor/tools/coonsStaging.ts";
 import { getImageCorners, getImageRotateGrip } from "../../editor/tools/imageTransform.ts";
 import { getSymmetryGizmoHandles } from "../../editor/tools/symmetryGizmo.ts";
 import type { SymmetryConfig } from "../../editor/tools/symmetry.ts";
 import { getStampError, getStampFrame, getStampGhost, getStampSeams } from "../../editor/tools/stampStaging.ts";
-import { getVisibleWidthPinch, isStaging, isZoneStaged } from "../../editor/transientStore.ts";
+import { getVisibleWidthPinch, isDirectInput, isStaging, isZoneStaged } from "../../editor/transientStore.ts";
 import type {
   CameraState,
   CoonsDraftState,
@@ -73,6 +77,7 @@ import type { RibbonStrokeOp } from "./ribbonPlan.ts";
 /** How strongly the design is veiled while something replaces it on the canvas. */
 const STAGING_DIM_ALPHA = 0.72;
 const STALE_PREVIEW_ALPHA = 0.4;
+const ZONE_CORNER_HOVER_PX = 12;
 const INVALID_COLOR = "#ef4444";
 const PINCH_COLOR = "#ef4444";
 const INVALID_FILL = "rgba(239, 68, 68, 0.16)";
@@ -724,6 +729,45 @@ function drawZoneOutline(
     ctx2d.beginPath();
     ctx2d.arc(cursor.x, cursor.y, (isClosing ? 10 : 3) / zoom, 0, Math.PI * 2);
     ctx2d.stroke();
+  }
+}
+
+/** Outlines of the zones in the knot; `open` is the one that a press would open. */
+function drawAppliedZones(ctx2d: CanvasRenderingContext2D, zones: readonly AppliedZone[], open: AppliedZone | null, zoom: number): void {
+  ctx2d.strokeStyle = VALID_DRAW_COLOR;
+  ctx2d.setLineDash([]);
+  for (const zone of zones) {
+    ctx2d.beginPath();
+    for (const ring of zone.rings) {
+      tracePolygon(ctx2d, ring);
+    }
+    if (zone === open) {
+      ctx2d.fillStyle = VALID_DRAW_FILL;
+      ctx2d.fill("evenodd");
+    }
+    ctx2d.globalAlpha = zone === open ? 1 : 0.5;
+    ctx2d.lineWidth = (zone === open ? 2 : 1) / zoom;
+    ctx2d.stroke();
+    ctx2d.globalAlpha = 1;
+  }
+}
+
+function drawZoneCorners(
+  ctx2d: CanvasRenderingContext2D,
+  corners: readonly ZoneCorner[],
+  hovered: Vec2 | null,
+  zoom: number,
+  palette: MeshOverlayPalette,
+): void {
+  ctx2d.setLineDash([]);
+  ctx2d.lineWidth = 1.5 / zoom;
+  ctx2d.strokeStyle = VALID_DRAW_COLOR;
+  for (const { position } of corners) {
+    const isHovered = position === hovered;
+    const half = (isHovered ? 6 : 4.5) / zoom;
+    ctx2d.fillStyle = isHovered ? VALID_DRAW_COLOR : palette.vertexFill;
+    ctx2d.fillRect(position.x - half, position.y - half, 2 * half, 2 * half);
+    ctx2d.strokeRect(position.x - half, position.y - half, 2 * half, 2 * half);
   }
 }
 
@@ -1495,6 +1539,10 @@ export class Canvas2DRenderer {
     readonly value: StagedPreview | null;
   } | null = null;
 
+  /** The knot without the zone that is being changed. */
+  private readonly restPipeline = new KnotPipeline();
+  private readonly restPathCache = new Canvas2DPathCache();
+
   constructor(canvas: HTMLCanvasElement, ctx: EditorContext) {
     this.canvas = canvas;
     this.ctx = ctx;
@@ -1589,7 +1637,15 @@ export class Canvas2DRenderer {
     const doc = this.ctx.doc.getState();
     const ui = this.ctx.ui.getState();
     const transient = this.ctx.transient.getState();
-    const derived = doc.getDerived();
+    const { zoneOutline } = transient;
+    // The zone in the knot stays in sight until there is something to show in its place.
+    const replaced =
+      zoneOutline !== null && (zoneOutline.preview !== null || zoneOutline.problem !== null || zoneOutline.rings.length === 0)
+        ? (zoneOutline.edited?.zone ?? null)
+        : null;
+    const rest = replaced === null ? null : this.restPipeline.evaluate(withoutProjectZone(doc.project, replaced));
+    const derived = rest ?? doc.getDerived();
+    const editedLayer = getEditedKnotLayer(doc.document);
 
     const colors = resolveUiCanvasColors(ui, derived.project.style);
 
@@ -1633,25 +1689,26 @@ export class Canvas2DRenderer {
         continue;
       }
       drawGridOnce();
-      const layerDerived = doc.getLayerDerived(layer.id);
+      const layerDerived = layer === editedLayer ? derived : doc.getLayerDerived(layer.id);
       if (layerDerived === null) {
         continue;
       }
       const isEdited = layerDerived === derived;
       const layerColors = isEdited ? colors : resolveUiCanvasColors(ui, layer.project.style);
       const target = layer.opacity < 1 ? this.beginLayerCanvas(ctx2d) : null;
-      drawKnotRibbons(target ?? ctx2d, this.pathCacheOf(layer.id), layerDerived, ui, transient, layerColors, isEdited);
+      const pathCache = layerDerived === rest ? this.restPathCache : this.pathCacheOf(layer.id);
+      drawKnotRibbons(target ?? ctx2d, pathCache, layerDerived, ui, transient, layerColors, isEdited);
       if (target !== null) {
         this.blendLayerCanvas(ctx2d, layer.opacity);
       }
     }
     drawGridOnce();
     const viewBounds = getViewWorldBounds(camera, this.cssWidth, this.cssHeight);
-    const { coonsDraft, stampDraft, zoneDraft, zoneOutline } = transient;
+    const { coonsDraft, stampDraft, zoneDraft } = transient;
     // Symmetry is suspended while something is staged, except that it copies the rings of a drawn zone.
-    const symmetryActive = ui.symmetry.mode !== "off" && (!isStaging(transient) || isZoneStaged(transient));
+    const symmetry = getZoneSymmetry(zoneOutline, ui);
+    const symmetryActive = symmetry.mode !== "off" && (!isStaging(transient) || isZoneStaged(transient));
     // A hidden layer hides its helper geometry with it; feedback of a gesture in progress stays.
-    const editedLayer = getEditedKnotLayer(doc.document);
     const helpersShown = editedLayer.visible;
     const meshShown = helpersShown && isLayerMeshShown(ui, editedLayer.id);
 
@@ -1660,7 +1717,7 @@ export class Canvas2DRenderer {
     }
 
     if (symmetryActive) {
-      drawSymmetryAxes(ctx2d, ui.symmetry, viewBounds, camera.zoom, overlayPalette);
+      drawSymmetryAxes(ctx2d, symmetry, viewBounds, camera.zoom, overlayPalette);
     }
 
     for (const layer of layers) {
@@ -1757,6 +1814,19 @@ export class Canvas2DRenderer {
     }
 
     const activeLayer = getActiveLayer(doc.document);
+    if (!isStaging(transient) && activeLayer.kind === "knot" && (ui.activeTool === "zone" || ui.activeTool === "select")) {
+      const { pointerWorld } = transient;
+      const open = ui.activeTool === "zone" && pointerWorld !== null ? findZoneToOpen(this.ctx, pointerWorld) : null;
+      if (helpersShown && (ui.activeTool === "zone" || meshShown)) {
+        drawAppliedZones(ctx2d, readProjectZones(doc.project), open, camera.zoom);
+      }
+    }
+    if (ui.activeTool === "select" && (!isStaging(transient) || isZoneStaged(transient)) && activeLayer.kind === "knot") {
+      const { pointerWorld, lastPointerType } = transient;
+      const hovers = pointerWorld !== null && !isDirectInput(lastPointerType);
+      const hovered = hovers ? findZoneCornerAt(this.ctx, pointerWorld, ZONE_CORNER_HOVER_PX) : null;
+      drawZoneCorners(ctx2d, getZoneCorners(this.ctx), hovered?.position ?? null, camera.zoom, overlayPalette);
+    }
     if (activeLayer.kind === "image" && activeLayer.visible && !isStaging(transient)) {
       drawImageGrips(ctx2d, activeLayer, camera.zoom, overlayPalette, colors.backgroundColor);
     }

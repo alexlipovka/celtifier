@@ -1,23 +1,26 @@
 import { useStore } from "zustand";
 import { MAX_DRAWN_CELL_SIZE, MIN_DRAWN_CELL_SIZE, ZONE_FILLS } from "../core/index.ts";
 import type { ZoneFill } from "../core/index.ts";
-import { applyZoneDrawing, cancelZoneDrawing, isZoneStaged } from "../editor/index.ts";
+import { applyZoneDrawing, cancelZoneDrawing, getZoneOptions, isZoneStaged, setZoneOptions } from "../editor/index.ts";
 import type { EditorContext, ZoneOutlineState } from "../editor/index.ts";
 import { ADVANCED_SLIDERS, FILL_LABELS } from "./ZoneControls.tsx";
 import { InspectorSection, SliderRow } from "./inspectorControls.tsx";
 
 function describeZone(zone: ZoneOutlineState | null): string {
   if (zone === null || zone.rings.length === 0) {
-    return "Click corners on the canvas to outline a zone. A ring inside it cuts a hole.";
+    return "Click corners on the canvas to outline a zone; a ring inside it cuts a hole. Click a zone to edit it.";
   }
   if (zone.problem !== null) {
     return zone.problem;
+  }
+  if (zone.edited !== null && !zone.isWeaving && zone.preview === null) {
+    return "Change the settings, add rings, or drag corners with Select.";
   }
   if (zone.isWeaving || zone.preview === null) {
     return "Weaving\u2026";
   }
   const cells = zone.preview.getFaces().length;
-  return `${cells} ${cells === 1 ? "cell" : "cells"}. Draw more rings, or apply to add the knot.`;
+  return `${cells} ${cells === 1 ? "cell" : "cells"}. Draw more rings, or apply to ${zone.edited === null ? "add the knot" : "change the zone"}.`;
 }
 
 /** How the Zone tool weaves; shown while it is active or its zone waits to be applied. */
@@ -29,23 +32,23 @@ export function DrawnZoneSection({ ctx }: { readonly ctx: EditorContext }) {
     ({ zoneOutline }) => zoneOutline !== null && zoneOutline.preview !== null && !zoneOutline.isWeaving,
   );
   const description = useStore(ctx.transient, (s) => describeZone(s.zoneOutline));
-  const options = useStore(ctx.ui, (s) => s.drawnZoneOptions);
+  const edited = useStore(ctx.transient, (s) => s.zoneOutline?.edited ?? null);
+  const options = useStore(ctx.ui, (ui) => getZoneOptions({ edited }, ui));
   if (!isShown && !isStaged) {
     return null;
   }
-  const { setDrawnZoneOptions } = ctx.ui.getState();
   const slider = (key: "gap" | "drift" | "tidy") => {
     const { label, title, min, max, step, decimals, unit } = ADVANCED_SLIDERS.find((s) => s.key === key)!;
     return (
       <SliderRow
         {...{ label, title, min, max, step, decimals, unit }}
         value={options[key]}
-        onChange={(value) => setDrawnZoneOptions({ [key]: value })}
+        onChange={(value) => setZoneOptions(ctx, { [key]: value })}
       />
     );
   };
   return (
-    <InspectorSection ctx={ctx} id="zone" title="Zone">
+    <InspectorSection ctx={ctx} id="zone" title={edited === null ? "Zone" : "Edit Zone"}>
       <>
         <p className="studio-note" aria-live="polite">
           {description}
@@ -55,7 +58,7 @@ export function DrawnZoneSection({ ctx }: { readonly ctx: EditorContext }) {
           <select
             className="studio-select"
             value={options.fill}
-            onChange={(e) => setDrawnZoneOptions({ fill: e.target.value as ZoneFill })}
+            onChange={(e) => setZoneOptions(ctx, { fill: e.target.value as ZoneFill })}
           >
             {ZONE_FILLS.map((fill) => (
               <option key={fill} value={fill}>
@@ -73,7 +76,7 @@ export function DrawnZoneSection({ ctx }: { readonly ctx: EditorContext }) {
           decimals={2}
           unit="×"
           value={options.cellSize}
-          onChange={(cellSize) => setDrawnZoneOptions({ cellSize })}
+          onChange={(cellSize) => setZoneOptions(ctx, { cellSize })}
         />
         {slider("gap")}
         <details className="studio-advanced">

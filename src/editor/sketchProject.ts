@@ -9,6 +9,8 @@ import {
   weldStamp,
 } from "../core/index.ts";
 import type { ProjectData, SketchStroke, Vec2, VertexPair } from "../core/index.ts";
+import { meshFingerprint, separatePart } from "./meshPart.ts";
+import type { MeshShape } from "./meshPart.ts";
 import { withMesh } from "./projectEdits.ts";
 
 const SKETCH_KIND = "sketch";
@@ -17,36 +19,6 @@ const SKETCH_KIND = "sketch";
 interface SavedStroke {
   readonly points: readonly Vec2[];
   readonly crossing: VertexPair;
-}
-
-/** FNV-1a over the mesh's shape, ignoring edge states and styling. */
-function meshFingerprint({ vertices, faces }: Pick<ProjectData, "vertices" | "faces">): string {
-  const text = JSON.stringify([vertices.map((v) => [v.id, v.x, v.y]), faces.map((f) => f.vertexIds)]);
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) {
-    hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
-  }
-  return (hash >>> 0).toString(16);
-}
-
-type MeshShape = Pick<ProjectData, "vertices" | "faces">;
-
-/**
- * The faces in `faceIds` with their vertices, or null unless they stand apart from the other faces.
- * Without `faceIds` the sketch is the whole mesh.
- */
-function sketchedPart(project: ProjectData, faceIds: unknown): MeshShape | null {
-  if (faceIds === undefined) {
-    return project;
-  }
-  if (!Array.isArray(faceIds)) {
-    return null;
-  }
-  const owned = new Set<unknown>(faceIds);
-  const faces = project.faces.filter((f) => owned.has(f.id));
-  const used = new Set(faces.flatMap((f) => f.vertexIds));
-  const isShared = project.faces.some((f) => !owned.has(f.id) && f.vertexIds.some((id) => used.has(id)));
-  return isShared ? null : { faces, vertices: project.vertices.filter((v) => used.has(v.id)) };
 }
 
 function parsePoint(raw: unknown): Vec2 | null {
@@ -79,7 +51,8 @@ function parseSketch(project: ProjectData): ParsedSketch | null {
     return null;
   }
   const { strokes, mesh, faces } = project.generator.options ?? {};
-  const part = sketchedPart(project, faces);
+  // Without `faces` the sketch is the whole mesh.
+  const part = faces === undefined ? project : Array.isArray(faces) ? separatePart(project, faces) : null;
   if (!Array.isArray(strokes) || part === null || mesh !== meshFingerprint(part)) {
     return null;
   }

@@ -96,8 +96,8 @@ export function findDrawnAreas(
   return polyTreeToFabricationPolygons(booleanPaths64(ClipType.Union, area, null), scale);
 }
 
-/** World length of the unit that jobs are in. */
-function unitFor(ribbonWidth: number): number {
+/** World length of the unit that jobs and their cells are in. */
+export function drawnZoneUnit(ribbonWidth: number): number {
   return assertPositiveFinite(ribbonWidth, "ribbonWidth") / ZONE_RIBBON_WIDTH;
 }
 
@@ -110,7 +110,7 @@ export function planDrawnZone(
   assertNonNegativeFinite(gap, "gap");
   assertNonNegativeFinite(drift, "drift");
   assertNonNegativeFinite(tidy, "tidy");
-  const unit = unitFor(ribbonWidth);
+  const unit = drawnZoneUnit(ribbonWidth);
   const wanted = clamp(assertPositiveFinite(cellSize, "cellSize"), MIN_DRAWN_CELL_SIZE, MAX_DRAWN_CELL_SIZE);
   const jobs = areas.map(
     ({ outer, holes }): ZoneJob => ({
@@ -133,7 +133,7 @@ export function planDrawnZone(
 }
 
 export interface DrawnZoneResult {
-  readonly cells: number;
+  readonly faceIds: readonly string[];
   /** Whether the fill found room; true for a plain weave. */
   readonly isFilled: boolean;
 }
@@ -145,14 +145,15 @@ export function addDrawnZone(
   ribbonWidth: number,
   fill: ZoneFill,
 ): DrawnZoneResult {
-  const unit = unitFor(ribbonWidth);
-  const added = new Set(addZoneCells(mesh, woven, ({ x, y }) => ({ x: x * unit, y: y * unit })));
-  if (added.size === 0) {
+  const unit = drawnZoneUnit(ribbonWidth);
+  const faceIds = addZoneCells(mesh, woven, ({ x, y }) => ({ x: x * unit, y: y * unit }));
+  if (faceIds.length === 0) {
     throw new Error("The zone is too narrow to weave; draw it bigger, or lower the ribbon Width or Spacing");
   }
   if (fill === "plain") {
-    return { cells: added.size, isFilled: true };
+    return { faceIds, isFilled: true };
   }
+  const added = new Set(faceIds);
   const pieces = applyFills(mesh, (faceId) => (added.has(faceId) ? fill : "plain"));
-  return { cells: added.size, isFilled: pieces.some(({ filled }) => filled > 0) };
+  return { faceIds, isFilled: pieces.some(({ filled }) => filled > 0) };
 }

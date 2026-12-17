@@ -4,6 +4,7 @@ import {
   getPaintTarget,
   getStampError,
   isDirectInput,
+  isZoneStaged,
   startStampStagingFromJson,
   type BreaklineMode,
   type DrawMode,
@@ -56,12 +57,16 @@ const STAMP_STAGING_HINT: Wording = {
   touch: "Drag to place the stamp · Apply or Cancel to finish",
 };
 const ZONE_OUTLINE_HINT: Wording = {
-  mouse: "Click corners to outline a zone · Enter or click start to close · Esc cancels",
-  touch: "Press and drag to place corners · Tap start or Close to finish",
+  mouse: "Click corners to outline a zone, or a zone to edit it · Enter or click start closes · Esc cancels",
+  touch: "Press and drag to place corners, or tap a zone to edit it · Tap start or Close to finish",
 };
 const ZONE_OUTLINED_HINT: Wording = {
   mouse: "Enter adds the knot · Draw inside for a hole · Backspace reopens the ring · Esc cancels",
   touch: "Draw inside for a hole · Apply adds the knot",
+};
+const ZONE_CORNERS_HINT: Wording = {
+  mouse: "Drag corners to reshape the zone · Enter applies · Ctrl+Z undoes · Esc cancels",
+  touch: "Drag corners to reshape the zone · Apply or Cancel to finish",
 };
 const ZONE_STAGING_HINT: Wording = {
   mouse: "Click a zone to hide or show it · M merges · Ctrl+Z undoes · Enter applies · Esc cancels",
@@ -320,12 +325,12 @@ export function resolveStatusReadout(
   }
 
   const { zoneOutline = null } = transient;
-  if (zoneOutline !== null && zoneOutline.rings.length > 0) {
+  if (zoneOutline !== null && isZoneStaged({ zoneOutline })) {
     const { corners, isWeaving, problem } = zoneOutline;
     if (corners.length > 0) {
       return { strandText: null, hintText: ZONE_OUTLINE_HINT[input], isHintError: false };
     }
-    const hintText = isWeaving ? "Weaving…" : (problem ?? ZONE_OUTLINED_HINT[input]);
+    const hintText = isWeaving ? "Weaving…" : (problem ?? (ui.activeTool === "select" ? ZONE_CORNERS_HINT : ZONE_OUTLINED_HINT)[input]);
     return { strandText: null, hintText, isHintError: problem !== null };
   }
 
