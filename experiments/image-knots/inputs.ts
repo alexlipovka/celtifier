@@ -1,6 +1,5 @@
 import type { ImageToneOptions } from "../../src/core/generators/imageField.ts";
 import { loadRaster } from "./lib.ts";
-import type { ZoneOptions } from "./zones.ts";
 
 export const DIR = process.env.IMG_DIR ?? `${import.meta.dir}/img`;
 
@@ -43,11 +42,3 @@ export function load({ file }: Input): ReturnType<typeof loadRaster> {
   if (!raster) rasters.set(file, (raster = loadRaster(`${DIR}/${file}`)));
   return raster;
 }
-
-export const FINDERS: Record<string, ZoneOptions> = {
-  "tone3": { method: "tone", levels: 3 },
-  "tone5": { method: "tone", levels: 5 },
-  "local": { method: "local" },
-  "tone+local": { method: "tone+local", levels: 4 },
-  "colour": { method: "colour", levels: 7 },
-};

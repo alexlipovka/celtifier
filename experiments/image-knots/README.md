@@ -1,6 +1,8 @@
 # Image to knot: experiments (2026-12-17)
 
-Looks for ways to make knots from pictures beyond the Image generator's Rings, Dots and Stipple. Throwaway code, not used by the app. The outcome is under *Chosen*, and the playground there shows it live.
+Looks for ways to make knots from pictures beyond the Image generator's Rings, Dots and Stipple. The outcome is under *Chosen*. It became the **Zones** style of the Image generator, whose code is in `src/core/generators/zones/` and `src/editor/zones/`.
+
+What is left here is the code of the methods that the app did not take (`run.ts`), and the notes and measurements of all of them. The sections from *Zones from thresholds* on describe code that has moved to the app or was dropped; the scripts and the playground they name are in this folder's git history. *Since the move* lists what the app does differently.
 
 ![Contact sheet](./contact-sheet.webp)
 
@@ -254,8 +256,25 @@ Two limits came from looking at the result: corners stay between 60 and 165 degr
 
 A first version of the second dial gave each crossing the width that matched the picture's exact coverage. It made large light cells bold and flattened the contrast, so it was replaced by darker means thicker. Alex prefers graded flow, and accepts some touching ribbons.
 
+## Since the move
+
+- Motifs are called *fills* in the app, where a motif is a saved design. Zones split by tone start with 3 steps.
+- Transparent parts of a picture never belong to a zone. A picture in one flat tone can be woven.
+- Edits by hand are kept as fractions of the picture, so they stay on their zone when the detail changes.
+- Cells keep a shortest side, and cells that would lie on another zone are left out. Before that, about 1% of zones had a side close to nothing, where a strand has no room, and a few weaves failed altogether. Over 40 weaves (5 pictures, 4 details, 3 and 5 steps) the ribbon width that clears everything went from 0.80 to 0.90 of the intended one at the median, and from 0.59 to 0.77 at the lower quarter.
+- A weave may have at most about 4000 cells, estimated before it starts.
+
+### Cutting and printing
+
+Measured on the face, cat, wave, portrait and sphere at 32 cells of detail:
+
+- Every zone is a piece of its own. Rings, Chains, Hearts and Medallions keep it in one piece. Loops turn it into one ring per 2x2 cells (the face falls into 110 pieces), Braids into strips (19).
+- Ribbons touch where they should not in a few places, over at most 0.2% of their area, and not at all after Fit Width.
+- All 3D solids are closed. Solids overlap over at most 0.2% of the area, and not at 0.7 times the width.
+- The ribbon is 0.21 of a cell, so its width over the picture's longer side is 0.21 divided by the detail: 1.3 mm for 200 mm at 32.
+
 ## Limits
 
 - Likeness was judged by eye, by one viewer; the score says nothing about beauty.
 - Tone settings and line thresholds were tuned by hand per image.
-- Fabrication and 3D export of these meshes were not tried.
+- Fabrication and 3D export were not tried for the meshes of `run.ts`.
