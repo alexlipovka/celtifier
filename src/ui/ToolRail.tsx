@@ -19,6 +19,7 @@ import {
   ShapeIcon,
   SketchIcon,
   StrandIcon,
+  ZoneIcon,
 } from "./Icons.tsx";
 import { MAX_WIDTH_SCALE, MIN_WIDTH_SCALE } from "../core/index.ts";
 import { SliderRow } from "./inspectorControls.tsx";
@@ -45,6 +46,7 @@ interface ToolItem {
 const TOOL_ITEMS: readonly ToolItem[] = [
   { id: "select", label: "Select", shortcut: "V", hint: "Move vertices and pin strands", Icon: SelectIcon },
   { id: "draw", label: "Draw", shortcut: "D", hint: "Add faces to the mesh", Icon: DrawIcon },
+  { id: "zone", label: "Zone", shortcut: "Z", hint: "Outline an area and fill it with a knot", Icon: ZoneIcon },
   { id: "sketch", label: "Sketch", shortcut: "S", hint: "Draw strokes that become crossings", Icon: SketchIcon },
   { id: "breakline", label: "Breakline", shortcut: "B", hint: "Set where strands cross or turn back", Icon: BreaklineIcon },
   { id: "strand", label: "Strand", shortcut: "T", hint: "Strand widths, cuts and links", Icon: StrandIcon },

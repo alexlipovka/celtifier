@@ -391,7 +391,7 @@ function triangulate(points: readonly Vec2[], { rings, size, isInside }: Zone): 
       corners.every((a, i) => {
         const b = corners[(i + 1) % 3]!;
         const middle = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-        return isInside(middle) || rings.some((ring) => ring.project(middle).d < 0.2 * size);
+        return isInside(middle) || rings.some((ring) => ring.project(middle).d < MOST_OVERHANG * size);
       })
     );
   };

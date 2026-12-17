@@ -27,6 +27,7 @@ import type {
   PatternKind,
 } from "../editor/index.ts";
 import { ChevronRightIcon, InspectorToggleIcon } from "./Icons.tsx";
+import { DrawnZoneSection } from "./DrawnZoneSection.tsx";
 import { LayersSection } from "./LayersSection.tsx";
 import { MotifsSection } from "./MotifsSection.tsx";
 import { ImageGeneratorControls } from "./ImageGeneratorControls.tsx";
@@ -527,11 +528,16 @@ function revealSection(ctx: EditorContext, tab: InspectorTab, section: Inspector
 function useTabFollowsWork(ctx: EditorContext): void {
   const shapeTool = useStore(ctx.ui, (s) => s.activeTool === "shape");
   const in3d = useStore(ctx.ui, (s) => s.viewMode === "3d");
+  const zoneTool = useStore(ctx.ui, (s) => s.activeTool === "zone");
   const stamping = useStore(ctx.transient, (s) => s.stampDraft !== null);
 
   useEffect(() => {
     return shapeTool ? revealSection(ctx, "style", "shape") : undefined;
   }, [ctx, shapeTool]);
+
+  useEffect(() => {
+    return zoneTool ? revealSection(ctx, "design", "zone") : undefined;
+  }, [ctx, zoneTool]);
 
   useEffect(() => {
     return in3d ? revealSection(ctx, "style", "extrusion3d") : undefined;
@@ -629,6 +635,7 @@ export function Inspector({ ctx, fitToView }: InspectorProps) {
           <>
             <LayersSection ctx={ctx} />
             <StampSection ctx={ctx} />
+            <DrawnZoneSection ctx={ctx} />
             <GeneratorControls ctx={ctx} fitToView={fitToView} />
             <MotifsSection ctx={ctx} />
             {viewMode === "2d" && <SymmetrySection ctx={ctx} />}

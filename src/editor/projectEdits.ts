@@ -300,7 +300,11 @@ export function withProjectTurnPosition(
   return { ...project, turnPositions: [...others, entry] };
 }
 
-/** `project` rebuilt from an edited `mesh`, keeping its ribbon, generator and appearance. */
+/** `project` rebuilt from an edited `mesh`, keeping its ribbon, generator, appearance and the zones whose faces are left. */
 export function withMesh(project: ProjectData, mesh: HalfEdgeMesh): ProjectData {
-  return meshToProjectData(mesh, project.ribbon, project.generator, project);
+  const next = meshToProjectData(mesh, project.ribbon, project.generator, project);
+  const zones = project.zones?.filter(
+    ({ faces }) => Array.isArray(faces) && faces.every((id) => mesh.getFace(id) !== undefined),
+  );
+  return zones?.length ? { ...next, zones } : next;
 }

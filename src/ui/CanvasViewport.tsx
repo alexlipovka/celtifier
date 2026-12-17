@@ -21,6 +21,7 @@ export function resolveCanvasCursor(activeTool: EditorTool, spacePanning: boolea
   }
   if (
     activeTool === "draw" ||
+    activeTool === "zone" ||
     activeTool === "sketch" ||
     activeTool === "breakline" ||
     activeTool === "strand" ||

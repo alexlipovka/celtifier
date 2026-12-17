@@ -26,6 +26,8 @@ export interface ZoneWeaver {
   /** Split `image` into zones without weaving them, which is quick enough to follow a slider. */
   plan(image: ImageRaster, options: ZoneMeshOptions, signal?: AbortSignal): Promise<ZonePlan>;
   weave(image: ImageRaster, options: ZoneMeshOptions, signal?: AbortSignal): Promise<WovenZones>;
+  /** The cells of each of `jobs`, in the same order. */
+  weaveJobs(jobs: readonly ZoneJob[], signal?: AbortSignal): Promise<readonly ZoneCells[]>;
 }
 
 const REMEMBERED_ZONES = 200;
@@ -68,9 +70,7 @@ export function createZoneWeaver(pool: ZoneTaskPool = createZoneTaskPool()): Zon
     return pool.run({ kind: "plan", image, picture, options }, signal);
   };
 
-  const weave: ZoneWeaver["weave"] = async (image, options, signal) => {
-    const { zones, jobs } = await plan(image, options, signal);
-    assertZoneCells(jobs, options.detail ?? DEFAULT_ZONE_DETAIL);
+  const weaveJobs: ZoneWeaver["weaveJobs"] = async (jobs, signal) => {
     const keys = jobs.map((job) => JSON.stringify(job));
     const cells = new Array<ZoneCells>(jobs.length);
     // Big zones go first, as the last one to finish decides how long it takes.
@@ -82,11 +82,18 @@ export function createZoneWeaver(pool: ZoneTaskPool = createZoneTaskPool()): Zon
         remember(key, cells[i]);
       }),
     );
+    return cells;
+  };
+
+  const weave: ZoneWeaver["weave"] = async (image, options, signal) => {
+    const { zones, jobs } = await plan(image, options, signal);
+    assertZoneCells(jobs, options.detail ?? DEFAULT_ZONE_DETAIL);
+    const cells = await weaveJobs(jobs, signal);
     return {
       zones,
       assemble: (world) => assembleZones(zones, cells, world, options),
     };
   };
 
-  return { prepare, plan, weave };
+  return { prepare, plan, weave, weaveJobs };
 }

@@ -301,3 +301,12 @@ export function EyeOffIcon(props: IconProps) {
     </SvgIcon>
   );
 }
+
+export function ZoneIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M12 3l9 6-3 11H6L3 9z" />
+      <path d="M12 9.5l3 2.2-1.2 3.8h-3.6L9 11.7z" />
+    </SvgIcon>
+  );
+}

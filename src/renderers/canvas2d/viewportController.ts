@@ -96,7 +96,7 @@ export class ViewportController {
 
   /** Fit the staged Coons Patch, else every visible layer with any mesh it shows and a staged stamp, in the uncovered part of the canvas. */
   fitToView(): CameraState {
-    const { coonsDraft, stampDraft } = this.ctx.transient.getState();
+    const { coonsDraft, stampDraft, zoneOutline } = this.ctx.transient.getState();
     const doc = this.ctx.doc.getState();
     const ui = this.ctx.ui.getState();
     const edited = doc.getDerived();
@@ -118,7 +118,7 @@ export class ViewportController {
       ];
       return drawn.flatMap((b) => (b === null ? [] : [{ x: b.minX, y: b.minY }, { x: b.maxX, y: b.maxY }]));
     });
-    const bounds = computeFitBounds(edited, coonsDraft, stampDraft, otherPoints);
+    const bounds = computeFitBounds(edited, coonsDraft, stampDraft, [...otherPoints, ...(zoneOutline?.rings.flat() ?? [])]);
     const rect = this.canvas.getBoundingClientRect();
     const width = rect.width > 0 ? rect.width : this.canvas.clientWidth;
     const height = rect.height > 0 ? rect.height : this.canvas.clientHeight;

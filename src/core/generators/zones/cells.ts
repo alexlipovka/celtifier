@@ -171,16 +171,70 @@ function countSides(cells: readonly Cell[]): Map<string, number> {
   return count;
 }
 
-/** Drop slivers on the outline, where strands would be squeezed together, and cells left alone, which are stray rings. */
+/** Sine of the sharpest corner below a right angle, or 1 without any. */
+function sharpestCorner(corners: readonly Vec2[]): number {
+  const n = corners.length;
+  return Math.min(
+    ...corners.map((q, i) => {
+      const a = corners[(i + n - 1) % n]!;
+      const b = corners[(i + 1) % n]!;
+      const dot = (a.x - q.x) * (b.x - q.x) + (a.y - q.y) * (b.y - q.y);
+      const cross = (a.x - q.x) * (b.y - q.y) - (a.y - q.y) * (b.x - q.x);
+      return dot > 0 ? Math.abs(cross) / (dist(a, q) * dist(b, q) || 1) : 1;
+    }),
+  );
+}
+
+/** Least sine that a corner of a cell on the outline may have. */
+const LEAST_CORNER = 0.3;
+const LEAST_TRIANGLE_CORNER = 0.42;
+
+/** `cell` without nearly straight corners that no other cell has, which a pointed end is better off without. */
+function straightenEnd(points: readonly Vec2[], cell: number[], cellsAround: ReadonlyMap<number, number>): number[] {
+  let kept = cell;
+  for (const v of cell) {
+    const i = kept.indexOf(v);
+    const q = points[v]!;
+    const p = points[kept[(i + kept.length - 1) % kept.length]!]!;
+    const r = points[kept[(i + 1) % kept.length]!]!;
+    const isFlat =
+      (p.x - q.x) * (r.x - q.x) + (p.y - q.y) * (r.y - q.y) < 0 &&
+      Math.abs((p.x - q.x) * (r.y - q.y) - (p.y - q.y) * (r.x - q.x)) < LEAST_CORNER * dist(p, q) * dist(r, q);
+    if (isFlat && kept.length > 3 && cellsAround.get(v) === 1) {
+      kept = kept.filter((w) => w !== v);
+    }
+  }
+  return kept;
+}
+
+/**
+ * Drop slivers on the outline, where strands would be squeezed together, and cells left alone, which are stray rings.
+ * A corner that is nearly straight squeezes nothing, so it does not cost a cell that others hang on to.
+ */
 export function trimOutline(points: readonly Vec2[], cells: readonly number[][]): number[][] {
   let kept = [...cells];
   for (;;) {
-    const count = countSides(kept);
-    const next = kept.filter(
-      (cell) =>
-        worstCorner(cell.map((v) => points[v]!)) > (cell.length === 3 ? 0.42 : 0.3) ||
-        sidesOf(cell).every((side) => count.get(side) === 2),
+    const cellsAround = new Map<number, number>();
+    for (const v of kept.flat()) {
+      cellsAround.set(v, (cellsAround.get(v) ?? 0) + 1);
+    }
+    const sides = countSides(kept);
+    kept = kept.map((cell) =>
+      sidesOf(cell).filter((side) => sides.get(side) === 2).length === 1 ? straightenEnd(points, cell, cellsAround) : cell,
     );
+    const count = countSides(kept);
+    const next = kept.filter((cell) => {
+      const shared = sidesOf(cell).filter((side) => count.get(side) === 2).length;
+      if (shared === cell.length) {
+        return true;
+      }
+      const corners = cell.map((v) => points[v]!);
+      const worst = worstCorner(corners);
+      if (cell.length === 3) {
+        return worst > LEAST_TRIANGLE_CORNER;
+      }
+      return worst > LEAST_CORNER || (shared > 1 && worst > 0 && sharpestCorner(corners) > LEAST_CORNER);
+    });
     if (next.length === kept.length) {
       return kept.filter((cell) => sidesOf(cell).some((side) => count.get(side)! > 1));
     }

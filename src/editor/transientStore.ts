@@ -4,7 +4,9 @@ import type {
   CoonsPatchControls,
   CoonsPatchPreset,
   CrossingChirality,
+  DrawnZoneOptions,
   EdgeState,
+  HalfEdgeMesh,
   ImageRaster,
   PictureZones,
   ProjectData,
@@ -12,9 +14,12 @@ import type {
   StampPlacement,
   Vec2,
   VertexPair,
+  ZoneArea,
   ZoneEdit,
   ZonePicture,
 } from "../core/index.ts";
+import type { AppliedZone } from "./projectZones.ts";
+import type { SymmetryConfig } from "./tools/symmetry.ts";
 import type { ImageGeneratorOptions } from "./tools/generators.ts";
 import type { PaintTarget } from "./uiStore.ts";
 
@@ -67,6 +72,64 @@ export interface DrawDraftState {
   readonly previewError: string | null;
 }
 
+/** A zone of the knot that has been opened to change it. The knot keeps it until the change is applied. */
+export interface EditedZone {
+  readonly zone: AppliedZone;
+  readonly options: DrawnZoneOptions;
+  readonly symmetry: SymmetryConfig;
+  /** Set when only a corner is dragged, so that there is nothing to confirm. */
+  readonly appliesItself: boolean;
+}
+
+/** A corner of a closed ring being dragged. */
+export interface ZoneCornerDrag {
+  readonly ring: number;
+  readonly corner: number;
+  readonly startPointer: Vec2;
+  readonly startRings: ZoneOutlineState["rings"];
+}
+
+/** A zone being outlined with the Zone tool, with a preview of its knot once it has a ring. */
+export interface ZoneOutlineState {
+  readonly rings: readonly (readonly Vec2[])[];
+  /** Corners of the ring that is still open. */
+  readonly corners: readonly Vec2[];
+  readonly cursor: Vec2 | null;
+  /** Whether a press would close the open ring. */
+  readonly isClosing: boolean;
+  /** What the rings enclose, holes and the knot that is there already left out. */
+  readonly areas: readonly ZoneArea[];
+  /** The woven zone; while it is being woven anew, the one from before. */
+  readonly preview: HalfEdgeMesh | null;
+  readonly isWeaving: boolean;
+  /** Why there is no preview, or what it is missing. */
+  readonly problem: string | null;
+  /** Null for a new zone, which follows the tool's options and the symmetry that is set. */
+  readonly edited: EditedZone | null;
+  readonly drag: ZoneCornerDrag | null;
+  /** Rings before each corner that was moved since a ring was last closed. */
+  readonly moves: readonly (readonly (readonly Vec2[])[])[];
+}
+
+export const EMPTY_ZONE_OUTLINE: ZoneOutlineState = {
+  rings: [],
+  corners: [],
+  cursor: null,
+  isClosing: false,
+  areas: [],
+  preview: null,
+  isWeaving: false,
+  problem: null,
+  edited: null,
+  drag: null,
+  moves: [],
+};
+
+/** Whether a drawn zone has a closed ring or was opened from the knot, so that it waits to be applied or cancelled. */
+export function isZoneStaged({ zoneOutline }: Pick<TransientStoreState, "zoneOutline">): boolean {
+  return zoneOutline !== null && (zoneOutline.rings.length > 0 || zoneOutline.edited !== null);
+}
+
 /** A stroke being drawn with Sketch; the last point follows the pointer. */
 export interface SketchDraftState {
   readonly points: readonly Vec2[];
@@ -111,13 +174,22 @@ export interface StampDraftState {
 }
 
 /** Whether something is staged on canvas, taking every pointer event and the staging keys. */
-export function isStaging(transient: Pick<TransientStoreState, "coonsDraft" | "stampDraft" | "zoneDraft">): boolean {
-  return transient.coonsDraft !== null || transient.stampDraft !== null || transient.zoneDraft !== null;
+export function isStaging(
+  transient: Pick<TransientStoreState, "coonsDraft" | "stampDraft" | "zoneDraft" | "zoneOutline">,
+): boolean {
+  return (
+    transient.coonsDraft !== null || transient.stampDraft !== null || transient.zoneDraft !== null || isZoneStaged(transient)
+  );
 }
 
-/** Whether undo and redo of the document are off: they would change it under a staged stamp or the zones being edited. */
-export function isHistoryLocked(transient: Pick<TransientStoreState, "stampDraft" | "zoneDraft">): boolean {
-  return transient.stampDraft !== null || transient.zoneDraft !== null;
+/** Whether a zone has corners or rings, which undo takes back one by one. */
+export function isDrawingZone({ zoneOutline }: Pick<TransientStoreState, "zoneOutline">): boolean {
+  return isZoneStaged({ zoneOutline }) || (zoneOutline !== null && zoneOutline.corners.length > 0);
+}
+
+/** Whether undo and redo of the document are off: they would change it under a staged stamp or zones being edited or drawn. */
+export function isHistoryLocked(transient: Pick<TransientStoreState, "stampDraft" | "zoneDraft" | "zoneOutline">): boolean {
+  return transient.stampDraft !== null || transient.zoneDraft !== null || isDrawingZone(transient);
 }
 
 /** Zones of an image layer while they are hidden, shown and merged by hand. */
@@ -234,6 +306,7 @@ export interface TransientStoreState extends HoverState {
   readonly selectedVertexIds: readonly string[];
   readonly marquee: MarqueeState | null;
   readonly drawDraft: DrawDraftState;
+  readonly zoneOutline: ZoneOutlineState | null;
   readonly sketchDraft: SketchDraftState | null;
   readonly brushStroke: BrushStrokeState | null;
   readonly spacePanning: boolean;
@@ -262,6 +335,7 @@ export interface TransientStoreState extends HoverState {
   setMarquee: (marquee: MarqueeState | null) => void;
   setDrawDraft: (drawDraft: DrawDraftState) => void;
   resetDrawDraft: () => void;
+  setZoneOutline: (zoneOutline: ZoneOutlineState | null) => void;
   setSketchDraft: (sketchDraft: SketchDraftState | null) => void;
   setBrushStroke: (brushStroke: BrushStrokeState | null) => void;
   setSpacePanning: (spacePanning: boolean) => void;
@@ -347,6 +421,7 @@ export function createTransientStore() {
     selectedVertexIds: [],
     marquee: null,
     drawDraft: createEmptyDrawDraft(),
+    zoneOutline: null,
     sketchDraft: null,
     brushStroke: null,
     spacePanning: false,
@@ -375,6 +450,7 @@ export function createTransientStore() {
     setMarquee: (marquee) => set({ marquee }),
     setDrawDraft: (drawDraft) => set({ drawDraft }),
     resetDrawDraft: () => set({ drawDraft: createEmptyDrawDraft() }),
+    setZoneOutline: (zoneOutline) => set({ zoneOutline }),
     setSketchDraft: (sketchDraft) => set({ sketchDraft }),
     setBrushStroke: (brushStroke) => set({ brushStroke }),
     setSpacePanning: (spacePanning) => set({ spacePanning }),
@@ -395,6 +471,7 @@ export function createTransientStore() {
         selectedVertexIds: [],
         marquee: null,
         drawDraft: createEmptyDrawDraft(),
+        zoneOutline: null,
         sketchDraft: null,
         brushStroke: null,
         spacePanning: false,

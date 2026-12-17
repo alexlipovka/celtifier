@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { isHistoryLocked, isStaging, toggleEditedLayerMesh, undoZoneEdit } from "../editor/index.ts";
+import { isHistoryLocked, isStaging, isZoneStaged, toggleEditedLayerMesh, undoZoneCorner, undoZoneEdit } from "../editor/index.ts";
 import type { EditorContext, EditorTool, EditorToolController } from "../editor/index.ts";
 
 export interface ShortcutTargetLike {
@@ -27,6 +27,9 @@ export interface KeyboardShortcutActions {
   readonly toolController: Pick<EditorToolController, "onKeyDown" | "cancelActiveTool"> | null;
 }
 
+/** Select moves the corners of a zone that waits to be applied, and Zone adds rings to it. */
+const STAGED_ZONE_TOOLS: ReadonlySet<EditorTool> = new Set(["select", "zone", "pan"]);
+
 const ALWAYS_EDITABLE_TAG_NAMES = new Set(["TEXTAREA", "SELECT"]);
 const NON_TEXT_INPUT_TYPES = new Set([
   "range",
@@ -44,6 +47,7 @@ const NON_TEXT_INPUT_TYPES = new Set([
 const SINGLE_KEY_TOOL_MAP: Readonly<Record<string, EditorTool>> = {
   v: "select",
   d: "draw",
+  z: "zone",
   s: "sketch",
   b: "breakline",
   x: "deleteFace",
@@ -126,8 +130,12 @@ export function handleEditorKeyDown(
 
   if (isHistoryLocked(ctx.transient.getState()) && hasPrimaryModifier && (lowerKey === "z" || lowerKey === "y")) {
     event.preventDefault();
-    if (zonesStaged && lowerKey === "z" && !event.shiftKey) {
-      undoZoneEdit(ctx);
+    if (lowerKey === "z" && !event.shiftKey) {
+      if (zonesStaged) {
+        undoZoneEdit(ctx);
+      } else {
+        undoZoneCorner(ctx);
+      }
     }
     return true;
   }
@@ -181,11 +189,11 @@ export function handleEditorKeyDown(
   }
 
   if (event.key === "Escape" || event.key === "Backspace" || event.key === "Delete" || event.key === "Enter") {
-    if (event.key === "Enter" && zonesStaged && isButton(event.target)) {
+    if (event.key === "Enter" && (zonesStaged || isZoneStaged(ctx.transient.getState())) && isButton(event.target)) {
       return false;
     }
     const ui = ctx.ui.getState();
-    const enterHandled = ui.activeTool === "draw" || isStaging(ctx.transient.getState());
+    const enterHandled = ui.activeTool === "draw" || ui.activeTool === "zone" || isStaging(ctx.transient.getState());
     if (event.key === "Backspace" || (event.key === "Enter" && enterHandled)) {
       event.preventDefault();
     }
@@ -208,6 +216,9 @@ export function handleEditorKeyDown(
 
   const mappedTool = SINGLE_KEY_TOOL_MAP[lowerKey];
   if (mappedTool !== undefined) {
+    if (isZoneStaged(ctx.transient.getState()) && !STAGED_ZONE_TOOLS.has(mappedTool)) {
+      return false;
+    }
     selectEditorTool(ctx, mappedTool, actions.toolController);
     return true;
   }
