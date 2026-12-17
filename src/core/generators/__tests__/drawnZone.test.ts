@@ -111,3 +111,40 @@ test("says why a zone cannot be woven", () => {
   expect(() => weave(findDrawnAreas([[square(10)]]))).toThrow(/too narrow/);
   expect(() => weave(findDrawnAreas([[square(20000)]]))).toThrow(/too many/);
 });
+
+test("arms that taper to a point stay in one piece", () => {
+  const star = [[518, 45], [597, 313], [800, 190], [694, 443], [949, 715], [568, 470], [459, 852], [438, 472], [23, 617], [391, 399], [108, 151], [450, 319]];
+  const cases = [
+    { scale: 2 },
+    { scale: 2, cellSize: 7.5 },
+    { scale: 2, drift: 10 },
+    { scale: 2, cellSize: 7.5, drift: 26, tidy: 0 },
+    // Cells about as wide as the arms, joined by a side that is bent by next to nothing or cuts an inner corner.
+    { scale: 10 / 4.6, cellSize: 9, gap: 1.6, drift: 16, tidy: 0 },
+    { scale: 10 / 4.6, cellSize: 9, gap: 3.2, drift: 40, tidy: 0 },
+    { scale: 10 / 7, cellSize: 7.5, gap: 1.6, drift: 16 },
+  ];
+  for (const { scale, ...change } of cases) {
+    const areas = findDrawnAreas([[star.map(([x, y]) => ({ x: scale * x!, y: scale * y! }))]]);
+    const { mesh, cells } = weave(areas, { ...DEFAULT_DRAWN_ZONE_OPTIONS, ...change });
+    const reached = new Set([mesh.getFaces()[0]!.id]);
+    for (const id of reached) {
+      for (const { twin } of mesh.getFaceHalfEdges(id)) {
+        const { face } = mesh.requireHalfEdge(twin);
+        if (face !== null) {
+          reached.add(face);
+        }
+      }
+    }
+    expect(reached.size).toBe(cells);
+  }
+});
+
+test("the tips of a triangle follow its corner as it moves by a little", () => {
+  const top = (k: number) => {
+    const triangle = [{ x: 350 + k, y: 130 - 3 * k }, { x: 420, y: 2070 }, { x: 65, y: 1165 }];
+    return Math.min(...weave(findDrawnAreas([[triangle]])).mesh.getVertices().map(({ y }) => y)) - (130 - 3 * k);
+  };
+  const gaps = Array.from({ length: 10 }, (_, k) => top(k));
+  expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThan(20);
+});
