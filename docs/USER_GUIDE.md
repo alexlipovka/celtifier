@@ -74,9 +74,35 @@ Open **Generate** in the inspector, pick a pattern, set its numbers and press **
 | Prime Knot | A mesh that solves to a named knot: the Hopf link and the 14 prime knots up to 7 crossings | Knot, Size |
 | Braid Frieze | A strip of braid, with walls placed on a repeating pattern | Preset, Rows, Bays, Cell R, Period, Offset |
 | Coons Patch | A grid stretched between four editable curves | Rows, Cols, Preset (Rectangle, Arch, Wave, Lens, Banner) |
-| Image | A mesh that is denser where a picture is darker | Style (Rings, Dots, Stipple), Width, Height, Detail, Invert |
+| Image | A mesh that is denser where a picture is darker | Style (Rings, Dots, Stipple, Zones), Width, Height, Detail, Invert |
 
 Coons Patch opens a staging step where you drag the boundary curves before applying. Image generates over an image layer: pick one under **Image layer**, or add a picture, which becomes a new image layer under the knot. The mesh follows the layer's position, size and rotation, so move or resize the layer and generate again. It updates live as you change its controls.
+
+#### Zones
+
+The **Zones** style of Image splits the picture into areas of similar tone and weaves each one as a knot of its own. Rows follow the outline of their zone, and cells get smaller where the picture is darker. The lightest areas and transparent parts stay empty.
+
+The small picture in the panel shows the zones, as dark as they will be woven. It follows a slider while you drag it; the knot itself is woven when you let go. That takes a second or two, and you can keep working meanwhile. Editing the knot stops the weave.
+
+| Control | Effect |
+| --- | --- |
+| Split By | **Tone** finds steps from dark to light, **Colour** finds groups of similar colour |
+| Steps | Number of tones or colours. Fewer give bigger zones |
+| Detail | More cells follow small shapes better. Zones narrower than a cell cannot be woven, so thin lines need more |
+| Brightness, Contrast | Move the limits between the zones |
+| Background Cutoff | Leaves out zones lighter than this |
+
+Under **Advanced**:
+
+| Control | Effect |
+| --- | --- |
+| Smallest Zone | Zones with fewer cells join a neighbour |
+| Zone Spacing | Space between zones, in ribbon widths |
+| Shading | How much cells inside a zone shrink where the picture is darker. At 0% each zone has one cell size |
+| Smoothness | How broad a change of tone must be for cells to follow it. Lower shows more of the picture, with more irregular cells |
+| Flow | How far cell sizes may stray from the tone so that rows bend smoothly |
+| Tidy Ends | How far a row may be extended or cut back so that it does not end inside a zone |
+| Vary Width | Makes ribbons thinner in light tones and thicker in dark ones |
 
 ### 2. Sketch a graph
 

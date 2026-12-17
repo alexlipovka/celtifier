@@ -14,6 +14,7 @@ import {
   DEFAULT_IMAGE_GENERATOR_OPTIONS,
   applyGenerator,
   applyImageGenerator,
+  switchImageStyle,
   resolveSnap,
   screenToWorld,
   validateCandidateFace,
@@ -877,6 +878,24 @@ describe("generators", () => {
     expect(applyImageGenerator(ctx, flatImage(0), DEFAULT_IMAGE_GENERATOR_OPTIONS).ok).toBe(false);
     expect(ctx.ui.getState().warningMessage).toContain("too light");
     expect(ctx.doc.getState().project).toBe(project);
+  });
+
+  test("getAppliedImageOptions fills in settings that an older project was saved without", () => {
+    const ctx = createEditorContext();
+    applyImageGenerator(ctx, flatImage(1), DEFAULT_IMAGE_GENERATOR_OPTIONS);
+    const { project } = ctx.doc.getState();
+    const { zones: _zones, ...older } = project.generator!.options!;
+    const read = (options: Record<string, unknown>) =>
+      getAppliedImageOptions({ ...project, generator: { kind: "image", options } }, flatImage(1));
+    expect(read(older)).toEqual(DEFAULT_IMAGE_GENERATOR_OPTIONS);
+    expect(read({ ...older, zones: { steps: 6 } })?.zones).toEqual({ ...DEFAULT_IMAGE_GENERATOR_OPTIONS.zones, steps: 6 });
+  });
+
+  test("switching to and from zones changes the detail only while it is at its default", () => {
+    expect(switchImageStyle({ style: "dots", detail: 40 }, "zones")).toEqual({ style: "zones", detail: 32 });
+    expect(switchImageStyle({ style: "zones", detail: 32 }, "rings")).toEqual({ style: "rings", detail: 40 });
+    expect(switchImageStyle({ style: "dots", detail: 40 }, "rings")).toEqual({ style: "rings", detail: 40 });
+    expect(switchImageStyle({ style: "dots", detail: 25 }, "zones")).toEqual({ style: "zones", detail: 25 });
   });
 
   test("getAppliedImageOptions follows undo and ignores projects from elsewhere", () => {

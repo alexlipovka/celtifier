@@ -1,8 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import {
-  DEFAULT_ZONE_OPTIONS,
-  DEFAULT_ZONE_WEAVE_OPTIONS,
-  DEFAULT_IMAGE_TONE,
   addLayerBelow,
   createDocument,
   createImageLayer,
@@ -12,16 +9,21 @@ import {
   withImageTransform,
 } from "../../../core/index.ts";
 import type { DocumentData, ImageLayer } from "../../../core/index.ts";
-import { addKnotLayer, createEditorContext, createInitialProject, createZoneGenerator, getImagePlacement } from "../../index.ts";
-import type { ReferenceImage, WovenZones, ZoneGeneratorOptions, ZoneWeaver } from "../../index.ts";
+import {
+  DEFAULT_IMAGE_GENERATOR_OPTIONS,
+  addKnotLayer,
+  createEditorContext,
+  createInitialProject,
+  createZoneGenerator,
+  getAppliedImageOptions,
+  getImagePlacement,
+} from "../../index.ts";
+import type { ImageGeneratorOptions, ReferenceImage, WovenZones, ZoneWeaver } from "../../index.ts";
 
-const OPTIONS: ZoneGeneratorOptions = {
-  ...DEFAULT_IMAGE_TONE,
-  ...DEFAULT_ZONE_OPTIONS,
-  ...DEFAULT_ZONE_WEAVE_OPTIONS,
+const OPTIONS: ImageGeneratorOptions = {
+  ...DEFAULT_IMAGE_GENERATOR_OPTIONS,
   style: "zones",
   detail: 32,
-  widthVariability: 0,
   size: 400,
 };
 
@@ -64,7 +66,6 @@ function setup() {
     weaves,
     image,
     layer,
-    withLayer,
     knotId: start.activeLayerId,
     generator: createZoneGenerator(ctx, weaver),
     addImage: () => doc().setDocument(withLayer(doc().document)),
@@ -79,17 +80,21 @@ function setup() {
 const CANCELLED = { ok: false, cancelled: true } as const;
 
 describe("zone generator", () => {
-  test("commits a finished weave as one undo step, with the layer it came with", async () => {
-    const { generator, image, withLayer, weaves, doc, faces, steps, imageLayer } = setup();
+  test("commits a finished weave as one undo step, with the options it was made with", async () => {
+    const { ctx, generator, image, addImage, weaves, doc, faces, steps, imageLayer } = setup();
+    addImage();
     const before = doc().document;
-    const done = generator.apply(image, { ...OPTIONS, size: 800 }, withLayer);
+    const options = { ...OPTIONS, size: 800, zones: { ...OPTIONS.zones, steps: 4 } };
+    const done = generator.apply(image, options);
     expect(doc().document).toBe(before);
+    expect(ctx.transient.getState().weavingImageId).toBe(image.id);
     await weaves[0]!.finish(5);
     expect(await done).toEqual({ ok: true });
-    expect([faces(), steps()]).toEqual([5, 1]);
+    expect(ctx.transient.getState().weavingImageId).toBeNull();
+    expect([faces(), steps()]).toEqual([5, 2]);
     expect(imageLayer()).toMatchObject({ width: 800, height: 600 });
     expect(getImagePlacement(doc().project)).toEqual({ imageId: image.id, width: 800, height: 600 });
-    expect(doc().project.generator?.options).toMatchObject({ style: "zones", steps: 3 });
+    expect(getAppliedImageOptions(doc().project, image)).toEqual(options);
     expect(doc().project.ribbon.ribbonWidth).toBeCloseTo((0.21 * 800) / 32, 6);
 
     doc().undo();
@@ -162,6 +167,29 @@ describe("zone generator", () => {
     expect(doc().project).toBe(other);
   });
 
+  test("lowers a detail that is too high for zones", async () => {
+    const { generator, image, addImage, weaves, doc } = setup();
+    addImage();
+    const done = generator.apply(image, { ...OPTIONS, detail: 90 });
+    await weaves[0]!.finish(2);
+    await done;
+    expect(getAppliedImageOptions(doc().project, image)?.detail).toBe(72);
+  });
+
+  test("a weave started as a drag ends wins over one that waited for it", async () => {
+    const { generator, image, addImage, weaves, doc, faces } = setup();
+    addImage();
+    const first = generator.apply(image, OPTIONS);
+    doc().beginTransaction();
+    await weaves[0]!.finish(5);
+    doc().commitTransaction();
+    const second = generator.apply(image, OPTIONS);
+    expect(await first).toEqual(CANCELLED);
+    await weaves[1]!.finish(7);
+    await second;
+    expect(faces()).toBe(7);
+  });
+
   test("waits for an open drag to end instead of undoing it", async () => {
     const { generator, image, addImage, weaves, doc, layer, faces, imageLayer, steps } = setup();
     addImage();
@@ -178,9 +206,10 @@ describe("zone generator", () => {
   });
 
   test("a failed weave shows a warning and changes nothing", async () => {
-    const { ctx, generator, image, withLayer, weaves, doc } = setup();
+    const { ctx, generator, image, addImage, weaves, doc } = setup();
+    addImage();
     const before = doc().document;
-    const done = generator.apply(image, OPTIONS, withLayer);
+    const done = generator.apply(image, OPTIONS);
     await weaves[0]!.fail("Every zone is too narrow to weave");
     expect(await done).toEqual({ ok: false, error: "Every zone is too narrow to weave" });
     expect(ctx.ui.getState().warningMessage).toBe("Every zone is too narrow to weave");

@@ -721,6 +721,32 @@
   color: var(--studio-text-muted);
 }
 
+.studio-zone-picture {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+}
+
+.studio-zone-picture svg {
+  display: block;
+  width: 100%;
+  max-height: 180px;
+  border-radius: 6px;
+  background: var(--studio-badge-bg);
+}
+
+.studio-advanced > summary {
+  padding: 4px 0;
+  font-size: 11.5px;
+  color: var(--studio-text-muted);
+  cursor: pointer;
+}
+
+.studio-advanced > .studio-section-content {
+  padding-top: 3px;
+}
+
 .studio-motif-form {
   display: flex;
   gap: 8px;

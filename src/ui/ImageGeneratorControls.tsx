@@ -8,20 +8,28 @@ import {
   getEditedKnotLayer,
   imageGridSize,
   imageWorldSize,
-  maxImageDetail,
   withImageTransform,
 } from "../core/index.ts";
-import type { DocumentData, ImageMeshStyle } from "../core/index.ts";
-import { encodeImageFile, getAppliedImageOptions, getImagePlacement, getReferenceImage } from "../editor/index.ts";
-import type { EditorContext, ImageGeneratorOptions, ReferenceImage } from "../editor/index.ts";
+import type { DocumentData } from "../core/index.ts";
+import {
+  encodeImageFile,
+  getAppliedImageOptions,
+  getImagePlacement,
+  getMaxImageDetail,
+  getReferenceImage,
+  switchImageStyle,
+} from "../editor/index.ts";
+import type { EditorContext, ImageGeneratorOptions, ImageStyle, ReferenceImage, ZoneSettings } from "../editor/index.ts";
 import { createImageLiveUpdater } from "./imageLiveUpdate.ts";
 import type { ImageLiveUpdater } from "./imageLiveUpdate.ts";
 import { CommittedNumberField, Segmented, SliderRow } from "./inspectorControls.tsx";
+import { ZoneAdvancedControls, ZoneSplitControls } from "./ZoneControls.tsx";
 
-const STYLE_OPTIONS: readonly { readonly id: ImageMeshStyle; readonly label: string }[] = [
+const STYLE_OPTIONS: readonly { readonly id: ImageStyle; readonly label: string }[] = [
   { id: "rings", label: "Rings" },
   { id: "dots", label: "Dots" },
   { id: "stipple", label: "Stipple" },
+  { id: "zones", label: "Zones" },
 ];
 
 interface ImageSlider {
@@ -87,6 +95,7 @@ export function ImageGeneratorControls({ ctx, options, setOptions, onApplied }: 
   const generator = useStore(ctx.doc, (s) => s.project.generator);
   // The pixels of a picture arrive after it is decoded.
   useStore(ctx.assets, (s) => s.assets);
+  const isWeaving = useStore(ctx.transient, (s) => s.weavingImageId !== null);
   const [chosenId, setChosenId] = useState<string | null>(null);
   const imageLayers = document.layers.filter((layer) => layer.kind === "image").toReversed();
   const generatedOverId = getImagePlacement(ctx.doc.getState().project)?.imageId ?? null;
@@ -122,6 +131,8 @@ export function ImageGeneratorControls({ ctx, options, setOptions, onApplied }: 
     }
   };
 
+  const updateZones = (zones: ZoneSettings): void => update({ zones });
+
   const shape = image ?? SQUARE;
   const world = image ?? imageWorldSize(SQUARE, options.size);
   const resize = (side: "width" | "height", length: number): void => {
@@ -140,7 +151,8 @@ export function ImageGeneratorControls({ ctx, options, setOptions, onApplied }: 
   };
 
   const raster = image?.raster ?? SQUARE;
-  const maxDetail = maxImageDetail(raster);
+  const isZones = options.style === "zones";
+  const maxDetail = getMaxImageDetail(raster, options.style);
   const detail = Math.min(options.detail, maxDetail);
   const grid = imageGridSize(raster, detail);
   const sliderTx = { start: updater.beginDrag, finish: updater.endDrag };
@@ -170,7 +182,11 @@ export function ImageGeneratorControls({ ctx, options, setOptions, onApplied }: 
       const withLayer = (doc: DocumentData): DocumentData => addLayerBelow(doc, layer, getEditedKnotLayer(doc).id);
       const source: ReferenceImage = { id: layer.id, name: layer.name, ...size, raster: loadedRaster };
       setChosenId(layer.id);
-      if (updater.generate(source, optionsRef.current, withLayer)) {
+      const isApplied = updater.generate(source, optionsRef.current, withLayer);
+      if (typeof isApplied !== "boolean") {
+        // The picture is there already; its zones follow.
+        onApplied();
+      } else if (isApplied) {
         onApplied();
       } else {
         ctx.doc.getState().setDocument(withLayer(ctx.doc.getState().document));
@@ -223,8 +239,11 @@ export function ImageGeneratorControls({ ctx, options, setOptions, onApplied }: 
         label="Style"
         options={STYLE_OPTIONS}
         value={options.style}
-        onChange={(style) => update({ style })}
+        onChange={(style) => update(switchImageStyle(options, style))}
       />
+      {isZones && (
+        <ZoneSplitControls ctx={ctx} image={image} options={options} tx={sliderTx} onChange={updateZones} />
+      )}
       <div className="studio-grid-2" title="Proportions follow the image">
         {(["width", "height"] as const).map((side) => (
           <CommittedNumberField
@@ -239,7 +258,9 @@ export function ImageGeneratorControls({ ctx, options, setOptions, onApplied }: 
       </div>
       <SliderRow
         label="Detail"
-        title={`Grid laid over the image. More cells follow it more closely, with finer ribbons; the limit is ${MAX_IMAGE_CELLS} cells, to keep editing responsive.`}
+        title={`Grid laid over the image. More cells follow it more closely, with finer ribbons.${
+          isZones ? "" : ` The limit is ${MAX_IMAGE_CELLS} cells, to keep editing responsive.`
+        }`}
         min={MIN_DETAIL}
         max={maxDetail}
         step={1}
@@ -262,18 +283,20 @@ export function ImageGeneratorControls({ ctx, options, setOptions, onApplied }: 
         <span>Invert</span>
         <input type="checkbox" checked={options.invert} onChange={(e) => update({ invert: e.target.checked })} />
       </label>
+      {isZones && <ZoneAdvancedControls zones={options.zones} tx={sliderTx} onChange={updateZones} />}
       <button
         type="button"
         className="studio-btn studio-btn-primary studio-btn-block"
-        disabled={image === null}
+        disabled={image === null || isWeaving}
+        aria-live="polite"
         title="Rebuild the mesh from the image, replacing any edits"
-        onClick={() => {
-          if (image !== null && updater.generate(image, optionsFor(image, options))) {
+        onClick={async () => {
+          if (image !== null && (await updater.generate(image, optionsFor(image, options)))) {
             onApplied();
           }
         }}
       >
-        Generate
+        {isWeaving ? "Weaving…" : "Generate"}
       </button>
     </>
   );

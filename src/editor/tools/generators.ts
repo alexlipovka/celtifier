@@ -1,5 +1,9 @@
 import {
   DEFAULT_IMAGE_TONE,
+  DEFAULT_ZONE_DETAIL,
+  DEFAULT_ZONE_OPTIONS,
+  DEFAULT_ZONE_WEAVE_OPTIONS,
+  MAX_ZONE_DETAIL,
   ZONE_RIBBON_WIDTH,
   findLayer,
   generateBraidFriezeMesh,
@@ -24,6 +28,7 @@ import type {
   HexagonalMeshOptions,
   ImageMeshOptions,
   ImageMeshStyle,
+  ImageRaster,
   MatrixMeshOptions,
   PerspectiveMeshOptions,
   PolarRingMeshOptions,
@@ -35,6 +40,8 @@ import type {
   RibbonStrokeStyle,
   TriangularMeshOptions,
   Vec2,
+  ZoneOptions,
+  ZoneWeaveOptions,
 } from "../../core/index.ts";
 import { fail } from "../actionResult.ts";
 import type { EditorContext } from "../index.ts";
@@ -247,49 +254,82 @@ export function stageGenerator<K extends GeneratorKind>(
   }
 }
 
-export interface ImageGeneratorOptions extends Required<Omit<ImageMeshOptions, "width" | "height" | "draft">> {
+/** `zones` weaves areas of similar tone or colour one by one, in the background; the others dither the whole image. */
+export type ImageStyle = ImageMeshStyle | "zones";
+
+/** What only the `zones` style uses. */
+export interface ZoneSettings extends Required<ZoneOptions>, Required<ZoneWeaveOptions> {
+  readonly widthVariability: number;
+}
+
+export const DEFAULT_ZONE_SETTINGS: ZoneSettings = {
+  ...DEFAULT_ZONE_OPTIONS,
+  ...DEFAULT_ZONE_WEAVE_OPTIONS,
+  widthVariability: 0,
+};
+
+export interface ImageGeneratorOptions
+  extends Required<Omit<ImageMeshOptions, "width" | "height" | "draft" | "style">> {
+  readonly style: ImageStyle;
   /** World length of the image's longer side. */
   readonly size: number;
+  readonly zones: ZoneSettings;
 }
+
+const DEFAULT_DITHER_DETAIL = 40;
 
 export const DEFAULT_IMAGE_GENERATOR_OPTIONS: ImageGeneratorOptions = {
   style: "dots",
-  detail: 40,
+  detail: DEFAULT_DITHER_DETAIL,
   /** Fits the default ribbon width at the default style and detail. */
   size: 2600,
   ...DEFAULT_IMAGE_TONE,
+  zones: DEFAULT_ZONE_SETTINGS,
 };
+
+function getDefaultImageDetail(style: ImageStyle): number {
+  return style === "zones" ? DEFAULT_ZONE_DETAIL : DEFAULT_DITHER_DETAIL;
+}
+
+/** What to change for another style. A detail still at the old style's default becomes the new one's. */
+export function switchImageStyle(
+  { style: from, detail }: Pick<ImageGeneratorOptions, "style" | "detail">,
+  style: ImageStyle,
+): Pick<ImageGeneratorOptions, "style" | "detail"> {
+  return { style, detail: detail === getDefaultImageDetail(from) ? getDefaultImageDetail(style) : detail };
+}
+
+export function getMaxImageDetail(image: Pick<ImageRaster, "width" | "height">, style: ImageStyle): number {
+  return style === "zones" ? MAX_ZONE_DETAIL : maxImageDetail(image);
+}
 
 /** Options the open project was generated with, or null when it did not come from `image`. */
 export function getAppliedImageOptions(project: ProjectData, image: ReferenceImage | null): ImageGeneratorOptions | null {
   if (image === null || getImagePlacement(project)?.imageId !== image.id) {
     return null;
   }
-  const { imageId: _id, width: _width, height: _height, ...options } = project.generator!.options!;
-  return options as unknown as ImageGeneratorOptions;
+  const { imageId: _id, width: _width, height: _height, zones, ...options } = project.generator!.options!;
+  return {
+    ...DEFAULT_IMAGE_GENERATOR_OPTIONS,
+    ...options,
+    zones: { ...DEFAULT_ZONE_SETTINGS, ...(zones as Partial<ZoneSettings> | undefined) },
+  };
 }
 
 /** Cell size in ribbon widths: narrower cells clog the dark areas, wider ones look wiry. */
-const CELL_SIZE_IN_RIBBON_WIDTHS: Record<ImageMeshStyle | "zones", number> = {
+const CELL_SIZE_IN_RIBBON_WIDTHS: Record<ImageStyle, number> = {
   rings: 5,
   dots: 6.5,
   stipple: 6.5,
   zones: 1 / ZONE_RIBBON_WIDTH,
 };
 
-/** What the ribbon width of a mesh generated from an image depends on. */
-interface ImageMeshScale {
-  readonly size: number;
-  readonly detail: number;
-  readonly style: ImageMeshStyle | "zones";
-}
-
-function fittingRibbonWidth({ size, detail, style }: ImageMeshScale): number {
+function fittingRibbonWidth({ size, detail, style }: Pick<ImageGeneratorOptions, "size" | "detail" | "style">): number {
   return size / detail / CELL_SIZE_IN_RIBBON_WIDTHS[style];
 }
 
 /** Scale that fits the ribbon to the new cells, keeping any adjustment made since the last image mesh. */
-function imageRibbonScale(project: ProjectData, options: ImageMeshScale): number {
+function imageRibbonScale(project: ProjectData, options: ImageGeneratorOptions): number {
   const placement = getImagePlacement(project);
   const { detail, style } = (project.generator?.options ?? {}) as unknown as ImageGeneratorOptions;
   const previous =
@@ -310,8 +350,7 @@ export interface ApplyImageOptions {
 
 export interface ImageMeshCommit extends Pick<ApplyImageOptions, "live" | "prepare"> {
   readonly image: ReferenceImage;
-  /** Saved with the mesh in full, not only the part named here. */
-  readonly options: ImageMeshScale;
+  readonly options: ImageGeneratorOptions;
   /** The knot layer that gets the mesh; the one being edited when left out. */
   readonly layerId?: string;
   /** Build the mesh at this size, with its middle at the origin. */
@@ -349,13 +388,20 @@ export function commitImageMesh(
   );
 }
 
-/** Build a mesh over `image` and commit it to the knot layer being edited, as `commitImageMesh` does. */
+/**
+ * Dither `image` into a mesh and commit it to the knot layer being edited, as `commitImageMesh` does. The `zones` style
+ * takes too long for this; `getZoneGenerator` weaves it in the background.
+ */
 export function applyImageGenerator(
   ctx: EditorContext,
   image: ReferenceImage,
   requested: ImageGeneratorOptions,
   { live, draft = false, prepare }: ApplyImageOptions = {},
 ): ApplyGeneratorResult {
+  const { style } = requested;
+  if (style === "zones") {
+    throw new Error("The zones style cannot be applied at once");
+  }
   // A detail set for one image can be too high for another of different proportions.
   const options = { ...requested, detail: Math.min(requested.detail, maxImageDetail(image.raster)) };
   return commitImageMesh(ctx, {
@@ -363,6 +409,6 @@ export function applyImageGenerator(
     options,
     live,
     prepare,
-    build: (world) => generateImageMesh(image.raster, { ...options, ...world, draft }),
+    build: (world) => generateImageMesh(image.raster, { ...options, ...world, style, draft }),
   });
 }

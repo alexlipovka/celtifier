@@ -127,6 +127,12 @@ describe("zone weaver", () => {
     );
   });
 
+  test("prepares a picture once for callers that ask at the same time", async () => {
+    const { weaver, kinds } = setupWeaver();
+    await Promise.all([weaver.plan(image, OPTIONS), weaver.plan(image, OPTIONS)]);
+    expect(kinds()).toEqual(["plan", "plan", "prepare"]);
+  });
+
   test("works out again only what a change touches", async () => {
     const { weaver, kinds } = setupWeaver();
     await weaver.weave(image, OPTIONS);

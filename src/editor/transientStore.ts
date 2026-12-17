@@ -224,6 +224,8 @@ export interface TransientStoreState extends HoverState {
   readonly symmetryGizmoDrag: SymmetryGizmoDragState | null;
   readonly toolDrag: ToolDragState | null;
   readonly widthPinch: WidthPinchState | null;
+  /** The image layer whose zones are being woven in the background. */
+  readonly weavingImageId: string | null;
   setCamera: (camera: CameraState) => void;
   setViewportSize: (viewportSize: ViewportSize) => void;
   setPointer: (pointerScreen: Vec2 | null, pointerWorld: Vec2 | null) => void;
@@ -248,6 +250,7 @@ export interface TransientStoreState extends HoverState {
   setSymmetryGizmoDrag: (symmetryGizmoDrag: SymmetryGizmoDragState | null) => void;
   setToolDrag: (toolDrag: ToolDragState | null) => void;
   setWidthPinch: (widthPinch: WidthPinchState | null) => void;
+  setWeavingImageId: (weavingImageId: string | null) => void;
   resetTransientInteractions: () => void;
 }
 
@@ -331,6 +334,7 @@ export function createTransientStore() {
     symmetryGizmoDrag: null,
     toolDrag: null,
     widthPinch: null,
+    weavingImageId: null,
 
     setCamera: (camera) => set({ camera: assertValidCamera(camera) }),
     setViewportSize: (viewportSize) => set({ viewportSize }),
@@ -357,6 +361,7 @@ export function createTransientStore() {
     setSymmetryGizmoDrag: (symmetryGizmoDrag) => set({ symmetryGizmoDrag }),
     setToolDrag: (toolDrag) => set({ toolDrag }),
     setWidthPinch: (widthPinch) => set({ widthPinch }),
+    setWeavingImageId: (weavingImageId) => set({ weavingImageId }),
     resetTransientInteractions: () =>
       set({
         ...NO_HOVER,

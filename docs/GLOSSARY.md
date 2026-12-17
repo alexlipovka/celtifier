@@ -19,6 +19,7 @@ Terms as the app uses them, with the name used in the code and in the papers whe
 | **Seam** | An edge where a stamped piece was welded to the mesh. Starts as a wall |
 | **Door** | A seam that has been opened, so strands pass between the pieces |
 | **Generator** | A procedure that builds a whole mesh from a few numbers |
+| **Zone** | An area of similar tone or colour in a picture, woven as a knot of its own by the *Zones* style of the Image generator (`PictureZones`) |
 | **Subdivision** | Catmull-Clark refinement: every face becomes quads |
 | **Coons patch** | A grid stretched between four boundary curves |
 

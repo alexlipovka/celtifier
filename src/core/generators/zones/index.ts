@@ -7,7 +7,7 @@ export {
 } from "./findZones.ts";
 export type { PictureZones, ZoneEdit, ZoneOptions, ZoneSplit } from "./findZones.ts";
 export { traceZone } from "./outline.ts";
-export { prepareZonePicture } from "./picture.ts";
+export { PIXELS_PER_CELL as ZONE_PIXELS_PER_CELL, prepareZonePicture } from "./picture.ts";
 export type { ZonePicture } from "./picture.ts";
 export { weaveZone } from "./weaveZone.ts";
 export type { ZoneCells, ZoneJob } from "./weaveZone.ts";

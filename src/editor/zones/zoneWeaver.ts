@@ -35,7 +35,7 @@ function estimateWork({ loops, size }: ZoneJob): number {
 
 /** Create a weaver that builds zones side by side and reuses the ones that did not change. */
 export function createZoneWeaver(pool: ZoneTaskPool = createZoneTaskPool()): ZoneWeaver {
-  let prepared: { readonly image: ImageRaster; readonly detail: number; readonly picture: ZonePicture } | null = null;
+  let prepared: { readonly image: ImageRaster; readonly detail: number; readonly picture: Promise<ZonePicture> } | null = null;
   const woven = new Map<string, ZoneCells>();
 
   const remember = (key: string, cells: ZoneCells): void => {
@@ -46,12 +46,24 @@ export function createZoneWeaver(pool: ZoneTaskPool = createZoneTaskPool()): Zon
     }
   };
 
+  /** Not cancellable, as several callers can wait for the same picture. */
+  const prepare = (image: ImageRaster, detail: number): Promise<ZonePicture> => {
+    if (prepared?.image !== image || prepared.detail !== detail) {
+      const own = { image, detail, picture: pool.run({ kind: "prepare", image, detail }) };
+      prepared = own;
+      own.picture.catch(() => {
+        if (prepared === own) {
+          prepared = null;
+        }
+      });
+    }
+    return prepared.picture;
+  };
+
   const plan: ZoneWeaver["plan"] = async (image, options, signal) => {
     const detail = assertZoneDetail(options.detail ?? DEFAULT_ZONE_DETAIL);
-    if (prepared?.image !== image || prepared.detail !== detail) {
-      prepared = { image, detail, picture: await pool.run({ kind: "prepare", image, detail }, signal) };
-    }
-    return pool.run({ kind: "plan", image, picture: prepared.picture, options }, signal);
+    const picture = await prepare(image, detail);
+    return pool.run({ kind: "plan", image, picture, options }, signal);
   };
 
   const weave: ZoneWeaver["weave"] = async (image, options, signal) => {
