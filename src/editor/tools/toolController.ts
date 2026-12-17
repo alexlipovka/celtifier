@@ -55,6 +55,15 @@ import {
 } from "./symmetryGizmo.ts";
 import { pickLinkEdge } from "./strandLinks.ts";
 import { IMAGE_GRIP_PICK_RADIUS_PX, ImageTransformTool } from "./imageTransform.ts";
+import {
+  applyZoneStaging,
+  cancelZoneStaging,
+  clearZoneHover,
+  toggleZoneMerging,
+  undoZoneEdit,
+  zoneClick,
+  zonePointerMove,
+} from "./zoneStaging.ts";
 import { TURN_HANDLE_PICK_RADIUS_PX, TurnAdjustTool } from "./turnAdjust.ts";
 import type { TurnPointerOptions } from "./turnAdjust.ts";
 import {
@@ -364,6 +373,8 @@ export class EditorToolController {
   private pendingStrandClick: PendingStrandClick | null = null;
   private groupDrag: GroupDrag | null = null;
   private linkPressed = false;
+  /** Where a press started while zones are edited; null once it has become a drag. */
+  private zonePress: Vec2 | null = null;
   private readonly turnAdjust: TurnAdjustTool;
   private readonly imageTransform: ImageTransformTool;
 
@@ -429,7 +440,7 @@ export class EditorToolController {
     }
   }
 
-  /** Pointer handlers of the active tool; a staged Coons Patch or stamp takes every pointer event. */
+  /** Pointer handlers of the active tool; anything staged takes every pointer event. */
   private activeHandler(): ToolPointerHandler {
     if (this.ctx.transient.getState().stampDraft !== null) {
       return {
@@ -445,6 +456,29 @@ export class EditorToolController {
           coonsPointerDown(this.ctx, screenPt, pickRadiusPx(COONS_HANDLE_PICK_RADIUS_PX, modifiers)),
         move: (_screenPt, worldPt) => coonsPointerMove(this.ctx, worldPt),
         up: () => coonsPointerUp(this.ctx),
+      };
+    }
+    if (this.ctx.transient.getState().zoneDraft !== null) {
+      return {
+        down: (screenPt, worldPt) => {
+          this.zonePress = screenPt;
+          zonePointerMove(this.ctx, worldPt);
+        },
+        move: (screenPt, worldPt) => {
+          if (this.zonePress !== null && dist(this.zonePress, screenPt) > CLICK_DRAG_THRESHOLD_PX) {
+            this.zonePress = null;
+          }
+          zonePointerMove(this.ctx, worldPt);
+        },
+        up: (_screenPt, worldPt, modifiers) => {
+          if (this.zonePress !== null) {
+            this.zonePress = null;
+            zoneClick(this.ctx, worldPt);
+          }
+          if (isDirectInput(modifiers.pointerType)) {
+            clearZoneHover(this.ctx);
+          }
+        },
       };
     }
     if (this.imageTransform.activeImage() !== null) {
@@ -555,9 +589,15 @@ export class EditorToolController {
     };
   }
 
-  /** Step the document history; while a face is being drawn, undo takes back its last corner and redo does nothing. */
+  /**
+   * Step the document history. While a face is being drawn or zones are edited, undo takes back the last corner or edit
+   * and redo does nothing.
+   */
   onHistoryTap(direction: "undo" | "redo"): void {
     const transient = this.ctx.transient.getState();
+    if (transient.zoneDraft !== null && direction === "undo") {
+      undoZoneEdit(this.ctx);
+    }
     if (isHistoryLocked(transient)) {
       return;
     }
@@ -579,6 +619,24 @@ export class EditorToolController {
         cancelCoonsStaging(this.ctx);
       } else if (key === "Enter") {
         applyCoonsStaging(this.ctx);
+      }
+      return;
+    }
+
+    if (transient.zoneDraft !== null) {
+      switch (key) {
+        case "Escape":
+          cancelZoneStaging(this.ctx);
+          break;
+        case "Enter":
+          void applyZoneStaging(this.ctx);
+          break;
+        case "Backspace":
+          undoZoneEdit(this.ctx);
+          break;
+        case "m":
+          toggleZoneMerging(this.ctx);
+          break;
       }
       return;
     }
@@ -688,7 +746,8 @@ export class EditorToolController {
     this.imageTransform.cancel();
     this.groupDrag = null;
     const transient = this.ctx.transient.getState();
-    const { coonsDraft, stampDraft } = transient;
+    this.zonePress = null;
+    const { coonsDraft, stampDraft, zoneDraft } = transient;
     transient.resetTransientInteractions();
     // Only Escape, Cancel or Apply end staging.
     if (coonsDraft !== null) {
@@ -696,6 +755,10 @@ export class EditorToolController {
     }
     if (stampDraft !== null) {
       transient.setStampDraft({ ...stampDraft, placement: stampDraft.drag?.start ?? stampDraft.placement, drag: null });
+    }
+    if (zoneDraft !== null) {
+      transient.setZoneDraft(zoneDraft);
+      clearZoneHover(this.ctx);
     }
     this.ctx.ui.getState().clearWarning();
   }
@@ -1196,7 +1259,7 @@ export class EditorToolController {
     this.ctx.ui.getState().clearWarning();
   }
 
-  /** Active symmetry, suspended (`off`) while a Coons Patch or stamp is being staged. */
+  /** Active symmetry, suspended (`off`) while something is being staged. */
   private hoverLinkEdge(worldPt: Vec2, modifiers: PointerModifiers): string | null {
     const { mesh } = this.ctx.doc.getState().getDerived();
     const transient = this.ctx.transient.getState();

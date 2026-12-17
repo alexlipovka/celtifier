@@ -1,8 +1,27 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { KeyboardEvent } from "react";
 import { MAX_ZONE_STEPS, MIN_ZONE_STEPS, ZONE_FILLS, ZONE_PIXELS_PER_CELL, ZONE_TONES, getZoneTones } from "../core/index.ts";
 import type { ZoneFill, ZoneSplit, ZoneTone } from "../core/index.ts";
-import { getZoneGenerator } from "../editor/index.ts";
-import type { EditorContext, ImageGeneratorOptions, ReferenceImage, ZonePlan, ZoneSettings } from "../editor/index.ts";
+import {
+  applyZoneStaging,
+  canMergeInto,
+  canUndoZoneEdit,
+  cancelZoneStaging,
+  clearZoneEdits,
+  getZoneGenerator,
+  getZoneOutlines,
+  pressZone,
+  toggleZoneMerging,
+  undoZoneEdit,
+} from "../editor/index.ts";
+import type {
+  EditorContext,
+  ImageGeneratorOptions,
+  ReferenceImage,
+  ZoneDraftState,
+  ZonePlan,
+  ZoneSettings,
+} from "../editor/index.ts";
 import { Segmented, SliderRow } from "./inspectorControls.tsx";
 import type { SliderTransaction } from "./inspectorControls.tsx";
 
@@ -147,7 +166,7 @@ function ZonePicture({ plan, shape }: { readonly plan: ZonePlan | null; readonly
       grey: Math.round(255 * (1 - coverage[i]!)),
     }));
   }, [plan]);
-  const count = `${shapes.length} ${shapes.length === 1 ? "zone" : "zones"}`;
+  const count = formatZoneCount(shapes.length);
   // Before the zones are known, a picture of the same shape keeps their place.
   const { width, height } = plan
     ? { width: plan.zones.width / ZONE_PIXELS_PER_CELL, height: plan.zones.height / ZONE_PIXELS_PER_CELL }
@@ -171,6 +190,10 @@ function ZonePicture({ plan, shape }: { readonly plan: ZonePlan | null; readonly
   );
 }
 
+function formatZoneCount(count: number): string {
+  return `${count} ${count === 1 ? "zone" : "zones"}`;
+}
+
 function describeNoZones({ zones }: ZonePlan): string {
   return zones.tone.ink.some((ink) => ink > 0)
     ? "Nothing wide and dark enough to weave; more Detail helps thin lines"
@@ -185,11 +208,28 @@ interface ZoneControlsProps {
   readonly onChange: (zones: ZoneSettings) => void;
 }
 
+interface ZoneSplitControlsProps extends ZoneControlsProps {
+  /** Start editing zones by hand; null while that is not possible. */
+  readonly onEdit: (() => void) | null;
+}
+
 /** How the picture is split, with a small view of the result. */
-export function ZoneSplitControls({ plan, image, zones, tx, onChange }: ZoneControlsProps) {
+export function ZoneSplitControls({ plan, image, zones, tx, onChange, onEdit }: ZoneSplitControlsProps) {
+  const edits = zones.edits.length;
   return (
     <>
       {image !== null && <ZonePicture plan={plan} shape={image.raster} />}
+      {image !== null && (
+        <button
+          type="button"
+          className="studio-btn studio-btn-subtle studio-btn-block"
+          title="Hide, show or merge zones by clicking them"
+          disabled={onEdit === null}
+          onClick={onEdit ?? undefined}
+        >
+          {edits === 0 ? "Edit Zones…" : `Edit Zones… (${edits} ${edits === 1 ? "edit" : "edits"})`}
+        </button>
+      )}
       <Segmented
         label="Split By"
         options={SPLIT_OPTIONS}
@@ -207,6 +247,128 @@ export function ZoneSplitControls({ plan, image, zones, tx, onChange }: ZoneCont
         tx={tx}
         onChange={(steps) => onChange({ ...zones, steps })}
       />
+    </>
+  );
+}
+
+const stopHere = (e: KeyboardEvent): void => {
+  // Space would pan the canvas, and Enter would finish editing.
+  e.preventDefault();
+  e.stopPropagation();
+};
+
+/** Every zone of the picture as a button, for hiding, showing and merging them without the canvas. */
+function ZoneButtons({ ctx, draft }: { readonly ctx: EditorContext; readonly draft: ZoneDraftState }) {
+  const { zones, isMerging, pickedZone, hoveredZone } = draft;
+  const paths = useMemo(
+    () =>
+      getZoneOutlines(zones).map((loops) =>
+        loops.map((loop) => `M${loop.map((p) => `${(p.x * zones.width).toFixed(1)} ${(p.y * zones.height).toFixed(1)}`).join("L")}Z`).join(""),
+      ),
+    [zones],
+  );
+  return (
+    <svg viewBox={`0 0 ${zones.width} ${zones.height}`} role="group" aria-label="Zones of the picture">
+      <rect width="100%" height="100%" fill="#fff" />
+      {paths.map((d, zone) => {
+        if (zones.transparent[zone]) {
+          return null;
+        }
+        const isWoven = zones.woven[zone]!;
+        const grey = Math.round(255 * (1 - zones.coverage[zone]!));
+        const classes = [
+          "studio-zone",
+          isWoven ? "" : "is-empty",
+          zone === pickedZone ? "is-picked" : canMergeInto(draft, zone) ? "is-target" : "",
+          zone === hoveredZone ? "is-hovered" : "",
+        ];
+        return (
+          <path
+            key={zone}
+            d={d}
+            className={classes.filter(Boolean).join(" ")}
+            fill={isWoven ? `rgb(${grey},${grey},${grey})` : "#fff"}
+            fillRule="evenodd"
+            role="button"
+            tabIndex={0}
+            aria-pressed={isMerging ? zone === pickedZone : isWoven}
+            aria-label={`Zone ${zone + 1}, ${isWoven ? "woven" : "empty"}${canMergeInto(draft, zone) ? ", can be merged into" : ""}`}
+            onClick={() => pressZone(ctx, zone)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                stopHere(e);
+                pressZone(ctx, zone);
+              }
+            }}
+          />
+        );
+      })}
+    </svg>
+  );
+}
+
+interface ZoneStagingControlsProps {
+  readonly ctx: EditorContext;
+  readonly draft: ZoneDraftState;
+  readonly onApplied: () => void;
+}
+
+/** Shown instead of the generator's settings while zones are edited by hand. */
+export function ZoneStagingControls({ ctx, draft, onApplied }: ZoneStagingControlsProps) {
+  const { edits, isMerging, pickedZone, zones } = draft;
+  const woven = zones.woven.filter(Boolean).length;
+  return (
+    <>
+      <figure className="studio-zone-picture">
+        <ZoneButtons ctx={ctx} draft={draft} />
+        <figcaption className="studio-note" aria-live="polite">
+          {isMerging
+            ? pickedZone === null
+              ? "Pick the zone to merge"
+              : "Pick a highlighted zone to merge it into"
+            : `${formatZoneCount(woven)} to weave. Click zones here or on the canvas to hide or show them`}
+        </figcaption>
+      </figure>
+      <button
+        type="button"
+        className={`studio-btn studio-btn-subtle studio-btn-block${isMerging ? " is-active" : ""}`}
+        aria-pressed={isMerging}
+        onClick={() => toggleZoneMerging(ctx)}
+      >
+        Merge Zones
+      </button>
+      <div className="studio-grid-2">
+        <button
+          type="button"
+          className="studio-btn studio-btn-subtle"
+          disabled={!canUndoZoneEdit(draft)}
+          onClick={() => undoZoneEdit(ctx)}
+        >
+          Undo Edit
+        </button>
+        <button
+          type="button"
+          className="studio-btn studio-btn-subtle"
+          disabled={edits.length === 0}
+          onClick={() => clearZoneEdits(ctx)}
+        >
+          Clear All
+        </button>
+        <button
+          type="button"
+          className="studio-btn studio-btn-primary"
+          onClick={async () => {
+            if ((await applyZoneStaging(ctx)).ok) {
+              onApplied();
+            }
+          }}
+        >
+          Done
+        </button>
+        <button type="button" className="studio-btn studio-btn-subtle" onClick={() => cancelZoneStaging(ctx)}>
+          Cancel
+        </button>
+      </div>
     </>
   );
 }

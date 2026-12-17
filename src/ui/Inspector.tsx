@@ -71,6 +71,7 @@ export interface GeneratorControlsProps {
 
 export function GeneratorControls({ ctx, fitToView = () => {} }: GeneratorControlsProps) {
   const coonsStaging = useStore(ctx.transient, (s) => s.coonsDraft !== null);
+  const zoneStaging = useStore(ctx.transient, (s) => s.zoneDraft !== null);
   const {
     pattern: generatorKind,
     options: genOptions,
@@ -124,7 +125,7 @@ export function GeneratorControls({ ctx, fitToView = () => {} }: GeneratorContro
             <select
               className="studio-select"
               value={generatorKind}
-              disabled={coonsStaging}
+              disabled={coonsStaging || zoneStaging}
               onChange={(e) => setGeneratorSettings({ pattern: e.target.value as PatternKind })}
             >
               {PATTERN_KINDS.map((g) => (

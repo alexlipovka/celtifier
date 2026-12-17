@@ -5,12 +5,17 @@ import type {
   CoonsPatchPreset,
   CrossingChirality,
   EdgeState,
+  ImageRaster,
+  PictureZones,
   ProjectData,
   RibbonPinch,
   StampPlacement,
   Vec2,
   VertexPair,
+  ZoneEdit,
+  ZonePicture,
 } from "../core/index.ts";
+import type { ImageGeneratorOptions } from "./tools/generators.ts";
 import type { PaintTarget } from "./uiStore.ts";
 
 export interface CameraState {
@@ -106,13 +111,29 @@ export interface StampDraftState {
 }
 
 /** Whether something is staged on canvas, taking every pointer event and the staging keys. */
-export function isStaging(transient: Pick<TransientStoreState, "coonsDraft" | "stampDraft">): boolean {
-  return transient.coonsDraft !== null || transient.stampDraft !== null;
+export function isStaging(transient: Pick<TransientStoreState, "coonsDraft" | "stampDraft" | "zoneDraft">): boolean {
+  return transient.coonsDraft !== null || transient.stampDraft !== null || transient.zoneDraft !== null;
 }
 
-/** Whether undo and redo are off: they would change the document under a staged stamp. */
-export function isHistoryLocked(transient: Pick<TransientStoreState, "stampDraft">): boolean {
-  return transient.stampDraft !== null;
+/** Whether undo and redo of the document are off: they would change it under a staged stamp or the zones being edited. */
+export function isHistoryLocked(transient: Pick<TransientStoreState, "stampDraft" | "zoneDraft">): boolean {
+  return transient.stampDraft !== null || transient.zoneDraft !== null;
+}
+
+/** Zones of an image layer while they are hidden, shown and merged by hand. */
+export interface ZoneDraftState {
+  readonly imageId: string;
+  readonly raster: ImageRaster;
+  readonly picture: ZonePicture;
+  /** The generator's settings, with the edits from before. */
+  readonly options: ImageGeneratorOptions;
+  readonly edits: readonly ZoneEdit[];
+  /** The picture split with `edits` applied. */
+  readonly zones: PictureZones;
+  readonly hoveredZone: number | null;
+  readonly isMerging: boolean;
+  /** The zone to merge into the next one pressed. */
+  readonly pickedZone: number | null;
 }
 
 /** Face Extrude preview: quad `[v0, v1, p1, p0]` pulled off boundary edge `edgeId`. */
@@ -218,6 +239,7 @@ export interface TransientStoreState extends HoverState {
   readonly spacePanning: boolean;
   readonly coonsDraft: CoonsDraftState | null;
   readonly stampDraft: StampDraftState | null;
+  readonly zoneDraft: ZoneDraftState | null;
   readonly extrudeDraft: ExtrudeDraftState | null;
   /** The edge picked first in Link mode, waiting for the second. */
   readonly linkStart: VertexPair | null;
@@ -245,6 +267,7 @@ export interface TransientStoreState extends HoverState {
   setSpacePanning: (spacePanning: boolean) => void;
   setCoonsDraft: (coonsDraft: CoonsDraftState | null) => void;
   setStampDraft: (stampDraft: StampDraftState | null) => void;
+  setZoneDraft: (zoneDraft: ZoneDraftState | null) => void;
   setExtrudeDraft: (extrudeDraft: ExtrudeDraftState | null) => void;
   setLinkStart: (linkStart: VertexPair | null) => void;
   setSymmetryGizmoDrag: (symmetryGizmoDrag: SymmetryGizmoDragState | null) => void;
@@ -329,6 +352,7 @@ export function createTransientStore() {
     spacePanning: false,
     coonsDraft: null,
     stampDraft: null,
+    zoneDraft: null,
     extrudeDraft: null,
     linkStart: null,
     symmetryGizmoDrag: null,
@@ -356,6 +380,7 @@ export function createTransientStore() {
     setSpacePanning: (spacePanning) => set({ spacePanning }),
     setCoonsDraft: (coonsDraft) => set({ coonsDraft }),
     setStampDraft: (stampDraft) => set({ stampDraft }),
+    setZoneDraft: (zoneDraft) => set({ zoneDraft }),
     setExtrudeDraft: (extrudeDraft) => set({ extrudeDraft }),
     setLinkStart: (linkStart) => set({ linkStart }),
     setSymmetryGizmoDrag: (symmetryGizmoDrag) => set({ symmetryGizmoDrag }),
@@ -375,6 +400,7 @@ export function createTransientStore() {
         spacePanning: false,
         coonsDraft: null,
         stampDraft: null,
+        zoneDraft: null,
         extrudeDraft: null,
         linkStart: null,
         symmetryGizmoDrag: null,

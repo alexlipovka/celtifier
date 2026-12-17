@@ -1,3 +1,4 @@
+import { canUndoZoneEdit } from "../editor/index.ts";
 import type { EditorToolController, TransientStoreState, UiStoreState } from "../editor/index.ts";
 
 export type ActionStripActionId =
@@ -10,6 +11,10 @@ export type ActionStripActionId =
   | "flipStamp"
   | "applyStamp"
   | "cancelStamp"
+  | "mergeZones"
+  | "undoZoneEdit"
+  | "applyZones"
+  | "cancelZones"
   | "unpin"
   | "deleteSelection"
   | "deselect";
@@ -28,6 +33,9 @@ export interface ActionStripState {
   readonly hasPinnedStrand: boolean;
   readonly hasCoonsDraft: boolean;
   readonly hasStampDraft: boolean;
+  readonly hasZoneDraft: boolean;
+  readonly isMergingZones: boolean;
+  readonly canUndoZoneEdit: boolean;
   readonly drawPointCount: number;
   readonly hasSelection: boolean;
 }
@@ -36,7 +44,7 @@ const MIN_POLYGON_POINTS = 3;
 
 export function readActionStripState(
   ui: Pick<UiStoreState, "viewMode" | "activeTool" | "drawMode" | "pinnedStrandId">,
-  transient: Pick<TransientStoreState, "coonsDraft" | "stampDraft" | "drawDraft" | "selectedVertexIds">,
+  transient: Pick<TransientStoreState, "coonsDraft" | "stampDraft" | "zoneDraft" | "drawDraft" | "selectedVertexIds">,
 ): ActionStripState {
   return {
     viewMode: ui.viewMode,
@@ -45,6 +53,9 @@ export function readActionStripState(
     hasPinnedStrand: ui.pinnedStrandId !== null,
     hasCoonsDraft: transient.coonsDraft !== null,
     hasStampDraft: transient.stampDraft !== null,
+    hasZoneDraft: transient.zoneDraft !== null,
+    isMergingZones: transient.zoneDraft?.isMerging ?? false,
+    canUndoZoneEdit: transient.zoneDraft !== null && canUndoZoneEdit(transient.zoneDraft),
     drawPointCount: transient.drawDraft.points.length,
     hasSelection: transient.selectedVertexIds.length > 0,
   };
@@ -67,6 +78,14 @@ export function resolveActionStrip(state: ActionStripState): readonly ActionStri
       { id: "flipStamp", label: "Flip", enabled: true },
       { id: "applyStamp", label: "Apply", enabled: true },
       { id: "cancelStamp", label: "Cancel", enabled: true },
+    ];
+  }
+  if (state.hasZoneDraft) {
+    return [
+      { id: "mergeZones", label: state.isMergingZones ? "Stop merging" : "Merge", enabled: true },
+      { id: "undoZoneEdit", label: "Undo", enabled: state.canUndoZoneEdit },
+      { id: "applyZones", label: "Done", enabled: true },
+      { id: "cancelZones", label: "Cancel", enabled: true },
     ];
   }
   if (state.activeTool === "draw" && state.drawMode === "polygon" && state.drawPointCount > 0) {
@@ -98,6 +117,10 @@ const ACTION_KEYS: Readonly<Record<ActionStripActionId, string>> = {
   flipStamp: "f",
   applyStamp: "Enter",
   cancelStamp: "Escape",
+  mergeZones: "m",
+  undoZoneEdit: "Backspace",
+  applyZones: "Enter",
+  cancelZones: "Escape",
   unpin: "Escape",
   deleteSelection: "Delete",
   deselect: "Escape",

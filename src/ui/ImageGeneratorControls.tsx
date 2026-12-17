@@ -17,13 +17,14 @@ import {
   getImagePlacement,
   getMaxImageDetail,
   getReferenceImage,
+  startZoneStaging,
   switchImageStyle,
 } from "../editor/index.ts";
 import type { EditorContext, ImageGeneratorOptions, ImageStyle, ReferenceImage, ZoneSettings } from "../editor/index.ts";
 import { createImageLiveUpdater } from "./imageLiveUpdate.ts";
 import type { ImageLiveUpdater } from "./imageLiveUpdate.ts";
 import { CommittedNumberField, Segmented, SliderRow } from "./inspectorControls.tsx";
-import { ZoneAdvancedControls, ZoneFillControls, ZoneSplitControls, useZonePlan } from "./ZoneControls.tsx";
+import { ZoneAdvancedControls, ZoneFillControls, ZoneSplitControls, ZoneStagingControls, useZonePlan } from "./ZoneControls.tsx";
 
 const STYLE_OPTIONS: readonly { readonly id: ImageStyle; readonly label: string }[] = [
   { id: "rings", label: "Rings" },
@@ -52,6 +53,10 @@ const SLIDERS: readonly ImageSlider[] = [
   { key: "contrast", label: "Contrast", min: 0.25, max: 3, step: 0.05, decimals: 2 },
   { key: "background", label: "Background Cutoff", min: 0, max: 0.6, step: 0.01, decimals: 2 },
 ];
+
+function withoutZoneEdits(options: ImageGeneratorOptions): ImageGeneratorOptions {
+  return { ...options, zones: { ...options.zones, edits: [] } };
+}
 
 /** Ends the drag on release anywhere on the page, since the pointer may leave the slider. */
 function useImageLiveUpdater(ctx: EditorContext): ImageLiveUpdater {
@@ -96,6 +101,7 @@ export function ImageGeneratorControls({ ctx, options, setOptions, onApplied }: 
   // The pixels of a picture arrive after it is decoded.
   useStore(ctx.assets, (s) => s.assets);
   const isWeaving = useStore(ctx.transient, (s) => s.weavingImageId !== null);
+  const zoneDraft = useStore(ctx.transient, (s) => s.zoneDraft);
   const [chosenId, setChosenId] = useState<string | null>(null);
   const imageLayers = document.layers.filter((layer) => layer.kind === "image").toReversed();
   const generatedOverId = getImagePlacement(ctx.doc.getState().project)?.imageId ?? null;
@@ -116,6 +122,17 @@ export function ImageGeneratorControls({ ctx, options, setOptions, onApplied }: 
       setOptions(applied);
     }
   }, [ctx, generator, imageId, setOptions, updater]);
+
+  // Edits are places on one picture, so they mean nothing on another.
+  const editedImageRef = useRef(imageId);
+  useEffect(() => {
+    const wasOther = editedImageRef.current !== null && imageId !== null && editedImageRef.current !== imageId;
+    editedImageRef.current = imageId ?? editedImageRef.current;
+    const isApplied = getImagePlacement(ctx.doc.getState().project)?.imageId === imageId;
+    if (wasOther && !isApplied && optionsRef.current.zones.edits.length > 0) {
+      setOptions(withoutZoneEdits(optionsRef.current));
+    }
+  }, [ctx, imageId, setOptions]);
 
   /** The options with the size the layer has now, as it may have been resized on the canvas. */
   const optionsFor = (source: ReferenceImage, base: ImageGeneratorOptions): ImageGeneratorOptions => ({
@@ -183,7 +200,7 @@ export function ImageGeneratorControls({ ctx, options, setOptions, onApplied }: 
       const withLayer = (doc: DocumentData): DocumentData => addLayerBelow(doc, layer, getEditedKnotLayer(doc).id);
       const source: ReferenceImage = { id: layer.id, name: layer.name, ...size, raster: loadedRaster };
       setChosenId(layer.id);
-      const isApplied = updater.generate(source, optionsRef.current, withLayer);
+      const isApplied = updater.generate(source, withoutZoneEdits(optionsRef.current), withLayer);
       if (typeof isApplied !== "boolean") {
         // The picture is there already; its zones follow.
         onApplied();
@@ -197,6 +214,10 @@ export function ImageGeneratorControls({ ctx, options, setOptions, onApplied }: 
     }
   };
 
+  if (zoneDraft !== null) {
+    return <ZoneStagingControls ctx={ctx} draft={zoneDraft} onApplied={onApplied} />;
+  }
+  const canEditZones = image !== null && !isWeaving;
   return (
     <>
       {imageLayers.length > 0 && (
@@ -243,7 +264,14 @@ export function ImageGeneratorControls({ ctx, options, setOptions, onApplied }: 
         onChange={(style) => update(switchImageStyle(options, style))}
       />
       {isZones && (
-        <ZoneSplitControls plan={plan} image={image} zones={options.zones} tx={sliderTx} onChange={updateZones} />
+        <ZoneSplitControls
+          plan={plan}
+          image={image}
+          zones={options.zones}
+          tx={sliderTx}
+          onChange={updateZones}
+          onEdit={canEditZones ? () => void startZoneStaging(ctx, image.id, options) : null}
+        />
       )}
       <div className="studio-grid-2" title="Proportions follow the image">
         {(["width", "height"] as const).map((side) => (

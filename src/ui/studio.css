@@ -736,6 +736,43 @@
   background: var(--studio-badge-bg);
 }
 
+.studio-zone {
+  stroke: #64748b;
+  stroke-width: 1;
+  cursor: pointer;
+}
+
+.studio-zone.is-empty {
+  stroke-dasharray: 4 3;
+}
+
+.studio-zone.is-hovered {
+  stroke: var(--studio-accent);
+  stroke-width: 3;
+}
+
+@media (hover: hover) {
+  .studio-zone:hover {
+    stroke: var(--studio-accent);
+    stroke-width: 3;
+  }
+}
+
+.studio-zone.is-target {
+  stroke: #f59e0b;
+  stroke-width: 2;
+}
+
+.studio-zone.is-picked {
+  fill: #f59e0b;
+}
+
+.studio-zone:focus-visible {
+  outline: none;
+  stroke: var(--studio-accent);
+  stroke-width: 4;
+}
+
 .studio-advanced > summary {
   padding: 4px 0;
   font-size: 11.5px;

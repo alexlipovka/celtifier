@@ -21,6 +21,8 @@ export interface WovenZones {
 }
 
 export interface ZoneWeaver {
+  /** Scale `image` for `detail`. The last picture is kept, as every other setting starts from it. */
+  prepare(image: ImageRaster, detail: number): Promise<ZonePicture>;
   /** Split `image` into zones without weaving them, which is quick enough to follow a slider. */
   plan(image: ImageRaster, options: ZoneMeshOptions, signal?: AbortSignal): Promise<ZonePlan>;
   weave(image: ImageRaster, options: ZoneMeshOptions, signal?: AbortSignal): Promise<WovenZones>;
@@ -47,7 +49,7 @@ export function createZoneWeaver(pool: ZoneTaskPool = createZoneTaskPool()): Zon
   };
 
   /** Not cancellable, as several callers can wait for the same picture. */
-  const prepare = (image: ImageRaster, detail: number): Promise<ZonePicture> => {
+  const prepare: ZoneWeaver["prepare"] = (image, detail) => {
     if (prepared?.image !== image || prepared.detail !== detail) {
       const own = { image, detail, picture: pool.run({ kind: "prepare", image, detail }) };
       prepared = own;
@@ -85,5 +87,5 @@ export function createZoneWeaver(pool: ZoneTaskPool = createZoneTaskPool()): Zon
     };
   };
 
-  return { plan, weave };
+  return { prepare, plan, weave };
 }

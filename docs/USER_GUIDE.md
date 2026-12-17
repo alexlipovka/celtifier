@@ -92,6 +92,18 @@ The small picture in the panel shows the zones, as dark as they will be woven. I
 | Brightness, Contrast | Move the limits between the zones |
 | Background Cutoff | Leaves out zones lighter than this |
 
+**Edit Zones…** lets you change the zones by hand. They appear over the picture: tinted ones are woven, dashed ones stay empty. Click them on the canvas or in the small picture.
+
+| Action | Mouse and keyboard | Touch |
+| --- | --- | --- |
+| Hide a zone, or show it | Click it | Tap it |
+| Merge two zones | `M`, click a zone, then a highlighted one to merge it into | **Merge**, then tap both |
+| Take back the last edit | `Ctrl+Z` or Backspace | **Undo** |
+| Weave the knot with the edits | `Enter` or **Done** | **Done** |
+| Leave without changes | `Esc` or **Cancel** | **Cancel** |
+
+**Clear All** drops every edit, also earlier ones. Edits are saved with the project as places on the picture, so they stay when you change the other settings; if the zones shift a lot, an edit applies to whatever zone is at its place then. Another picture starts without edits.
+
 **Fill** repeats a small design over the zones, chosen separately for the dark, middle and light ones. *Plain Weave* leaves them as they are. A menu says *None here* when the picture has no zones of that tone, as is usual for the middle ones at 3 steps.
 
 ![The six fills](./images/zone-fills.webp)

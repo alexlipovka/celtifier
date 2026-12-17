@@ -35,6 +35,7 @@ function setup() {
   const weaves: { readonly signal: AbortSignal; finish(cols: number, unfilled?: readonly ZoneTone[]): Promise<void>; fail(message: string): Promise<void> }[] = [];
   const weaver: ZoneWeaver = {
     plan: () => Promise.reject(new Error("not used")),
+    prepare: () => Promise.reject(new Error("not used")),
     weave: (_image, _options, signal) =>
       new Promise((resolve, reject) => {
         signal!.addEventListener("abort", () => reject(signal!.reason));

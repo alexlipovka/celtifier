@@ -1,5 +1,5 @@
 import { MAX_ZONE_DETAIL, findLayer, getEditedKnotLayer } from "../../core/index.ts";
-import type { DocumentData, ImageLayer, ProjectData, ZoneMeshOptions, ZoneTone } from "../../core/index.ts";
+import type { DocumentData, ImageLayer, ProjectData, ZoneMeshOptions, ZonePicture, ZoneTone } from "../../core/index.ts";
 import { fail } from "../actionResult.ts";
 import type { EditorContext } from "../index.ts";
 import type { ReferenceImage } from "../referenceImage.ts";
@@ -20,6 +20,8 @@ export interface ZoneGenerator {
   apply(image: ReferenceImage, options: ImageGeneratorOptions): Promise<ZoneGeneratorResult>;
   /** Split `image` into zones without weaving them. */
   plan(image: ReferenceImage, options: ImageGeneratorOptions): Promise<ZonePlan>;
+  /** The scaled picture that the zones of `image` are found in. */
+  prepare(image: ReferenceImage, options: ImageGeneratorOptions): Promise<ZonePicture>;
   cancel(): void;
 }
 
@@ -29,7 +31,9 @@ function withDetailInRange(options: ImageGeneratorOptions): ImageGeneratorOption
   return { ...options, detail: Math.min(options.detail, MAX_ZONE_DETAIL) };
 }
 
-function toMeshOptions({ detail, brightness, contrast, invert, background, zones }: ImageGeneratorOptions): ZoneMeshOptions {
+/** What the zones of an image are found and woven with. */
+export function getZoneMeshOptions(options: ImageGeneratorOptions): ZoneMeshOptions & { readonly detail: number } {
+  const { detail, brightness, contrast, invert, background, zones } = withDetailInRange(options);
   return { ...zones, detail, brightness, contrast, invert, background };
 }
 
@@ -92,7 +96,7 @@ export function createZoneGenerator(ctx: EditorContext, weaver: ZoneWeaver = cre
       }
     });
     try {
-      const woven = await weaver.weave(image.raster, toMeshOptions(options), signal);
+      const woven = await weaver.weave(image.raster, getZoneMeshOptions(options), signal);
       await waitForDragEnd(signal);
       // Ending a drag can start a newer weave before this one gets its turn.
       signal.throwIfAborted();
@@ -130,7 +134,8 @@ export function createZoneGenerator(ctx: EditorContext, weaver: ZoneWeaver = cre
 
   return {
     apply,
-    plan: (image, options) => weaver.plan(image.raster, toMeshOptions(withDetailInRange(options))),
+    plan: (image, options) => weaver.plan(image.raster, getZoneMeshOptions(options)),
+    prepare: (image, options) => weaver.prepare(image.raster, getZoneMeshOptions(options).detail),
     cancel: () => running?.abort(),
   };
 }

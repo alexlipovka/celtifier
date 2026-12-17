@@ -55,6 +55,18 @@ const STAMP_STAGING_HINT: Wording = {
   mouse: "Drag to place the stamp · R rotates · F flips · Enter applies · Esc cancels",
   touch: "Drag to place the stamp · Apply or Cancel to finish",
 };
+const ZONE_STAGING_HINT: Wording = {
+  mouse: "Click a zone to hide or show it · M merges · Ctrl+Z undoes · Enter applies · Esc cancels",
+  touch: "Tap a zone to hide or show it · Done or Cancel to finish",
+};
+const ZONE_PICK_HINT: Wording = {
+  mouse: "Click a zone to merge it into another · M stops merging",
+  touch: "Tap a zone to merge it into another",
+};
+const ZONE_MERGE_HINT: Wording = {
+  mouse: "Click a highlighted zone to merge into it · Ctrl+Z lets go",
+  touch: "Tap a highlighted zone to merge into it · Undo lets go",
+};
 const VIEWPORT_3D_HINT: Wording = {
   mouse: "Drag to orbit · Right-drag or Shift-drag to pan · Scroll to zoom · F fits view",
   touch: "Drag to orbit · Two fingers to pan/zoom",
@@ -260,6 +272,7 @@ export function resolveStatusReadout(
     | "drawDraft"
     | "coonsDraft"
     | "stampDraft"
+    | "zoneDraft"
     | "lastPointerType"
     | "extrudeDraft"
     | "symmetryGizmoDrag"
@@ -288,6 +301,12 @@ export function resolveStatusReadout(
 
   if (transient.coonsDraft !== null) {
     return { strandText: null, hintText: COONS_STAGING_HINT[input], isHintError: false };
+  }
+
+  if (transient.zoneDraft !== null) {
+    const { isMerging, pickedZone } = transient.zoneDraft;
+    const hint = !isMerging ? ZONE_STAGING_HINT : pickedZone === null ? ZONE_PICK_HINT : ZONE_MERGE_HINT;
+    return { strandText: null, hintText: hint[input], isHintError: false };
   }
 
   const fingerHint = touchToolDrag ? getModifierFingerHint(ui, transient) : null;

@@ -104,6 +104,7 @@ describe("image live updater with zones", () => {
     let cancels = 0;
     const zones: ZoneGenerator = {
       plan: () => Promise.reject(new Error("not used")),
+      prepare: () => Promise.reject(new Error("not used")),
       cancel: () => void cancels++,
       apply: (image, options) => {
         ctx.transient.getState().setWeavingImageId(image.id);
