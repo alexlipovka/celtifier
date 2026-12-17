@@ -177,12 +177,33 @@ Building the mesh, in seconds, on a machine with 4 threads:
 | | Face | Cat | Wave | Sphere |
 | --- | --- | --- | --- | --- |
 | At first | 21.2 | 9.9 | 6.7 | 23.1 |
-| Now | 3.7 | 0.7 | 0.6 | 2.4 |
+| Now | 2.4 | 0.6 | 0.4 | 1.4 |
 
 - Most came from plain loops over flat arrays, and from looking cell sizes up on a grid rather than among the points nearby.
 - Zones do not touch, so they are built side by side in workers (`flowPool.ts`). A picture that is mostly one zone, like the face, gains little from that.
 - A zone is rebuilt only if something that decides it changed: after hiding a zone, the rest takes 0.07 s.
+- Solvers stop once nothing changes any more, and relaxing skips cells that have come to rest.
 - Finding zones again takes 0.1 to 0.2 s, as the evened-out picture and its colour groups are kept.
+
+### On the GPU
+
+`gpuFlow.ts` does the heaviest step, settling the lattice, in a WebGPU compute shader. `bun gpuBench.ts` compares it with the CPU in a browser. In Chromium on a GeForce GTX 1050 Mobile and a Core i5-7300HQ, copying included:
+
+| Points | CPU, ms | GPU, ms |
+| --- | --- | --- |
+| 400 | 3 | 7 |
+| 1 600 | 10 | 6 |
+| 6 400 | 44 | 8 |
+| 25 600 | 150 | 22 |
+| 102 400 | 626 | 95 |
+
+It is not wired into the weave:
+
+- **Small gain.** The face's main zone has 27 000 points. There the step takes 0.32 s on the CPU and 0.09 s on the GPU, out of 1.6 s. Moving row ends, joining cells and insetting outlines cannot run on a GPU, so three times as fast for the whole is out of reach.
+- **Stopping early did as much.** Fitting sizes took 0.30 s on the CPU and 0.09 s on the GPU for 400 rounds. Stopping once nothing changes took it to 0.10 s on the CPU. Its shader was dropped.
+- **Another path to keep.** Points are solved in groups rather than one by one, so a picture weaves a little differently with and without a GPU, and not every browser has WebGPU. On a single grid the GPU also ended slightly less settled (0.26 against 0.19 cells); over all levels of a real zone the two were alike.
+
+It would pay off for zones of 100 000 points or more, which is about twice the cells the app allows in a whole picture.
 
 ### Tight spots
 

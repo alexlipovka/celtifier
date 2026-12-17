@@ -36,7 +36,9 @@ type Change = "extend" | "retract";
 
 /** One zone's cells while ends move through them. Changes are made on a copy and kept only if they pay off. */
 class Draft {
-  readonly faces: (number[] | null)[];
+  /** Only the cells that differ, null for ones that are gone. New ones come after the old. */
+  private readonly faces = new Map<number, number[] | null>();
+  private faceCount: number;
   readonly added: { readonly a: number; readonly b: number }[] = [];
   readonly touched = new Set<number>();
   private readonly base: Cells;
@@ -44,8 +46,10 @@ class Draft {
   readonly degree = new Map<number, number>();
   constructor(base: Cells, readonly firstNew: number) {
     this.base = base;
-    this.faces = [...base.faces];
+    this.faceCount = base.faces.length;
   }
+  face(k: number): number[] | null { const own = this.faces.get(k); return own === undefined ? this.base.faces[k] ?? null : own; }
+  add(loop: number[]): void { this.set(this.faceCount++, loop); }
   faceAt(a: number, b: number): number | undefined {
     const own = this.sides.get(`${a},${b}`);
     return own === undefined ? this.base.sides.get(`${a},${b}`) : own ?? undefined;
@@ -59,9 +63,9 @@ class Draft {
   isPinned(v: number): boolean { return this.base.mesh.pinned[v] === true; }
   turn(v: number, by: number): void { this.degree.set(v, this.degreeOf(v) + by); }
   set(k: number, loop: number[] | null): void {
-    const old = this.faces[k];
+    const old = this.face(k);
     if (old) old.forEach((v, i) => { const key = `${v},${old[(i + 1) % old.length]}`; if (this.sideOwner(key) === k) this.sides.set(key, null); });
-    this.faces[k] = loop;
+    this.faces.set(k, loop);
     loop?.forEach((v, i) => this.sides.set(`${v},${loop[(i + 1) % loop.length]}`, k));
     this.touched.add(k);
   }
@@ -90,14 +94,13 @@ const from = (loop: readonly number[], v: number): number[] => { const i = loop.
 
 /** Draw the row one cell on. Returns where it ends now, or null when it has run out. Undefined: not possible. */
 function extend(d: Draft, { v, face }: End): End | null | undefined {
-  const loop = from(d.faces[face]!, v);
+  const loop = from(d.face(face)!, v);
   if (loop.length === 6) {
     // Two extra points: join them when they face each other.
     const far = loop[3]!;
     if (d.degreeOf(far) !== 3 || d.isRim(far)) return undefined;
     d.set(face, [loop[0]!, loop[1]!, loop[2]!, far]);
-    d.faces.push(null);
-    d.set(d.faces.length - 1, [loop[0]!, far, loop[4]!, loop[5]!]);
+    d.add([loop[0]!, far, loop[4]!, loop[5]!]);
     d.turn(v, 1);
     d.turn(far, 1);
     return null;
@@ -108,12 +111,11 @@ function extend(d: Draft, { v, face }: End): End | null | undefined {
   const u = d.firstNew + d.added.length;
   d.added.push({ a: c, b: e });
   d.set(face, [v, b, c, u]);
-  d.faces.push(null);
-  d.set(d.faces.length - 1, [v, u, e, a]);
+  d.add([v, u, e, a]);
   d.turn(v, 1);
   d.degree.set(u, 3);
   if (beyond === undefined) return null;
-  const next = d.faces[beyond]!;
+  const next = d.face(beyond)!;
   const i = next.indexOf(e);
   d.set(beyond, [...next.slice(0, i + 1), u, ...next.slice(i + 1)]);
   return { v: u, face: beyond };
@@ -121,13 +123,13 @@ function extend(d: Draft, { v, face }: End): End | null | undefined {
 
 /** Erase the last cell of the row. */
 function retract(d: Draft, { v, face }: End): End | null | undefined {
-  const loop = from(d.faces[face]!, v);
+  const loop = from(d.face(face)!, v);
   const [next, before] = [loop[1]!, loop.at(-1)!];
   const left = d.faceAt(v, before);
   const right = d.faceAt(next, v);
   if (left === undefined || right === undefined || left === right) return undefined;
-  const l = from(d.faces[left]!, v);
-  const r = from(d.faces[right]!, v);
+  const l = from(d.face(left)!, v);
+  const r = from(d.face(right)!, v);
   // l runs v, before, ..., w and r runs v, w, ..., next: both hold the line from v to w.
   const w = l.at(-1)!;
   if (w !== r[1]) return undefined;
@@ -166,7 +168,7 @@ function follow(cells: Cells, end: End, change: Change, cost: MoveCost, loosenes
   const price = (d: Draft | null, faces: Iterable<number>, spots: Iterable<number>): number => {
     let sum = 0;
     for (const k of faces) {
-      const f = d ? d.faces[k] : cells.faces[k];
+      const f = d ? d.face(k) : cells.faces[k];
       if (f && f.length !== 4) sum += Math.abs(f.length - 4) * cost.spot(d ? place(d, f[0]!) : points[f[0]!]!);
     }
     for (const v of spots) {
@@ -180,11 +182,9 @@ function follow(cells: Cells, end: End, change: Change, cost: MoveCost, loosenes
   let at: End | null | undefined = end;
   let best: Plan | null = null;
   let paid = 0;
-  const steps: End[] = [];
   for (let step = 0; step < cost.longest && at; step++) {
     const loose = looseness[at.face] ?? 0;
     const here: End = at;
-    steps.push(here);
     at = (change === "extend" ? extend : retract)(draft, here);
     if (at === undefined) break;
     paid += cost.perCell + CROWDING * Math.max(0, (change === "extend" ? -loose : loose) - SLACK);
@@ -218,10 +218,11 @@ function findLooseness({ mesh, sides }: Cells, cost: MoveCost): number[] {
     const c = { x: f.reduce((s, v) => s + points[v]!.x, 0) / f.length, y: f.reduce((s, v) => s + points[v]!.y, 0) / f.length };
     return Math.log(Math.max(1e-6, Math.abs(area)) / cost.size(c) ** 2);
   });
-  for (let round = 0; round < 6; round++) now = faces.map((f, k) => {
-    let [sum, n] = [now[k]!, 1];
-    f.forEach((v, i) => { const o = sides.get(`${f[(i + 1) % f.length]},${v}`); if (o !== undefined) (sum += now[o]!, n++); });
-    return sum / n;
+  const beside = faces.map((f) => f.flatMap((v, i) => sides.get(`${f[(i + 1) % f.length]},${v}`) ?? []));
+  for (let round = 0; round < 6; round++) now = beside.map((others, k) => {
+    let sum = now[k]!;
+    for (const o of others) sum += now[o]!;
+    return sum / (others.length + 1);
   });
   return now;
 }
@@ -241,14 +242,15 @@ export function moveRowEnds(mesh: RowMesh, cost: MoveCost): number {
       }
     }
   });
-  const changed = new Set<number>();
+  const changedPoints = new Set<number>();
   const faces: (number[] | null)[] = [...mesh.faces];
   let moved = 0;
   for (const { draft } of plans.sort((a, b) => b.gain - a.gain)) {
     const old = [...draft.touched].filter((k) => k < cells.faces.length);
     // Cells beside the changed ones share their points, whose sides would be counted wrongly.
-    const near = new Set(old.flatMap((k) => mesh.faces[k]!));
-    if (old.some((k) => changed.has(k)) || mesh.faces.some((f, k) => changed.has(k) && f.some((v) => near.has(v)))) continue;
+    const near = old.flatMap((k) => mesh.faces[k]!);
+    if (near.some((v) => changedPoints.has(v))) continue;
+    for (const v of near) changedPoints.add(v);
     const shift = mesh.points.length - draft.firstNew;
     const name = (v: number): number => (v < draft.firstNew ? v : v + shift);
     draft.added.forEach(({ a, b }, i) => {
@@ -257,8 +259,8 @@ export function moveRowEnds(mesh: RowMesh, cost: MoveCost): number {
       mesh.ringOf.push(draft.isRim(draft.firstNew + i) ? mesh.ringOf[name(a)] : undefined);
     });
     for (const k of draft.touched) {
-      const loop = draft.faces[k]?.map(name) ?? null;
-      if (k < cells.faces.length) (faces[k] = loop, changed.add(k));
+      const loop = draft.face(k)?.map(name) ?? null;
+      if (k < cells.faces.length) faces[k] = loop;
       else if (loop) faces.push(loop);
     }
     moved++;
