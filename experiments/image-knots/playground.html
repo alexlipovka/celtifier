@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Image knots</title>
+<style>
+  :root { color-scheme: light dark; --accent: #2a7de1 }
+  * { box-sizing: border-box }
+  body { margin: 0; font: 14px/1.4 system-ui; display: grid; grid-template-columns: 290px 1fr; height: 100vh }
+  form { padding: 18px; display: grid; gap: 14px; align-content: start; overflow: auto }
+  fieldset { border: 1px solid #8885; border-radius: 10px; padding: 12px 14px 14px; margin: 0; display: grid; gap: 12px }
+  legend { font-weight: 600; padding: 0 6px }
+  label { display: grid; gap: 4px }
+  .row { display: flex; justify-content: space-between; gap: 8px }
+  output { font-variant-numeric: tabular-nums; opacity: .75 }
+  select, button { font: inherit; padding: 7px 10px }
+  input[type=range] { width: 100%; accent-color: var(--accent) }
+  button { border: 0; border-radius: 8px; background: var(--accent); color: #fff; cursor: pointer }
+  button.plain { background: none; color: inherit; padding: 0; text-decoration: underline; justify-self: start }
+  .views { display: flex; gap: 4px }
+  .views label { flex: 1 }
+  .views span { text-align: center; padding: 7px; border: 1px solid #8885; border-radius: 8px; cursor: pointer }
+  .views input { position: absolute; opacity: 0 }
+  .views input:checked + span { background: var(--accent); color: #fff }
+  .views input:focus-visible + span { outline: 2px solid; outline-offset: 2px }
+  p { margin: 0; opacity: .75; min-height: 1.4em }
+  main { background: #fff; display: grid; place-items: center; overflow: hidden }
+  main svg { width: 100%; height: 100vh; transition: opacity .15s }
+  main [data-zone] { cursor: pointer; outline: none }
+  main [data-zone]:hover, main [data-zone]:focus-visible { filter: brightness(1.12); stroke: var(--accent); stroke-width: .25; stroke-dasharray: none }
+  main [data-zone].picked { stroke: #e0245e; stroke-width: .4; stroke-dasharray: none }
+  main.merging [data-zone] { cursor: not-allowed; opacity: .35 }
+  main.merging [data-zone].picked { opacity: 1 }
+  main.merging [data-zone].target { cursor: copy; opacity: 1; stroke: var(--accent); stroke-width: .25 }
+  .buttons { display: flex; gap: 8px; flex-wrap: wrap }
+  .buttons button { flex: 1; padding: 6px 8px }
+  button:disabled { opacity: .4; cursor: default }
+  main.waiting svg { opacity: .45 }
+  @media (max-width: 700px) { body { grid-template-columns: 1fr; height: auto } }
+</style>
+<form>
+  <label>Picture <select name="image"></select></label>
+  <div class="views" role="radiogroup" aria-label="View">
+    <label><input type="radio" name="view" value="zones" checked><span>Zones</span></label>
+    <label><input type="radio" name="view" value="knot"><span>Knot</span></label>
+    <label><input type="radio" name="view" value="mesh"><span>Mesh</span></label>
+  </div>
+  <fieldset data-step="zones">
+    <legend>1. Zones</legend>
+    <label>Split by <select name="method"><option value="tone">Tone</option><option value="colour">Colour</option></select></label>
+    <label><span class="row"><span>Quantity</span><output></output></span><input type="range" name="levels" min="2" max="9" step="1" value="5" data-unit=" steps"></label>
+    <label><span class="row"><span>Smallest zone</span><output></output></span><input type="range" name="minArea" min="1" max="40" step="1" value="5" data-unit=" cells"></label>
+    <label><span class="row"><span>Brightness</span><output></output></span><input type="range" name="brightness" min="-0.6" max="0.6" step="0.02" value="0" data-percent></label>
+    <label><span class="row"><span>Contrast</span><output></output></span><input type="range" name="contrast" min="0.4" max="2.5" step="0.05" value="1" data-percent></label>
+    <div>
+      <p id="hint">Click a zone to change it</p>
+      <div class="buttons">
+        <button type="button" id="toggle" disabled>Hide</button>
+        <button type="button" id="merge" disabled>Merge into…</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button type="button" class="plain" id="undo" disabled>Undo</button>
+        <button type="button" class="plain" id="clear" disabled>Clear all edits</button>
+      </div>
+    </div>
+    <button type="button" id="weave">Weave this</button>
+  </fieldset>
+  <fieldset data-step="weave">
+    <legend>2. Weave</legend>
+    <label><span class="row"><span>Space between zones</span><output></output></span><input type="range" name="gap" min="0" max="5" step="0.1" value="0.7" data-unit="× strand"></label>
+    <label><span class="row"><span>Shading by cell size</span><output></output></span><input type="range" name="shading" min="0" max="1" step="0.25" value="1" data-percent></label>
+    <label><span class="row"><span>Shading smoothness</span><output></output></span><input type="range" name="smoothness" min="1" max="8" step="0.5" value="4" data-unit=" cells"></label>
+    <label><span class="row"><span>Follow the flow</span><output></output></span><input type="range" name="drift" min="0" max="40" step="2" value="10" data-unit=" cells"></label>
+    <label><span class="row"><span>Tidy row ends</span><output></output></span><input type="range" name="tidy" min="0" max="40" step="5" value="15" data-unit=" cells"></label>
+    <label><span class="row"><span>Width variability</span><output></output></span><input type="range" name="width" min="0" max="1" step="0.05" value="0" data-percent></label>
+  </fieldset>
+  <p id="note" role="status"></p>
+  <button type="button" class="plain" id="reset">Reset sliders</button>
+  <a id="save">Save as project</a>
+</form>
+<main></main>
+<script>
+  const form = document.forms[0];
+  const main = document.querySelector("main");
+  const note = document.querySelector("#note");
+  const PICTURES = /*PICTURES*/[];
+  form.image.append(...PICTURES.map((p) => new Option(p, p)));
+  form.image.value = "face";
+
+  /** Zone edits belong to a picture. */
+  const editsBy = new Map();
+  const edits = () => editsBy.get(form.image.value) ?? [];
+  const byId = (id) => document.getElementById(id);
+  let picked = null;
+  let merging = false;
+  const pointOf = (zone) => ({ x: Number(zone.dataset.x), y: Number(zone.dataset.y) });
+
+  function pick(zone) {
+    picked?.classList.remove("picked");
+    picked = zone;
+    merging = false;
+    picked?.classList.add("picked");
+    showPick();
+  }
+  function showPick() {
+    main.classList.toggle("merging", merging);
+    for (const z of main.querySelectorAll("[data-zone]")) z.classList.toggle("target", merging && picked.dataset.touching.split(" ").includes(z.dataset.zone));
+    byId("toggle").disabled = byId("merge").disabled = !picked;
+    byId("toggle").textContent = picked?.dataset.shown === "false" ? "Show" : "Hide";
+    byId("merge").textContent = merging ? "Cancel" : "Merge into…";
+    byId("hint").textContent = form.view.value !== "zones" ? "Switch to Zones to change single zones" : merging ? "Click the zone to join it to" : picked ? "Zone picked" : "Click a zone to change it";
+    byId("undo").disabled = byId("clear").disabled = edits().length === 0;
+  }
+  function edit(list) {
+    editsBy.set(form.image.value, list);
+    draw(true);
+  }
+  function press(zone) {
+    if (!merging) return pick(zone === picked ? null : zone);
+    if (!zone.classList.contains("target")) return;
+    const to = pointOf(zone);
+    edit([...edits(), { kind: "merge", ...pointOf(picked), toX: to.x, toY: to.y }]);
+  }
+  main.addEventListener("click", (e) => { const zone = e.target.closest("[data-zone]"); if (zone && !main.classList.contains("waiting")) press(zone); });
+  main.addEventListener("keydown", (e) => { const zone = e.target.closest("[data-zone]"); if (zone && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); press(zone); } });
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && picked) pick(null); });
+  byId("toggle").onclick = () => edit([...edits(), { kind: picked.dataset.shown === "true" ? "hide" : "show", ...pointOf(picked) }]);
+  byId("merge").onclick = () => { merging = !merging; showPick(); };
+  byId("undo").onclick = () => edit(edits().slice(0, -1));
+  byId("clear").onclick = () => edit([]);
+
+  const query = () => { const q = new URLSearchParams(new FormData(form)); q.delete("view"); if (edits().length) q.set("edits", JSON.stringify(edits())); return q; };
+  function label() {
+    for (const input of form.querySelectorAll("input[type=range]")) {
+      const v = Number(input.value);
+      input.closest("label").querySelector("output").value = "percent" in input.dataset ? `${Math.round(v * 100)}%` : `${v}${input.dataset.unit}`;
+    }
+    const save = document.querySelector("#save");
+    save.href = `/project?${query()}`;
+    save.download = `${form.image.value}-knot.json`;
+  }
+
+  let current = null;
+  let timer = 0;
+  /** Only the newest request counts; the server drops work for the ones aborted here. */
+  async function draw(showZonesFirst) {
+    label();
+    current?.abort();
+    const { signal } = (current = new AbortController());
+    const view = form.view.value;
+    const load = async (path, done) => {
+      const started = performance.now();
+      const reply = await fetch(`/${path}?${query()}`, { signal });
+      const body = await reply.text();
+      if (signal.aborted) return false;
+      if (!reply.ok) { note.textContent = body; main.classList.remove("waiting"); return false; }
+      main.innerHTML = body;
+      picked = null;
+      merging = false;
+      showPick();
+      note.textContent = `${reply.headers.get("x-zones")} zones. ${done} in ${((performance.now() - started) / 1000).toFixed(1)} s`;
+      return true;
+    };
+    try {
+      main.classList.add("waiting");
+      if (view === "zones" || showZonesFirst) {
+        if (!(await load("zones", "Found"))) return;
+        if (view === "zones") return void main.classList.remove("waiting");
+        note.textContent += ". Weaving…";
+      } else note.textContent = "Weaving…";
+      if (await load(view, "Woven")) main.classList.remove("waiting");
+    } catch (e) {
+      if (e.name !== "AbortError") { note.textContent = "The playground server is not running"; main.classList.remove("waiting"); }
+    }
+  }
+  form.addEventListener("input", (e) => {
+    const step = e.target.closest("fieldset")?.dataset.step;
+    label();
+    clearTimeout(timer);
+    if (step === "weave" && form.view.value === "zones") return;
+    timer = setTimeout(() => draw(step === "zones" || e.target.name === "image"), e.target.type === "range" ? 120 : 0);
+  });
+  document.querySelector("#weave").onclick = () => { form.view.value = "knot"; draw(false); };
+  document.querySelector("#reset").onclick = () => {
+    for (const input of form.querySelectorAll("input[type=range]")) input.value = input.defaultValue;
+    draw(true);
+  };
+  form.addEventListener("submit", (e) => e.preventDefault());
+  draw(false);
+</script>
+</html>
