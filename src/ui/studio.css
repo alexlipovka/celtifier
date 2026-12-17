@@ -721,6 +721,69 @@
   color: var(--studio-text-muted);
 }
 
+.studio-zone-picture {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+}
+
+.studio-zone-picture svg {
+  display: block;
+  width: 100%;
+  max-height: 180px;
+  border-radius: 6px;
+  background: var(--studio-badge-bg);
+}
+
+.studio-zone {
+  stroke: #64748b;
+  stroke-width: 1;
+  cursor: pointer;
+}
+
+.studio-zone.is-empty {
+  stroke-dasharray: 4 3;
+}
+
+.studio-zone.is-hovered {
+  stroke: var(--studio-accent);
+  stroke-width: 3;
+}
+
+@media (hover: hover) {
+  .studio-zone:hover {
+    stroke: var(--studio-accent);
+    stroke-width: 3;
+  }
+}
+
+.studio-zone.is-target {
+  stroke: #f59e0b;
+  stroke-width: 2;
+}
+
+.studio-zone.is-picked {
+  fill: #f59e0b;
+}
+
+.studio-zone:focus-visible {
+  outline: none;
+  stroke: var(--studio-accent);
+  stroke-width: 4;
+}
+
+.studio-advanced > summary {
+  padding: 4px 0;
+  font-size: 11.5px;
+  color: var(--studio-text-muted);
+  cursor: pointer;
+}
+
+.studio-advanced > .studio-section-content {
+  padding-top: 3px;
+}
+
 .studio-motif-form {
   display: flex;
   gap: 8px;

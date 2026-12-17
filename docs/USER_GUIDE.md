@@ -74,9 +74,67 @@ Open **Generate** in the inspector, pick a pattern, set its numbers and press **
 | Prime Knot | A mesh that solves to a named knot: the Hopf link and the 14 prime knots up to 7 crossings | Knot, Size |
 | Braid Frieze | A strip of braid, with walls placed on a repeating pattern | Preset, Rows, Bays, Cell R, Period, Offset |
 | Coons Patch | A grid stretched between four editable curves | Rows, Cols, Preset (Rectangle, Arch, Wave, Lens, Banner) |
-| Image | A mesh that is denser where a picture is darker | Style (Rings, Dots, Stipple), Width, Height, Detail, Invert |
+| Image | A mesh that is denser where a picture is darker | Style (Rings, Dots, Stipple, Zones), Width, Height, Detail, Invert |
 
 Coons Patch opens a staging step where you drag the boundary curves before applying. Image generates over an image layer: pick one under **Image layer**, or add a picture, which becomes a new image layer under the knot. The mesh follows the layer's position, size and rotation, so move or resize the layer and generate again. It updates live as you change its controls.
+
+#### Zones
+
+The **Zones** style of Image splits the picture into areas of similar tone and weaves each one as a knot of its own. Rows follow the outline of their zone, and cells get smaller where the picture is darker. The lightest areas and transparent parts stay empty.
+
+![Zones woven over a painting, with Loops in the dark ones](./images/image-zones.webp)
+
+Dark areas are what gets woven. For a light subject on a dark background, such as this portrait, turn on **Invert**.
+
+The small picture in the panel shows the zones, as dark as they will be woven. It follows a slider while you drag it; the knot itself is woven when you let go. That takes a second or two, and you can keep working meanwhile. Editing the knot stops the weave.
+
+| Control | Effect |
+| --- | --- |
+| Split By | **Tone** finds steps from dark to light, **Colour** finds groups of similar colour |
+| Steps | Number of tones or colours. Fewer give bigger zones |
+| Detail | More cells follow small shapes better. Zones narrower than a cell cannot be woven, so thin lines need more. A knot can have about 4000 cells; above that the panel asks for less Detail |
+| Brightness, Contrast | Move the limits between the zones |
+| Background Cutoff | Leaves out zones lighter than this |
+
+**Edit Zones…** lets you change the zones by hand. They appear over the picture: tinted ones are woven, dashed ones stay empty. Click them on the canvas or in the small picture.
+
+![Editing zones: the one under the pointer is highlighted](./images/edit-zones.webp)
+
+| Action | Mouse and keyboard | Touch |
+| --- | --- | --- |
+| Hide a zone, or show it | Click it | Tap it |
+| Merge two zones | `M`, click a zone, then a highlighted one to merge it into | **Merge**, then tap both |
+| Take back the last edit | `Ctrl+Z` or Backspace | **Undo** |
+| Weave the knot with the edits | `Enter` or **Done** | **Done** |
+| Leave without changes | `Esc` or **Cancel** | **Cancel** |
+
+**Clear All** drops every edit, also earlier ones. Edits are saved with the project as places on the picture, so they stay when you change the other settings; if the zones shift a lot, an edit applies to whatever zone is at its place then. Another picture starts without edits.
+
+**Fill** repeats a small design over the zones, chosen separately for the dark, middle and light ones. *Plain Weave* leaves them as they are. A menu says *None here* when the picture has no zones of that tone, as is usual for the middle ones at 3 steps.
+
+![The six fills](./images/zone-fills.webp)
+
+A fill is made of Wall and Straight edges, so you can change it by hand with the Breakline tool afterwards; the next change in the panel replaces such edits. Cells where the rows do not line up stay plain weave. Fills need room: they show best in big zones, with few steps and a Detail of about 24 to 36, and Medallions need the most.
+
+Under **Advanced**:
+
+| Control | Effect |
+| --- | --- |
+| Smallest Zone | Zones with fewer cells join a neighbour |
+| Zone Spacing | Space between zones, in ribbon widths |
+| Shading | How much cells inside a zone shrink where the picture is darker. At 0% each zone has one cell size |
+| Smoothness | How broad a change of tone must be for cells to follow it. Lower shows more of the picture, with more irregular cells |
+| Flow | How far cell sizes may stray from the tone so that rows bend smoothly |
+| Tidy Ends | How far a row may be extended or cut back so that it does not end inside a zone |
+| Vary Width | Makes ribbons thinner in light tones and thicker in dark ones |
+
+#### Cutting and printing zones
+
+- Every zone is a separate piece. For cutting, glue them to a backing sheet. For 3D, add a **Rectangle** or **Circle** baseplate, or **Silhouette** with a Margin of about 20, which joins zones that lie side by side but not ones with empty picture between them.
+- *Loops* turns a zone into many loose rings and *Braids* into strips. *Plain Weave*, *Rings*, *Chains*, *Hearts* and *Medallions* keep it in one piece.
+- Press **Fit Width** first, so that ribbons do not fuse where they come close.
+- The ribbon gets thin: its width is about 0.21 ÷ Detail of the picture's longer side, so 1.3 mm on a 200 mm piece at 32. For a thicker one, lower Detail or make the piece bigger.
+- For 3D, raise **Thickness** and **Weave Height**. They are measured like the Width and Height of the picture, so at the usual 2600 the starting 6 makes a 100 mm print under 1 mm thick.
 
 ### 2. Sketch a graph
 

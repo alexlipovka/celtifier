@@ -28,6 +28,7 @@ import { getPassSpots } from "../../editor/pipeline.ts";
 import type { DerivedKnotState } from "../../editor/pipeline.ts";
 import { resolveStrandColors, resolveUiCanvasColors } from "../../editor/theme.ts";
 import type { ResolvedCanvasColors, ResolvedTheme } from "../../editor/theme.ts";
+import { canMergeInto, getStagedZoneLayer, getZoneOutlines } from "../../editor/tools/zoneStaging.ts";
 import { getCoonsDraftPreview, getCoonsHandlePoints } from "../../editor/tools/coonsStaging.ts";
 import { getImageCorners, getImageRotateGrip } from "../../editor/tools/imageTransform.ts";
 import { getSymmetryGizmoHandles } from "../../editor/tools/symmetryGizmo.ts";
@@ -37,6 +38,7 @@ import { getVisibleWidthPinch, isStaging } from "../../editor/transientStore.ts"
 import type {
   CameraState,
   CoonsDraftState,
+  ZoneDraftState,
   MarqueeState,
   PointerKind,
   StampDraftState,
@@ -65,13 +67,20 @@ import type { CachedKnotPaths, InterlacedKnotPaths } from "./pathCache.ts";
 import { planKnotRibbonStrokes } from "./ribbonPlan.ts";
 import type { RibbonStrokeOp } from "./ribbonPlan.ts";
 
-const COONS_DIM_ALPHA = 0.72;
+/** How strongly the design is veiled while something replaces it on the canvas. */
+const STAGING_DIM_ALPHA = 0.72;
 const INVALID_COLOR = "#ef4444";
 const PINCH_COLOR = "#ef4444";
 const INVALID_FILL = "rgba(239, 68, 68, 0.16)";
 const DELETE_FACE_FILL = "rgba(239, 68, 68, 0.28)";
 const VALID_DRAW_COLOR = "#0ea5e9";
 const VALID_DRAW_FILL = "rgba(14, 165, 233, 0.14)";
+const ZONE_FILL = "rgba(14, 165, 233, 0.34)";
+const ZONE_HOVER_FILL = "rgba(14, 165, 233, 0.3)";
+const ZONE_EMPTY_COLOR = "#64748b";
+const ZONE_PICK_COLOR = "#f59e0b";
+const ZONE_PICK_FILL = "rgba(245, 158, 11, 0.6)";
+const ZONE_TARGET_FILL = "rgba(245, 158, 11, 0.2)";
 
 /** Fades the meshes of the layers that are not being edited. */
 const OTHER_MESH_ALPHA = 0.4;
@@ -588,6 +597,59 @@ function drawPolyline(ctx2d: CanvasRenderingContext2D, pts: readonly Vec2[]): vo
   ctx2d.stroke();
 }
 
+function drawVeil(ctx2d: CanvasRenderingContext2D, bounds: BoundingBox, color: string, alpha: number): void {
+  ctx2d.globalAlpha = alpha;
+  ctx2d.fillStyle = color;
+  ctx2d.fillRect(bounds.minX, bounds.minY, bounds.maxX - bounds.minX, bounds.maxY - bounds.minY);
+  ctx2d.globalAlpha = 1;
+}
+
+/** The zones of `draft` over their picture: tinted where they are woven, dashed where they stay empty. */
+function drawZones(ctx2d: CanvasRenderingContext2D, draft: ZoneDraftState, layer: ImageLayer, zoom: number): void {
+  const { zones, pickedZone, hoveredZone, isMerging } = draft;
+  const outlines = getZoneOutlines(zones);
+  const drawZone = (zone: number, fill: string | null, stroke: string, width: number, isDashed: boolean): void => {
+    ctx2d.save();
+    ctx2d.translate(layer.x, layer.y);
+    ctx2d.rotate(layer.rotation);
+    ctx2d.scale(layer.width, layer.height);
+    ctx2d.translate(-0.5, -0.5);
+    ctx2d.beginPath();
+    for (const loop of outlines[zone]!) {
+      tracePolygon(ctx2d, loop);
+    }
+    // The path keeps its place, while line widths and dashes go back to world units.
+    ctx2d.restore();
+    if (fill !== null) {
+      ctx2d.fillStyle = fill;
+      ctx2d.fill("evenodd");
+    }
+    ctx2d.setLineDash(isDashed ? [6 / zoom, 5 / zoom] : []);
+    ctx2d.lineWidth = width / zoom;
+    ctx2d.strokeStyle = stroke;
+    ctx2d.stroke();
+  };
+
+  const shown = outlines.flatMap((_, zone) => (zones.transparent[zone] ? [] : [zone]));
+  for (const zone of shown) {
+    const isWoven = zones.woven[zone]!;
+    // While a zone waits to be merged, only it and the ones it can go into are tinted.
+    drawZone(zone, isWoven && pickedZone === null ? ZONE_FILL : null, isWoven ? VALID_DRAW_COLOR : ZONE_EMPTY_COLOR, 1.5, !isWoven);
+  }
+  const targets = shown.filter((zone) => canMergeInto(draft, zone));
+  for (const zone of targets) {
+    drawZone(zone, ZONE_TARGET_FILL, ZONE_PICK_COLOR, 2, false);
+  }
+  if (hoveredZone !== null && hoveredZone !== pickedZone) {
+    const isTarget = targets.includes(hoveredZone);
+    drawZone(hoveredZone, isMerging ? ZONE_TARGET_FILL : ZONE_HOVER_FILL, isTarget ? ZONE_PICK_COLOR : VALID_DRAW_COLOR, 3, false);
+  }
+  if (pickedZone !== null) {
+    drawZone(pickedZone, ZONE_PICK_FILL, ZONE_PICK_COLOR, 3.5, false);
+  }
+  ctx2d.setLineDash([]);
+}
+
 function drawCoonsStaging(
   ctx2d: CanvasRenderingContext2D,
   draft: CoonsDraftState,
@@ -603,10 +665,7 @@ function drawCoonsStaging(
   colors: ResolvedCanvasColors,
   palette: MeshOverlayPalette,
 ): void {
-  ctx2d.globalAlpha = COONS_DIM_ALPHA;
-  ctx2d.fillStyle = colors.backgroundColor;
-  ctx2d.fillRect(bounds.minX, bounds.minY, bounds.maxX - bounds.minX, bounds.maxY - bounds.minY);
-  ctx2d.globalAlpha = 1;
+  drawVeil(ctx2d, bounds, colors.backgroundColor, STAGING_DIM_ALPHA);
 
   if (preview !== null) {
     drawStyledKnot(
@@ -1531,8 +1590,8 @@ export class Canvas2DRenderer {
     }
     drawGridOnce();
     const viewBounds = getViewWorldBounds(camera, this.cssWidth, this.cssHeight);
-    const { coonsDraft, stampDraft } = transient;
-    // Symmetry is suspended while a Coons Patch or stamp is staged.
+    const { coonsDraft, stampDraft, zoneDraft } = transient;
+    // Symmetry is suspended while something is staged.
     const symmetryActive = ui.symmetry.mode !== "off" && !isStaging(transient);
     // A hidden layer hides its helper geometry with it; feedback of a gesture in progress stays.
     const editedLayer = getEditedKnotLayer(doc.document);
@@ -1624,6 +1683,12 @@ export class Canvas2DRenderer {
     }
     if (stampDraft !== null) {
       drawStampStaging(ctx2d, stampDraft, doc.project, camera, overlayPalette);
+    }
+    const zoneLayer = zoneDraft === null ? null : getStagedZoneLayer(this.ctx, zoneDraft);
+    if (zoneDraft !== null && zoneLayer !== null) {
+      drawVeil(ctx2d, viewBounds, colors.backgroundColor, 1);
+      drawImageLayer(ctx2d, zoneLayer, assets[zoneLayer.assetId], camera.zoom, overlayPalette);
+      drawZones(ctx2d, zoneDraft, zoneLayer, camera.zoom);
     }
 
     const activeLayer = getActiveLayer(doc.document);

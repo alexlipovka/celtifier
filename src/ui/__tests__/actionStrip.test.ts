@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { startCoonsStaging } from "../../editor/tools/index.ts";
+import type { ZoneDraftState } from "../../editor/index.ts";
 import { click, makeGridContext } from "../../editor/tools/__tests__/toolTestFixtures.ts";
+import { handleEditorKeyDown } from "../useKeyboardShortcuts.ts";
 import { readActionStripState, resolveActionStrip, runActionStripAction } from "../actionStrip.ts";
 
 function stripFor(ctx: ReturnType<typeof makeGridContext>["ctx"]) {
@@ -53,6 +55,49 @@ describe("action strip", () => {
 
     expect(ctx.doc.getState().project.faces.length).toBe(facesBefore + 1);
     expect(stripFor(ctx)).toEqual([]);
+  });
+
+  test("zone editing offers merge, undo, done and cancel", () => {
+    const { ctx } = makeGridContext();
+    const draft = { isMerging: false, pickedZone: null, edits: [] } as unknown as ZoneDraftState;
+    ctx.transient.getState().setZoneDraft(draft);
+    expect(stripFor(ctx).map((a) => [a.label, a.enabled])).toEqual([
+      ["Merge", true],
+      ["Undo", false],
+      ["Done", true],
+      ["Cancel", true],
+    ]);
+    ctx.transient.getState().setZoneDraft({ ...draft, isMerging: true, pickedZone: 1 });
+    expect(stripFor(ctx).slice(0, 2).map((a) => [a.label, a.enabled])).toEqual([
+      ["Stop merging", true],
+      ["Undo", true],
+    ]);
+  });
+
+  test("keys act on the zones while they are edited, not on the mesh or the tools", () => {
+    const { ctx, controller } = makeGridContext();
+    const edits = [{ kind: "hide", at: { x: 0, y: 0 } }];
+    ctx.transient.getState().setZoneDraft({ isMerging: false, pickedZone: null, edits } as unknown as ZoneDraftState);
+    const press = (key: string, target: unknown = null, extra = {}) =>
+      handleEditorKeyDown(
+        { key, code: "", ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, repeat: false, target, preventDefault: () => {}, ...extra },
+        ctx,
+        { fitToView: () => {}, toolController: controller },
+      );
+    const { project } = ctx.doc.getState();
+    const { activeTool } = ctx.ui.getState();
+
+    press("m");
+    expect(ctx.transient.getState().zoneDraft!.isMerging).toBe(true);
+    press("d");
+    expect(ctx.ui.getState().activeTool).toBe(activeTool);
+    // Enter on a focused button is for the button.
+    expect(press("Enter", { tagName: "BUTTON" })).toBe(false);
+    press("y", null, { ctrlKey: true });
+    expect(ctx.transient.getState().zoneDraft!.edits).toHaveLength(1);
+    expect(ctx.doc.getState().project).toBe(project);
+    press("Escape");
+    expect(ctx.transient.getState().zoneDraft).toBeNull();
   });
 
   test("cancel drops the polygon draft", () => {

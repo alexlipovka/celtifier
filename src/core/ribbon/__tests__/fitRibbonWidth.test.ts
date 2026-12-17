@@ -163,6 +163,28 @@ describe("fitRibbonWidth", () => {
     }
   }
 
+  test("corners of a separate mesh do not count, but its ribbons do", () => {
+    /** Two grids, the second turned so that a corner points at the side of the first, `gap` away from it. */
+    const pair = (gap: number): HalfEdgeMesh => {
+      const mesh = new HalfEdgeMesh();
+      const addGrid = (place: (col: number, row: number) => { x: number; y: number }): void => {
+        const ids = Array.from({ length: 9 }, (_, k) => mesh.addVertex(place(k % 3, Math.floor(k / 3))).id);
+        for (const k of [0, 1, 3, 4]) {
+          mesh.addFace([ids[k]!, ids[k + 1]!, ids[k + 4]!, ids[k + 3]!]);
+        }
+      };
+      addGrid((col, row) => ({ x: col * 100, y: row * 100 }));
+      addGrid((col, row) => ({ x: 200 + gap + (col + row) * 70, y: 75 + (row - col) * 70 }));
+      return mesh;
+    };
+    const alone = fit(generateMatrixMesh({ rows: 2, cols: 2, width: 200, height: 200 })).ribbonWidth!;
+    const apart = fit(pair(500)).ribbonWidth!;
+    expect(apart).toBeLessThanOrEqual(alone);
+    expect(fit(pair(1)).ribbonWidth).toBe(apart);
+    // Pushed in so far that the ribbons meet.
+    expect(fit(pair(-60)).ribbonWidth ?? 0).toBeLessThan(apart);
+  });
+
   test("a larger grid with smoothed crossings: no wider ribbon fits", () => {
     const mesh = setInnerEdges(generateMatrixMesh({ rows: 7, cols: 7, width: 280, height: 240 }), (i) =>
       i % 4 === 0 ? "wall" : "cross",

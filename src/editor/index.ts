@@ -54,4 +54,5 @@ export * from "./exportController.ts";
 export * from "./knotBodies.ts";
 export * from "./imageFile.ts";
 export * from "./referenceImage.ts";
+export * from "./zones/index.ts";
 export * from "./tools/index.ts";

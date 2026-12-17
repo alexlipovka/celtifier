@@ -34,6 +34,12 @@ function toImageSpace({ x, y, width, height, rotation }: Frame, worldPt: Vec2): 
   return { x: (dx * cos + dy * sin) / width, y: (-dx * sin + dy * cos) / height };
 }
 
+/** `worldPt` as fractions of the image, from its top left corner. */
+export function getImageFraction(frame: Frame, worldPt: Vec2): Vec2 {
+  const { x, y } = toImageSpace(frame, worldPt);
+  return { x: x + 0.5, y: y + 0.5 };
+}
+
 const CORNERS = [
   [-0.5, -0.5],
   [0.5, -0.5],

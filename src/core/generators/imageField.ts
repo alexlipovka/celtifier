@@ -6,6 +6,8 @@ export interface ImageRaster {
   readonly height: number;
   readonly darkness: Float32Array;
   readonly alpha: Float32Array;
+  /** Red, green and blue bytes of each pixel. Without it the picture counts as grey. */
+  readonly rgb?: Uint8Array;
 }
 
 export interface ImageToneOptions {
@@ -31,7 +33,7 @@ export const DEFAULT_IMAGE_TONE: Required<ImageToneOptions> = {
   background: 0.03,
 };
 
-function srgbToLinear(byte: number): number {
+export function srgbToLinear(byte: number): number {
   const c = byte / 255;
   return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
 }
@@ -48,6 +50,7 @@ export function rgbaToImageRaster(rgba: ArrayLike<number>, width: number, height
   }
   const darkness = new Float32Array(count);
   const alpha = new Float32Array(count);
+  const rgb = new Uint8Array(count * 3);
   for (let i = 0; i < count; i++) {
     const luminance =
       0.2126 * LINEAR_BY_BYTE[rgba[i * 4]!]! +
@@ -55,8 +58,11 @@ export function rgbaToImageRaster(rgba: ArrayLike<number>, width: number, height
       0.0722 * LINEAR_BY_BYTE[rgba[i * 4 + 2]!]!;
     darkness[i] = 1 - luminance;
     alpha[i] = rgba[i * 4 + 3]! / 255;
+    for (let c = 0; c < 3; c++) {
+      rgb[i * 3 + c] = rgba[i * 4 + c]!;
+    }
   }
-  return { width, height, darkness, alpha };
+  return { width, height, darkness, alpha, rgb };
 }
 
 function clamp01(value: number): number {

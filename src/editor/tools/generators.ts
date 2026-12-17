@@ -1,5 +1,12 @@
 import {
   DEFAULT_IMAGE_TONE,
+  DEFAULT_ZONE_DETAIL,
+  DEFAULT_ZONE_FILLS,
+  DEFAULT_ZONE_OPTIONS,
+  DEFAULT_ZONE_WEAVE_OPTIONS,
+  MAX_ZONE_DETAIL,
+  ZONE_RIBBON_WIDTH,
+  findLayer,
   generateBraidFriezeMesh,
   generateHexagonalMesh,
   generateImageMesh,
@@ -22,6 +29,7 @@ import type {
   HexagonalMeshOptions,
   ImageMeshOptions,
   ImageMeshStyle,
+  ImageRaster,
   MatrixMeshOptions,
   PerspectiveMeshOptions,
   PolarRingMeshOptions,
@@ -33,6 +41,9 @@ import type {
   RibbonStrokeStyle,
   TriangularMeshOptions,
   Vec2,
+  ZoneFills,
+  ZoneOptions,
+  ZoneWeaveOptions,
 } from "../../core/index.ts";
 import { fail } from "../actionResult.ts";
 import type { EditorContext } from "../index.ts";
@@ -164,6 +175,8 @@ function scaleStroke(stroke: RibbonStrokeStyle, scale: number): RibbonStrokeStyl
 }
 
 interface CommitMeshOptions {
+  /** The knot layer that gets the mesh; the one being edited when left out. */
+  readonly layerId?: string;
   readonly live?: boolean;
   readonly ribbonScale?: number;
   /** Where each vertex of the generated mesh goes; it must keep the faces convex and wound the same way. */
@@ -181,7 +194,7 @@ function commitGeneratedMesh(
   ctx: EditorContext,
   build: () => HalfEdgeMesh,
   generator: ProjectGeneratorMetadata,
-  { live = false, ribbonScale = 1, place, prepare }: CommitMeshOptions = {},
+  { layerId, live = false, ribbonScale = 1, place, prepare }: CommitMeshOptions = {},
 ): ApplyGeneratorResult {
   try {
     const mesh = build();
@@ -194,15 +207,15 @@ function commitGeneratedMesh(
       doc.cancelTransaction();
     }
 
-    const generated = meshToProjectData(
-      mesh,
-      scaleRibbon(doc.project.ribbon, ribbonScale),
-      generator,
-      { ...doc.project, ribbonStroke: scaleStroke(doc.project.ribbonStroke, ribbonScale) },
-    );
+    const target = layerId === undefined ? null : findLayer(doc.document, layerId);
+    const project = target?.kind === "knot" ? target.project : doc.project;
+    const generated = meshToProjectData(mesh, scaleRibbon(project.ribbon, ribbonScale), generator, {
+      ...project,
+      ribbonStroke: scaleStroke(project.ribbonStroke, ribbonScale),
+    });
     const nextProject = place ? { ...generated, vertices: generated.vertices.map(place) } : generated;
     const document = prepare?.(doc.document) ?? doc.document;
-    const nextDocument = withLayerProject(document, getEditedKnotLayer(document).id, nextProject);
+    const nextDocument = withLayerProject(document, target?.id ?? getEditedKnotLayer(document).id, nextProject);
     if (joinsTransaction) {
       doc.updateDocumentLive(nextDocument);
     } else {
@@ -243,30 +256,77 @@ export function stageGenerator<K extends GeneratorKind>(
   }
 }
 
-export interface ImageGeneratorOptions extends Required<Omit<ImageMeshOptions, "width" | "height" | "draft">> {
+/** `zones` weaves areas of similar tone or colour one by one, in the background; the others dither the whole image. */
+export type ImageStyle = ImageMeshStyle | "zones";
+
+/** What only the `zones` style uses. */
+export interface ZoneSettings extends Required<ZoneOptions>, Required<ZoneWeaveOptions> {
+  readonly widthVariability: number;
+  readonly fills: ZoneFills;
+}
+
+export const DEFAULT_ZONE_SETTINGS: ZoneSettings = {
+  ...DEFAULT_ZONE_OPTIONS,
+  ...DEFAULT_ZONE_WEAVE_OPTIONS,
+  widthVariability: 0,
+  fills: DEFAULT_ZONE_FILLS,
+};
+
+export interface ImageGeneratorOptions
+  extends Required<Omit<ImageMeshOptions, "width" | "height" | "draft" | "style">> {
+  readonly style: ImageStyle;
   /** World length of the image's longer side. */
   readonly size: number;
+  readonly zones: ZoneSettings;
 }
+
+const DEFAULT_DITHER_DETAIL = 40;
 
 export const DEFAULT_IMAGE_GENERATOR_OPTIONS: ImageGeneratorOptions = {
   style: "dots",
-  detail: 40,
+  detail: DEFAULT_DITHER_DETAIL,
   /** Fits the default ribbon width at the default style and detail. */
   size: 2600,
   ...DEFAULT_IMAGE_TONE,
+  zones: DEFAULT_ZONE_SETTINGS,
 };
+
+function getDefaultImageDetail(style: ImageStyle): number {
+  return style === "zones" ? DEFAULT_ZONE_DETAIL : DEFAULT_DITHER_DETAIL;
+}
+
+/** What to change for another style. A detail still at the old style's default becomes the new one's. */
+export function switchImageStyle(
+  { style: from, detail }: Pick<ImageGeneratorOptions, "style" | "detail">,
+  style: ImageStyle,
+): Pick<ImageGeneratorOptions, "style" | "detail"> {
+  return { style, detail: detail === getDefaultImageDetail(from) ? getDefaultImageDetail(style) : detail };
+}
+
+export function getMaxImageDetail(image: Pick<ImageRaster, "width" | "height">, style: ImageStyle): number {
+  return style === "zones" ? MAX_ZONE_DETAIL : maxImageDetail(image);
+}
 
 /** Options the open project was generated with, or null when it did not come from `image`. */
 export function getAppliedImageOptions(project: ProjectData, image: ReferenceImage | null): ImageGeneratorOptions | null {
   if (image === null || getImagePlacement(project)?.imageId !== image.id) {
     return null;
   }
-  const { imageId: _id, width: _width, height: _height, ...options } = project.generator!.options!;
-  return options as unknown as ImageGeneratorOptions;
+  const { imageId: _id, width: _width, height: _height, zones, ...options } = project.generator!.options!;
+  return {
+    ...DEFAULT_IMAGE_GENERATOR_OPTIONS,
+    ...options,
+    zones: { ...DEFAULT_ZONE_SETTINGS, ...(zones as Partial<ZoneSettings> | undefined) },
+  };
 }
 
 /** Cell size in ribbon widths: narrower cells clog the dark areas, wider ones look wiry. */
-const CELL_SIZE_IN_RIBBON_WIDTHS: Record<ImageMeshStyle, number> = { rings: 5, dots: 6.5, stipple: 6.5 };
+const CELL_SIZE_IN_RIBBON_WIDTHS: Record<ImageStyle, number> = {
+  rings: 5,
+  dots: 6.5,
+  stipple: 6.5,
+  zones: 1 / ZONE_RIBBON_WIDTH,
+};
 
 function fittingRibbonWidth({ size, detail, style }: Pick<ImageGeneratorOptions, "size" | "detail" | "style">): number {
   return size / detail / CELL_SIZE_IN_RIBBON_WIDTHS[style];
@@ -292,20 +352,26 @@ export interface ApplyImageOptions {
   readonly prepare?: (document: DocumentData) => DocumentData;
 }
 
+export interface ImageMeshCommit extends Pick<ApplyImageOptions, "live" | "prepare"> {
+  readonly image: ReferenceImage;
+  readonly options: ImageGeneratorOptions;
+  /** The knot layer that gets the mesh; the one being edited when left out. */
+  readonly layerId?: string;
+  /** Build the mesh at this size, with its middle at the origin. */
+  build(world: { readonly width: number; readonly height: number }): HalfEdgeMesh;
+}
+
 /**
- * Build a mesh over `image`, with the ribbon scaled to suit its cells, and commit it to the knot layer being
- * edited. The image's layer is resized so that its longer side is `size`, and the mesh follows the layer's
- * position and rotation.
+ * Commit a mesh over `image`, with the ribbon scaled to suit its cells. The image's layer is resized so that its longer
+ * side is `size`, and the mesh follows the layer's position and rotation.
  */
-export function applyImageGenerator(
+export function commitImageMesh(
   ctx: EditorContext,
-  image: ReferenceImage,
-  requested: ImageGeneratorOptions,
-  { live = false, draft = false, prepare }: ApplyImageOptions = {},
+  { image, options, layerId, build, live, prepare }: ImageMeshCommit,
 ): ApplyGeneratorResult {
-  const { project } = ctx.doc.getState();
-  // A detail set for one image can be too high for another of different proportions.
-  const options = { ...requested, detail: Math.min(requested.detail, maxImageDetail(image.raster)) };
+  const { document, project: edited } = ctx.doc.getState();
+  const target = layerId === undefined ? null : findLayer(document, layerId);
+  const project = target?.kind === "knot" ? target.project : edited;
   const world = imageWorldSize(image, options.size);
   const placement: ImagePlacement = { imageId: image.id, ...world };
   const { x: cx = 0, y: cy = 0, rotation = 0 } = image;
@@ -314,13 +380,39 @@ export function applyImageGenerator(
 
   return commitGeneratedMesh(
     ctx,
-    () => generateImageMesh(image.raster, { ...options, ...world, draft }),
+    () => build(world),
     { kind: "image", options: { ...options, ...placement } },
     {
+      layerId,
       live,
       ribbonScale: imageRibbonScale(project, options),
       place: ({ id, x, y }) => ({ id, x: cx + x * cos - y * sin, y: cy + x * sin + y * cos }),
-      prepare: (document) => withImageTransform(prepare?.(document) ?? document, image.id, world),
+      prepare: (before) => withImageTransform(prepare?.(before) ?? before, image.id, world),
     },
   );
+}
+
+/**
+ * Dither `image` into a mesh and commit it to the knot layer being edited, as `commitImageMesh` does. The `zones` style
+ * takes too long for this; `getZoneGenerator` weaves it in the background.
+ */
+export function applyImageGenerator(
+  ctx: EditorContext,
+  image: ReferenceImage,
+  requested: ImageGeneratorOptions,
+  { live, draft = false, prepare }: ApplyImageOptions = {},
+): ApplyGeneratorResult {
+  const { style } = requested;
+  if (style === "zones") {
+    throw new Error("The zones style cannot be applied at once");
+  }
+  // A detail set for one image can be too high for another of different proportions.
+  const options = { ...requested, detail: Math.min(requested.detail, maxImageDetail(image.raster)) };
+  return commitImageMesh(ctx, {
+    image,
+    options,
+    live,
+    prepare,
+    build: (world) => generateImageMesh(image.raster, { ...options, ...world, style, draft }),
+  });
 }

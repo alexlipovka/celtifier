@@ -21,7 +21,7 @@ bun start    # serve in production mode
 
 ## Features
 
-**Mesh generators**: Matrix, Polar Ring, Perspective, Hexagonal, and Coons Patch (Rectangle, Arch, Wave, Lens and Banner presets). *Image* turns a picture into a mesh that is denser where the picture is darker, as Rings (Floyd-Steinberg dots as cells), Dots (dots joined as vertices) or Stipple (evenly spaced points joined as vertices). Width and Height set its size in the image's proportions, and Detail sets how many grid cells cover the image (up to 3600), with the ribbon scaled to match. It generates over an image layer, following the layer's position, size and rotation, and updates live as you change its controls. Any mesh can be Catmull-Clark subdivided, with the boundary pinned at its corners or smoothed.
+**Mesh generators**: Matrix, Polar Ring, Perspective, Hexagonal, and Coons Patch (Rectangle, Arch, Wave, Lens and Banner presets). *Image* turns a picture into a mesh that is denser where the picture is darker, as Rings (Floyd-Steinberg dots as cells), Dots (dots joined as vertices), Stipple (evenly spaced points joined as vertices), or Zones (areas of similar tone or colour, each woven as a knot of its own in rows along its outline, in background workers, and optionally filled with a repeating design). Width and Height set its size in the image's proportions, and Detail sets how many grid cells cover the image (up to 3600, or 72 along the longer side for Zones), with the ribbon scaled to match. It generates over an image layer, following the layer's position, size and rotation, and updates live as you change its controls. Any mesh can be Catmull-Clark subdivided, with the boundary pinned at its corners or smoothed.
 
 **Tools**
 
@@ -82,7 +82,7 @@ The inspector has three tabs, Design, Style and Info; it remembers the tab, and 
 src/
   core/        pure geometry, with no UI dependencies
     mesh/        half-edge mesh, corner overrides, Catmull-Clark subdivision
-    generators/  matrix, polar ring, perspective, hexagonal, Coons patch, image dithering
+    generators/  matrix, polar ring, perspective, hexagonal, Coons patch, image dithering and zones
     knot/        knot solving: strands and over/under from edge states
     curves/      strand Bézier curves, corner styles and widths along a strand
     ribbon/      ribbon outlines and crossing bridges

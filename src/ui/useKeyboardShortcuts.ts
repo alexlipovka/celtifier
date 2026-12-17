@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { isHistoryLocked, isStaging, toggleEditedLayerMesh } from "../editor/index.ts";
+import { isHistoryLocked, isStaging, toggleEditedLayerMesh, undoZoneEdit } from "../editor/index.ts";
 import type { EditorContext, EditorTool, EditorToolController } from "../editor/index.ts";
 
 export interface ShortcutTargetLike {
@@ -83,6 +83,10 @@ export function isEditableTarget(target: unknown): boolean {
   return false;
 }
 
+function isButton(target: unknown): boolean {
+  return (target as ShortcutTargetLike | null)?.tagName?.toUpperCase() === "BUTTON";
+}
+
 /**
  * Switch the active editor tool, cancelling any in-progress interaction when changing tools
  * and clearing `hoveredStrandId` whenever switching away from `"select"`.
@@ -116,10 +120,15 @@ export function handleEditorKeyDown(
 
   const lowerKey = event.key.toLowerCase();
   const hasPrimaryModifier = event.ctrlKey || event.metaKey;
-  const stampStaged = ctx.transient.getState().stampDraft !== null;
+  const { stampDraft, zoneDraft } = ctx.transient.getState();
+  const stampStaged = stampDraft !== null;
+  const zonesStaged = zoneDraft !== null;
 
   if (isHistoryLocked(ctx.transient.getState()) && hasPrimaryModifier && (lowerKey === "z" || lowerKey === "y")) {
     event.preventDefault();
+    if (zonesStaged && lowerKey === "z" && !event.shiftKey) {
+      undoZoneEdit(ctx);
+    }
     return true;
   }
 
@@ -172,6 +181,9 @@ export function handleEditorKeyDown(
   }
 
   if (event.key === "Escape" || event.key === "Backspace" || event.key === "Delete" || event.key === "Enter") {
+    if (event.key === "Enter" && zonesStaged && isButton(event.target)) {
+      return false;
+    }
     const ui = ctx.ui.getState();
     const enterHandled = ui.activeTool === "draw" || isStaging(ctx.transient.getState());
     if (event.key === "Backspace" || (event.key === "Enter" && enterHandled)) {
@@ -186,6 +198,12 @@ export function handleEditorKeyDown(
 
   if (event.shiftKey || stampStaged) {
     return false;
+  }
+  if (zonesStaged) {
+    if (lowerKey === "m" && !event.repeat) {
+      actions.toolController?.onKeyDown("m");
+    }
+    return lowerKey === "m";
   }
 
   const mappedTool = SINGLE_KEY_TOOL_MAP[lowerKey];

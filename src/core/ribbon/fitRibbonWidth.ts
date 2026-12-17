@@ -58,6 +58,41 @@ interface Centerlines {
   readonly maxScale: number;
   /** By strand and step, the vertices a moved turn there has come nearer to; null when there are none. */
   readonly approached: readonly (readonly (readonly Vertex[])[])[] | null;
+  /** By strand and step, which part of the mesh it runs through. */
+  readonly partOfStep: readonly (readonly (string | undefined)[])[];
+}
+
+/** A name for the connected part of the mesh that each vertex and face belongs to. */
+interface MeshParts {
+  readonly ofVertex: ReadonlyMap<string, string>;
+  readonly ofFace: ReadonlyMap<string, string>;
+}
+
+function nameMeshParts(mesh: HalfEdgeMesh): MeshParts {
+  const parent = new Map<string, string>();
+  const rootOf = (id: string): string => {
+    let root = id;
+    while (parent.get(root) !== undefined) {
+      root = parent.get(root)!;
+    }
+    if (root !== id) {
+      parent.set(id, root);
+    }
+    return root;
+  };
+  const faces = mesh.getFaces().map(({ id }) => ({ id, corners: mesh.getFaceVertices(id) }));
+  for (const { corners } of faces) {
+    const root = rootOf(corners[0]!.id);
+    for (const { id } of corners) {
+      if (rootOf(id) !== root) {
+        parent.set(rootOf(id), root);
+      }
+    }
+  }
+  return {
+    ofVertex: new Map(mesh.getVertices().map(({ id }) => [id, rootOf(id)])),
+    ofFace: new Map(faces.map(({ id, corners }) => [id, rootOf(corners[0]!.id)])),
+  };
 }
 
 /** What to measure: a whole knot, or a crop of it with the vertices nearby. */
@@ -65,6 +100,7 @@ interface Subject {
   readonly topology: KnotTopology;
   readonly reachedVertices: ReachedVertices;
   readonly vertices: readonly Vertex[];
+  readonly meshParts: MeshParts;
   /** Null to measure all steps. */
   readonly exactSteps: TopologyCrop["exactSteps"] | null;
 }
@@ -80,8 +116,8 @@ function scaleAlong({ widthScale, next }: FlatCenterlines, i: number, along: num
 
 /** The vertex that leaves the least room, if less than for a ribbon `below` wide. */
 function limitByVertices(
-  { lines, grid, maxScale, approached }: Centerlines,
-  vertices: readonly Vertex[],
+  { lines, grid, maxScale, approached, partOfStep }: Centerlines,
+  { vertices, meshParts }: Subject,
   below: number,
 ): WidthLimit | null {
   let best: WidthLimit | null = null;
@@ -90,6 +126,8 @@ function limitByVertices(
     const reach = (room / 2) * maxScale;
     grid.forEachIn(vertex.x - reach, vertex.y - reach, vertex.x + reach, vertex.y + reach, (i) => {
       if (
+        // Corners of a separate part of the mesh mean nothing to this strand; only the ribbons there do.
+        partOfStep[lines.strand[i]!]![lines.step[i]!] !== meshParts.ofVertex.get(vertex.id) ||
         lines.reachedVertex[i]?.id === vertex.id ||
         approached?.[lines.strand[i]!]![lines.step[i]!]!.some(({ id }) => id === vertex.id)
       ) {
@@ -432,7 +470,7 @@ function limitByHoles({ lines, spans, grid, maxScale }: Centerlines, below: numb
 }
 
 function buildCenterlines(mesh: HalfEdgeMesh, subject: Subject, params: RibbonParams): Centerlines {
-  const { topology, reachedVertices, exactSteps } = subject;
+  const { topology, reachedVertices, exactSteps, meshParts } = subject;
   const lines = flattenCenterlines(topology, buildStrandCurves(mesh, topology, params), reachedVertices);
   const isMeasured = (i: number): boolean =>
     exactSteps === null || exactSteps[lines.strand[i]!]!.has(lines.step[i]!);
@@ -445,13 +483,14 @@ function buildCenterlines(mesh: HalfEdgeMesh, subject: Subject, params: RibbonPa
     grid: buildPieceGrid(lines, pieces),
     maxScale: lines.widthScale.reduce((max, scale) => Math.max(max, scale), 0),
     approached: approached.some((steps) => steps.some((vertices) => vertices.length > 0)) ? approached : null,
+    partOfStep: topology.strands.map(({ steps }) => steps.map(({ faceId }) => meshParts.ofFace.get(faceId))),
   };
 }
 
 /** Where centrelines built for `width` lack room for it; the costly neighbour pass only runs if nothing else does. */
-function findWidthLimit(centerlines: Centerlines, vertices: readonly Vertex[], width: number): WidthLimit | null {
+function findWidthLimit(centerlines: Centerlines, subject: Subject, width: number): WidthLimit | null {
   const below = width * (1 - CLEARANCE_TOLERANCE);
-  const byVertices = limitByVertices(centerlines, vertices, below);
+  const byVertices = limitByVertices(centerlines, subject, below);
   return (
     limitByHoles(centerlines, byVertices?.width ?? below) ?? byVertices ?? limitByNeighbours(centerlines, below)
   );
@@ -475,6 +514,7 @@ function cropAroundLimit(
   return {
     ...cropTopology(knot.topology, knot.reachedVertices, steps),
     vertices: knot.vertices.filter((v) => dist(v, point) <= reach),
+    meshParts: knot.meshParts,
   };
 }
 
@@ -501,6 +541,7 @@ export function fitRibbonWidth(
     topology,
     reachedVertices: topology.strands.map((strand) => getReachedVertices(mesh, strand, resolved)),
     vertices: mesh.getVertices(),
+    meshParts: nameMeshParts(mesh),
     exactSteps: null,
   };
   // A width can fit above others that do not, so none is skipped. Most are ruled out by the same spot as
@@ -510,10 +551,10 @@ export function fitRibbonWidth(
   let width = maxWidth;
   for (;;) {
     const params = { ...resolved, ribbonWidth: width };
-    let limit = spot && findWidthLimit(buildCenterlines(mesh, spot, params), spot.vertices, width);
+    let limit = spot && findWidthLimit(buildCenterlines(mesh, spot, params), spot, width);
     if (limit === null) {
       const centerlines = buildCenterlines(mesh, knot, params);
-      limit = findWidthLimit(centerlines, knot.vertices, width);
+      limit = findWidthLimit(centerlines, knot, width);
       if (limit === null) {
         return { ribbonWidth: width, pinch };
       }
