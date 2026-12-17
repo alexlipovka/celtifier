@@ -5,10 +5,13 @@ import { DIR, load } from "./inputs.ts";
 import type { Input } from "./inputs.ts";
 import { CELL, blur, fieldOf, strandDensity, toCell, toWorld } from "./lib.ts";
 import type { Field } from "./lib.ts";
+import { applyMotifs } from "./motifs.ts";
+import type { Motif } from "./motifs.ts";
 import { cellForInk, zoneLoops } from "./rows.ts";
 import { adjustTone, findZones } from "./zones.ts";
 import type { ZoneOptions, Zones } from "./zones.ts";
 
+/** Cells along the picture's longer side, unless asked otherwise. */
 export const DETAIL = 56;
 /** Ribbon width in cells of the picture's grid. */
 export const RIBBON = 0.21;
@@ -25,10 +28,10 @@ export interface Picture {
   toneAt(p: Vec2): number;
 }
 
-export async function readPicture(input: Input, opts: ZoneOptions): Promise<Picture> {
+export async function readPicture(input: Input, opts: ZoneOptions, detail = DETAIL): Promise<Picture> {
   const image = await load(input);
-  const grid = fieldOf(image, DETAIL, adjustTone(input.tone, opts.brightness ?? 0, opts.contrast ?? 1));
-  const zones = await findZones(`${DIR}/${input.file}`, image, DETAIL, input.tone, opts);
+  const grid = fieldOf(image, detail, adjustTone(input.tone, opts.brightness ?? 0, opts.contrast ?? 1));
+  const zones = await findZones(`${DIR}/${input.file}`, image, detail, input.tone, opts);
   const low = Math.min(...zones.ink);
   const high = Math.max(...zones.ink, low + 1e-6);
   const cover = (ink: number): number => 0.28 + 0.48 * Math.min(1.15, Math.max(-0.3, (ink - low) / (high - low)));
@@ -75,6 +78,21 @@ export async function gradedMesh(pic: Picture, { shading = 1, smoothness = DEFAU
     grade: (zone, p) => Math.min(1.5, Math.max(0.8, (cellForInk(inkAt(p)) / cellForInk(pic.zoneInk(zone))) ** shading)),
   }, signal);
   return mesh;
+}
+
+/** Motifs for zones in the darkest, middle and lightest third of the tones; plain weave where there is none. */
+export type ToneMotifs = readonly [dark: Motif | null, middle: Motif | null, light: Motif | null];
+
+export function weaveMotifs(mesh: HalfEdgeMesh, pic: Picture, motifs: ToneMotifs): number {
+  const inks = pic.zones.ink.flatMap((_, zone) => (pic.shown(zone) ? [pic.zoneInk(zone)] : []));
+  const [low, high] = [Math.min(...inks), Math.max(...inks)];
+  return applyMotifs(mesh, (face) => {
+    const { x, y } = toCell(pic.grid, mesh.getFaceCentroid(face));
+    const zone = pic.zones.zoneAt(x, y);
+    if (zone < 0) return null;
+    const light = high === low ? 0 : (high - pic.zoneInk(zone)) / (high - low);
+    return motifs[light < 1 / 3 ? 0 : light < 2 / 3 ? 1 : 2];
+  });
 }
 
 /** The zones as flat greys, as dark as they will weave. Zones left as paper are white with a dashed outline. */

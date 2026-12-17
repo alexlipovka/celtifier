@@ -40,6 +40,7 @@
 </style>
 <form>
   <label>Picture <select name="image"></select></label>
+  <label><span class="row"><span>Detail</span><output></output></span><input type="range" name="detail" min="16" max="72" step="2" value="56" data-unit=" cells" data-step="zones"></label>
   <div class="views" role="radiogroup" aria-label="View">
     <label><input type="radio" name="view" value="zones" checked><span>Zones</span></label>
     <label><input type="radio" name="view" value="knot"><span>Knot</span></label>
@@ -74,6 +75,12 @@
     <label><span class="row"><span>Tidy row ends</span><output></output></span><input type="range" name="tidy" min="0" max="40" step="5" value="15" data-unit=" cells"></label>
     <label><span class="row"><span>Width variability</span><output></output></span><input type="range" name="width" min="0" max="1" step="0.05" value="0" data-percent></label>
   </fieldset>
+  <fieldset data-step="weave">
+    <legend>3. Motifs</legend>
+    <label>Shadows <select name="dark"></select></label>
+    <label>Midtones <select name="middle"></select></label>
+    <label>Highlights <select name="light"></select></label>
+  </fieldset>
   <p id="note" role="status"></p>
   <button type="button" class="plain" id="reset">Reset sliders</button>
   <a id="save">Save as project</a>
@@ -86,6 +93,7 @@
   const PICTURES = /*PICTURES*/[];
   form.image.append(...PICTURES.map((p) => new Option(p, p)));
   form.image.value = "face";
+  for (const name of ["dark", "middle", "light"]) form[name].append(new Option("Plain weave", ""), .../*MOTIFS*/[].map((m) => new Option(m, m)));
 
   /** Zone edits belong to a picture. */
   const editsBy = new Map();
@@ -174,7 +182,7 @@
     }
   }
   form.addEventListener("input", (e) => {
-    const step = e.target.closest("fieldset")?.dataset.step;
+    const step = e.target.dataset.step ?? e.target.closest("fieldset")?.dataset.step;
     label();
     clearTimeout(timer);
     if (step === "weave" && form.view.value === "zones") return;

@@ -2,26 +2,28 @@
 import type { HalfEdgeMesh, Vec2 } from "../../src/core/index.ts";
 import type { Polyline } from "./lines.ts";
 
-const COLOURS = { cross: "#2a7de1", wall: "#e0245e", outline: "#7a1fa2", trace: "#ff9800" };
+const COLOURS = { cross: "#2a7de1", wall: "#e0245e", straight: "#1b9e4b", outline: "#7a1fa2", trace: "#ff9800" };
 
-/** The knot faded out, with its mesh on top: crossings blue, inner walls red, mesh outline purple, traces orange. */
+/** The knot faded out, with its mesh on top: crossings blue, inner walls red, straight passes green, mesh outline purple, traces orange. */
 export function meshView(knotSvg: string, mesh: HalfEdgeMesh, traces: readonly Polyline[], place: (p: Vec2) => Vec2, cell: number): string {
-  const path = { cross: "", wall: "", outline: "" };
+  const path = { cross: "", wall: "", straight: "", outline: "" };
   for (const edge of mesh.getEdges()) {
     const [a, b] = mesh.getEdgeEndpoints(edge.id);
-    const kind = mesh.isBoundaryEdge(edge.id) ? "outline" : edge.state === "wall" ? "wall" : "cross";
+    const kind = mesh.isBoundaryEdge(edge.id) ? "outline" : edge.state;
     path[kind] += `M${a.x.toFixed(1)} ${a.y.toFixed(1)}L${b.x.toFixed(1)} ${b.y.toFixed(1)}`;
   }
   const lines = traces.map((l) => `M${l.points.map(place).map((p) => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join("L")}${l.closed ? "Z" : ""}`).join("");
   const stroke = (d: string, colour: string, width: number, extra = ""): string => `<path d="${d}" fill="none" stroke="${colour}" stroke-width="${width * cell}" stroke-linecap="round" stroke-linejoin="round" ${extra}/>`;
-  const view = /viewBox="([^"]*)"/.exec(knotSvg)![1]!.split(" ");
-  const veil = `<rect x="${view[0]}" y="${view[1]}" width="${view[2]}" height="${view[3]}" fill="#fff" opacity="0.8"/>`;
+  const [x, y, width, height] = /viewBox="([^"]*)"/.exec(knotSvg)![1]!.split(" ").map(Number) as [number, number, number, number];
+  // A page may show what lies past the view box too.
+  const veil = `<rect x="${x - width}" y="${y - height}" width="${3 * width}" height="${3 * height}" fill="#fff" opacity="0.8"/>`;
   return knotSvg.replace(/<\/svg>\s*$/, [
     veil,
     stroke(lines, COLOURS.trace, 0.34, 'opacity="0.55"'),
     stroke(path.cross, COLOURS.cross, 0.06),
     stroke(path.outline, COLOURS.outline, 0.11),
     stroke(path.wall, COLOURS.wall, 0.13),
+    stroke(path.straight, COLOURS.straight, 0.13),
     "</svg>",
   ].join(""));
 }

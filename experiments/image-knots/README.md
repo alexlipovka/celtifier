@@ -157,6 +157,8 @@ Means over the same 12 runs:
 bun playground.ts   # http://localhost:4321
 ```
 
+*Detail*, 16 to 72 cells along the picture, comes first: fewer cells give a bolder knot and a quicker weave (the face takes 0.8 s at 24 and 2.4 s at 56).
+
 1. **Zones**, previewed as flat greys. Split by tone or colour, quantity (steps), smallest zone, brightness and contrast. Brightness and contrast move the picture's tones across the steps found in the untouched picture; recomputing the steps would cancel them out. Dashed zones stay paper.
 2. **Weave**
    - *Space between zones*, 0 to 5 strand widths. Default 0.7.
@@ -166,9 +168,27 @@ bun playground.ts   # http://localhost:4321
    - *Tidy row ends*, 0 to 40 cells: how far a row may be drawn on or erased to be rid of its end. Default 15. See [TOPOLOGY.md](./TOPOLOGY.md).
    - *Width variability*, 0 to 1: one ribbon width, or 0.35 times the width in the lightest tones up to 1.35 times in the darkest, as far as the cells leave room. Default 0.
 
-   Click a zone to hide it, show it, or merge it into one it touches, with undo. Edits are kept as points deep inside the zones, so they carry over when other settings change, as long as a zone still covers that point.
+3. **Motifs** for shadows, midtones and highlights, each plain weave by default. See *Motifs* below.
+
+Click a zone to hide it, show it, or merge it into one it touches, with undo. Edits are kept as points deep inside the zones, so they carry over when other settings change, as long as a zone still covers that point.
 
 Changing a zone setting while looking at the knot shows the new zones first, then the knot. Newer settings interrupt a weave at once.
+
+### Motifs
+
+![Motifs](./motif-sheet.webp)
+
+Plain weave crosses everywhere. A motif is a small tile of breaks, walls and straight passes, repeated over a zone (`motifs.ts`). The six tiles were picked by eye from a random search of symmetric ones of 2x2 to 4x4 cells: Braids, Loops, Rings, Chains, Hearts and Medallions.
+
+1. Cells are numbered across and down from neighbour to neighbour, starting in the calmest part of a zone and getting to irregular spots last. The numbering then only breaks up behind those.
+2. Of all ways to line the tiles up, the one with the most whole tiles is used. Cells outside whole tiles stay plain weave.
+3. Breaks that leave a loop with fewer than three crossings are taken back.
+
+- On the face, 75% of cells are in whole tiles of 2x2, 58% for 3x3 and 51% for 4x4, at 24 cells of detail.
+- Motifs read well at about 24 to 36 cells. At 56 only Braids and Loops stand out; the others turn into texture.
+- Small or narrow zones hold few whole tiles and stay mostly plain.
+- Braids and Chains have a direction. It follows the rows, so it can differ from zone to zone.
+- Changing a motif leaves the mesh alone and takes 0.1 s.
 
 ### Speed
 

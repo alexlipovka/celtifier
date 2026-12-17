@@ -4,12 +4,14 @@ import type { HalfEdgeMesh } from "../../src/core/index.ts";
 import { INPUTS, ensureInputs } from "./inputs.ts";
 import { CELL, render, toWorld } from "./lib.ts";
 import { meshView } from "./meshView.ts";
-import { DEFAULT_DRIFT, DEFAULT_GAP, DEFAULT_SMOOTHNESS, DEFAULT_TIDY, RIBBON, gradedMesh, readPicture, varyWidths, zonesView } from "./shade.ts";
+import { MOTIFS } from "./motifs.ts";
+import type { Motif } from "./motifs.ts";
+import { DETAIL, DEFAULT_DRIFT, DEFAULT_GAP, DEFAULT_SMOOTHNESS, DEFAULT_TIDY, RIBBON, gradedMesh, readPicture, varyWidths, weaveMotifs, zonesView } from "./shade.ts";
 import type { Picture } from "./shade.ts";
 import type { ZoneEdit } from "./zones.ts";
 
 await ensureInputs();
-const page = (await Bun.file(`${import.meta.dir}/playground.html`).text()).replace("/*PICTURES*/[]", JSON.stringify(INPUTS.map((i) => i.name)));
+const page = (await Bun.file(`${import.meta.dir}/playground.html`).text()).replace("/*PICTURES*/[]", JSON.stringify(INPUTS.map((i) => i.name))).replace("/*MOTIFS*/[]", JSON.stringify(Object.keys(MOTIFS)));
 
 /** Remembers the most recent results. Failed and interrupted ones are forgotten. */
 class Recent<T> {
@@ -46,10 +48,12 @@ function readDials(url: URL) {
     const v = raw === null || raw === "" ? NaN : Number(raw);
     return Number.isFinite(v) ? Math.min(high, Math.max(low, v)) : fallback;
   };
+  const motif = (name: string): Motif | null => Object.entries(MOTIFS).find(([known]) => known === url.searchParams.get(name))?.[1] ?? null;
   const input = INPUTS.find((i) => i.name === url.searchParams.get("image"));
   if (!input) throw new Error("Unknown picture");
   return {
     input,
+    detail: Math.round(number("detail", 16, 72, DETAIL)),
     zones: {
       method: url.searchParams.get("method") === "colour" ? ("colour" as const) : ("tone" as const),
       levels: Math.round(number("levels", 2, 9, 5)),
@@ -59,13 +63,14 @@ function readDials(url: URL) {
       edits: readEdits(url.searchParams.get("edits")),
     },
     weave: { gap: number("gap", 0, 5, DEFAULT_GAP), shading: number("shading", 0, 1, 1), smoothness: number("smoothness", 1, 8, DEFAULT_SMOOTHNESS), drift: number("drift", 0, 40, DEFAULT_DRIFT), tidy: number("tidy", 0, 40, DEFAULT_TIDY) },
+    motifs: [motif("dark"), motif("middle"), motif("light")] as const,
     width: number("width", 0, 1, 0),
   };
 }
 type Dials = ReturnType<typeof readDials>;
 
-const pictureKey = ({ input, zones }: Dials): string => JSON.stringify([input.name, zones]);
-const getPicture = (d: Dials): Promise<Picture> => pictures.get(pictureKey(d), () => readPicture(d.input, d.zones));
+const pictureKey = ({ input, detail, zones }: Dials): string => JSON.stringify([input.name, detail, zones]);
+const getPicture = (d: Dials): Promise<Picture> => pictures.get(pictureKey(d), () => readPicture(d.input, d.zones, d.detail));
 
 async function getMesh(d: Dials): Promise<{ pic: Picture; mesh: HalfEdgeMesh }> {
   const pic = await getPicture(d);
@@ -79,6 +84,7 @@ async function getMesh(d: Dials): Promise<{ pic: Picture; mesh: HalfEdgeMesh }> 
   const { signal } = weaving;
   const mesh = await meshes.get(key, () => gradedMesh(pic, d.weave, signal));
   if (mesh.getFaces().length === 0) throw new Error("No zone is big enough to weave; try fewer steps or less space between zones");
+  weaveMotifs(mesh, pic, d.motifs);
   varyWidths(mesh, pic, d.width);
   return { pic, mesh };
 }
