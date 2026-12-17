@@ -82,17 +82,23 @@ Coons Patch opens a staging step where you drag the boundary curves before apply
 
 The **Zones** style of Image splits the picture into areas of similar tone and weaves each one as a knot of its own. Rows follow the outline of their zone, and cells get smaller where the picture is darker. The lightest areas and transparent parts stay empty.
 
+![Zones woven over a painting, with Loops in the dark ones](./images/image-zones.webp)
+
+Dark areas are what gets woven. For a light subject on a dark background, such as this portrait, turn on **Invert**.
+
 The small picture in the panel shows the zones, as dark as they will be woven. It follows a slider while you drag it; the knot itself is woven when you let go. That takes a second or two, and you can keep working meanwhile. Editing the knot stops the weave.
 
 | Control | Effect |
 | --- | --- |
 | Split By | **Tone** finds steps from dark to light, **Colour** finds groups of similar colour |
 | Steps | Number of tones or colours. Fewer give bigger zones |
-| Detail | More cells follow small shapes better. Zones narrower than a cell cannot be woven, so thin lines need more |
+| Detail | More cells follow small shapes better. Zones narrower than a cell cannot be woven, so thin lines need more. A knot can have about 4000 cells; above that the panel asks for less Detail |
 | Brightness, Contrast | Move the limits between the zones |
 | Background Cutoff | Leaves out zones lighter than this |
 
 **Edit Zones…** lets you change the zones by hand. They appear over the picture: tinted ones are woven, dashed ones stay empty. Click them on the canvas or in the small picture.
+
+![Editing zones: the one under the pointer is highlighted](./images/edit-zones.webp)
 
 | Action | Mouse and keyboard | Touch |
 | --- | --- | --- |
@@ -121,6 +127,14 @@ Under **Advanced**:
 | Flow | How far cell sizes may stray from the tone so that rows bend smoothly |
 | Tidy Ends | How far a row may be extended or cut back so that it does not end inside a zone |
 | Vary Width | Makes ribbons thinner in light tones and thicker in dark ones |
+
+#### Cutting and printing zones
+
+- Every zone is a separate piece. For cutting, glue them to a backing sheet. For 3D, add a **Rectangle** or **Circle** baseplate, or **Silhouette** with a Margin of about 20, which joins zones that lie side by side but not ones with empty picture between them.
+- *Loops* turns a zone into many loose rings and *Braids* into strips. *Plain Weave*, *Rings*, *Chains*, *Hearts* and *Medallions* keep it in one piece.
+- Press **Fit Width** first, so that ribbons do not fuse where they come close.
+- The ribbon gets thin: its width is about 0.21 ÷ Detail of the picture's longer side, so 1.3 mm on a 200 mm piece at 32. For a thicker one, lower Detail or make the piece bigger.
+- For 3D, raise **Thickness** and **Weave Height**. They are measured like the Width and Height of the picture, so at the usual 2600 the starting 6 makes a 100 mm print under 1 mm thick.
 
 ### 2. Sketch a graph
 
