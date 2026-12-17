@@ -48,3 +48,4 @@ export {
   isBraidFriezePreset,
 } from "./braidFrieze.ts";
 export type { BraidFriezeMeshOptions, BraidFriezePreset } from "./braidFrieze.ts";
+export * from "./zones/index.ts";

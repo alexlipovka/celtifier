@@ -56,7 +56,7 @@ function readDials(url: URL) {
     detail: Math.round(number("detail", 16, 72, DETAIL)),
     zones: {
       method: url.searchParams.get("method") === "colour" ? ("colour" as const) : ("tone" as const),
-      levels: Math.round(number("levels", 2, 9, 5)),
+      levels: Math.round(number("levels", 2, 9, 3)),
       minArea: number("minArea", 1, 40, 5),
       brightness: number("brightness", -0.6, 0.6, 0),
       contrast: number("contrast", 0.4, 2.5, 1),
