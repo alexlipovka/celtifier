@@ -12,7 +12,7 @@ import { adjustTone, findZones } from "./zones.ts";
 import type { ZoneOptions, Zones } from "./zones.ts";
 
 /** Cells along the picture's longer side, unless asked otherwise. */
-export const DETAIL = 56;
+export const DETAIL = 32;
 /** Ribbon width in cells of the picture's grid. */
 export const RIBBON = 0.21;
 

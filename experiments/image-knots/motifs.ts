@@ -75,15 +75,15 @@ function readCells(mesh: HalfEdgeMesh): Cell[] {
   return cells;
 }
 
-/** Number all four-sided cells that can be reached from the calmest one of `piece`. */
-function numberCells(mesh: HalfEdgeMesh, cells: readonly Cell[], piece: readonly number[]): void {
+/** Number all four-sided cells that can be reached from the calmest one of `piece`, and return them. */
+function numberCells(mesh: HalfEdgeMesh, cells: readonly Cell[], piece: readonly number[]): number[] {
   const seed = piece.reduce((a, b) => (cells[b]!.calm > cells[a]!.calm ? b : a));
-  if (cells[seed]!.sides.length !== 4) return;
   const middle = mesh.getFaceCentroid(cells[seed]!.id);
   const right = cells[seed]!.sides
     .map((h, i) => ({ i, x: mesh.getEdgeMidpoint(mesh.requireHalfEdge(h).edge).x - middle.x }))
     .reduce((a, b) => (b.x > a.x ? b : a)).i;
   cells[seed]!.at = { col: 0, row: 0, right };
+  const reached = [seed];
   // By calmness, so that the numbering goes round irregular spots and breaks up behind them.
   const waiting = new Map<number, number[]>([[cells[seed]!.calm, [seed]]]);
   while (waiting.size > 0) {
@@ -98,10 +98,12 @@ function numberCells(mesh: HalfEdgeMesh, cells: readonly Cell[], piece: readonly
       if (next === undefined || cells[next]!.at || cells[next]!.sides.length !== 4) continue;
       const back = cells[next]!.sides.indexOf(mesh.requireHalfEdge(cell.sides[i]!).twin);
       cells[next]!.at = { col: col + STEP[side][0], row: row + STEP[side][1], right: (back - side + 6) % 4 };
+      reached.push(next);
       const calm = cells[next]!.calm;
       waiting.set(calm, [...(waiting.get(calm) ?? []), next]);
     }
   }
+  return reached;
 }
 
 const wrap = (a: number, n: number): number => ((a % n) + n) % n;
@@ -156,14 +158,19 @@ export function applyMotifs(mesh: HalfEdgeMesh, choose: (faceId: string) => Moti
     for (const k of piece) for (const next of cells[k]!.beside) if (next !== undefined && !seen.has(next)) (seen.add(next), piece.push(next));
     const motif = choose(cells[start]!.id);
     if (!motif) return;
-    numberCells(mesh, cells, piece);
-    let best: Map<string, number>[] = [];
-    for (let col = 0; col < motif.cols; col++) for (let row = 0; row < motif.rows; row++) {
-      const tiles = wholeTiles(cells, piece, motif, col, row);
-      if (tiles.length > best.length) best = tiles;
-    }
     const breaks = readBreaks(motif);
-    for (const tile of best) {
+    const tiles: Map<string, number>[] = [];
+    // Irregular cells can cut a piece into parts that are out of each other's reach.
+    for (let rest = piece.filter((k) => cells[k]!.sides.length === 4); rest.length > 0; rest = rest.filter((k) => !cells[k]!.at)) {
+      const part = numberCells(mesh, cells, rest);
+      let best: Map<string, number>[] = [];
+      for (let col = 0; col < motif.cols; col++) for (let row = 0; row < motif.rows; row++) {
+        const found = wholeTiles(cells, part, motif, col, row);
+        if (found.length > best.length) best = found;
+      }
+      tiles.push(...best);
+    }
+    for (const tile of tiles) {
       used += tile.size;
       for (const { col, row, side, state } of breaks) {
         const cell = cells[tile.get(`${col},${row}`)!]!;

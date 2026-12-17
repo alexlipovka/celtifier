@@ -157,7 +157,7 @@ Means over the same 12 runs:
 bun playground.ts   # http://localhost:4321
 ```
 
-*Detail*, 16 to 72 cells along the picture, comes first: fewer cells give a bolder knot and a quicker weave (the face takes 0.8 s at 24 and 2.4 s at 56).
+*Detail*, 16 to 72 cells along the picture, comes first. Default 32, where motifs read well; the comparisons in this file were made at 56. Fewer cells give a bolder knot and a quicker weave (the face takes 0.8 s at 24 and 2.4 s at 56).
 
 1. **Zones**, previewed as flat greys. Split by tone or colour, quantity (steps), smallest zone, brightness and contrast. Brightness and contrast move the picture's tones across the steps found in the untouched picture; recomputing the steps would cancel them out. Dashed zones stay paper.
 2. **Weave**
@@ -182,7 +182,8 @@ Plain weave crosses everywhere. A motif is a small tile of breaks, walls and str
 
 1. Cells are numbered across and down from neighbour to neighbour, starting in the calmest part of a zone and getting to irregular spots last. The numbering then only breaks up behind those.
 2. Of all ways to line the tiles up, the one with the most whole tiles is used. Cells outside whole tiles stay plain weave.
-3. Breaks that leave a loop with fewer than three crossings are taken back.
+3. Parts of a zone that irregular cells cut off from each other are lined up separately.
+4. Breaks that leave a loop with fewer than three crossings are taken back.
 
 - On the face, 75% of cells are in whole tiles of 2x2, 58% for 3x3 and 51% for 4x4, at 24 cells of detail.
 - Motifs read well at about 24 to 36 cells. At 56 only Braids and Loops stand out; the others turn into texture.

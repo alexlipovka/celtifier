@@ -83,7 +83,7 @@ async function getMesh(d: Dials): Promise<{ pic: Picture; mesh: HalfEdgeMesh }> 
   }
   const { signal } = weaving;
   const mesh = await meshes.get(key, () => gradedMesh(pic, d.weave, signal));
-  if (mesh.getFaces().length === 0) throw new Error("No zone is big enough to weave; try fewer steps or less space between zones");
+  if (mesh.getFaces().length === 0) throw new Error("Every zone is too narrow to weave; try more detail, fewer steps or less space between zones");
   weaveMotifs(mesh, pic, d.motifs);
   varyWidths(mesh, pic, d.width);
   return { pic, mesh };

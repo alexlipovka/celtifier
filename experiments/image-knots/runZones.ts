@@ -8,10 +8,11 @@ import { measureFit, meshView } from "./meshView.ts";
 import { findLines } from "./lines.ts";
 import { flowMesh } from "./flow.ts";
 import { cellForInk, rowsMesh } from "./rows.ts";
-import { DETAIL, RIBBON, gradedMesh, readPicture, varyWidths } from "./shade.ts";
+import { RIBBON, gradedMesh, readPicture, varyWidths } from "./shade.ts";
 import { findZones, outlineField, weaveZones } from "./zones.ts";
 import type { Zones } from "./zones.ts";
 
+const DETAIL = 56;
 const OUT = `${import.meta.dir}/out/zones`;
 const [step = "find", names = "pearl,face,wave,cat", only]  = process.argv.slice(2);
 
@@ -54,7 +55,7 @@ for (const input of INPUTS.filter((i) => names.split(",").includes(i.name))) {
     continue;
   }
   for (const kind of ["tone3", "tone5", "colour"]) {
-    const pic = await readPicture(input, FINDERS[kind]!);
+    const pic = await readPicture(input, FINDERS[kind]!, DETAIL);
     const z = pic.zones;
     const [low, high] = [Math.min(...z.ink), Math.max(...z.ink)];
     const share = (zone: number): number => (zone < 0 ? 0 : (z.ink[zone]! - low) / (high - low));
