@@ -39,7 +39,7 @@ const SPLIT_OPTIONS: readonly { readonly id: ZoneSplit; readonly label: string }
   { id: "colour", label: "Colour" },
 ];
 
-const FILL_LABELS: Record<ZoneFill, string> = {
+export const FILL_LABELS: Record<ZoneFill, string> = {
   plain: "Plain Weave",
   braids: "Braids",
   loops: "Loops",
@@ -63,7 +63,7 @@ interface ZoneSlider {
   readonly isShare?: boolean;
 }
 
-const ADVANCED_SLIDERS: readonly ZoneSlider[] = [
+export const ADVANCED_SLIDERS: readonly ZoneSlider[] = [
   {
     key: "smallestZone",
     label: "Smallest Zone",

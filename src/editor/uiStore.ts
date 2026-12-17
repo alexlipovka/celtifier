@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import {
+  DEFAULT_DRAWN_ZONE_OPTIONS,
   DEFAULT_EXTRUSION_3D_OPTIONS,
   DEFAULT_STL_TARGET_WIDTH_MM,
   MAX_WIDTH_SCALE,
@@ -11,6 +12,7 @@ import {
 import type {
   CoonsPatchPreset,
   CornerStyle,
+  DrawnZoneOptions,
   FabricationSvgAppearance,
   FabricationSvgUnit,
   ResolvedExtrusion3dOptions,
@@ -24,7 +26,7 @@ import type { SymmetryConfig } from "./tools/symmetry.ts";
 
 export type ViewMode = "2d" | "3d";
 export type ExportTabId = "visual" | "fabrication" | "mesh3d";
-export type EditorTool = "select" | "draw" | "sketch" | "breakline" | "strand" | "shape" | "deleteFace" | "extrude" | "pan";
+export type EditorTool = "select" | "draw" | "zone" | "sketch" | "breakline" | "strand" | "shape" | "deleteFace" | "extrude" | "pan";
 export type DrawMode = "quad" | "polygon";
 export type SketchMode = "freehand" | "line" | "erase";
 /** Edge-state modes, plus `"flip"` (crossing chirality). */
@@ -47,6 +49,7 @@ export const INSPECTOR_SECTION_IDS = [
   "layers",
   "extrusion3d",
   "stamp",
+  "zone",
   "generate",
   "motifs",
   "ribbon",
@@ -63,6 +66,7 @@ export const DEFAULT_INSPECTOR_SECTIONS: InspectorSections = {
   layers: true,
   extrusion3d: true,
   stamp: true,
+  zone: true,
   generate: false,
   motifs: false,
   ribbon: true,
@@ -200,6 +204,8 @@ export interface UiStoreState extends UiPreferences {
   readonly systemDark: boolean;
   readonly exportOptions: ExportOptionsState;
   readonly generatorSettings: GeneratorSettings;
+  /** How the Zone tool weaves what it outlines. */
+  readonly drawnZoneOptions: DrawnZoneOptions;
   readonly warningMessage: string | null;
   setViewMode: (mode: ViewMode) => void;
   setActiveTool: (tool: EditorTool) => void;
@@ -246,6 +252,7 @@ export interface UiStoreState extends UiPreferences {
   resetExtrusion3d: () => void;
   setExportOptions: (patch: Partial<ExportOptionsState>) => void;
   setGeneratorSettings: (patch: Partial<GeneratorSettings>) => void;
+  setDrawnZoneOptions: (patch: Partial<DrawnZoneOptions>) => void;
   setWarningMessage: (message: string | null) => void;
   clearWarning: () => void;
   extractUiPreferences: () => UiPreferences;
@@ -368,6 +375,7 @@ export function createUiStore() {
     extrusion3d: DEFAULT_EXTRUSION_3D_PREFERENCES,
     exportOptions: DEFAULT_EXPORT_OPTIONS,
     generatorSettings: DEFAULT_GENERATOR_SETTINGS,
+    drawnZoneOptions: DEFAULT_DRAWN_ZONE_OPTIONS,
     warningMessage: null,
 
     setViewMode: (viewMode) => set({ viewMode }),
@@ -450,6 +458,7 @@ export function createUiStore() {
       }),
     setGeneratorSettings: (patch) =>
       set((state) => ({ generatorSettings: { ...state.generatorSettings, ...patch } })),
+    setDrawnZoneOptions: (patch) => set((state) => ({ drawnZoneOptions: { ...state.drawnZoneOptions, ...patch } })),
     setWarningMessage: (warningMessage) => set({ warningMessage }),
     clearWarning: () => set({ warningMessage: null }),
 

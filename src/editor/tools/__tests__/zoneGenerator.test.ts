@@ -36,6 +36,7 @@ function setup() {
   const weaver: ZoneWeaver = {
     plan: () => Promise.reject(new Error("not used")),
     prepare: () => Promise.reject(new Error("not used")),
+    weaveJobs: () => Promise.reject(new Error("not used")),
     weave: (_image, _options, signal) =>
       new Promise((resolve, reject) => {
         signal!.addEventListener("abort", () => reject(signal!.reason));

@@ -11,7 +11,7 @@ import {
   withProjectPassWidth,
   withProjectVertexCornerOverride,
 } from "../projectEdits.ts";
-import { isDirectInput, isHistoryLocked, isStaging, normalizeZero } from "../transientStore.ts";
+import { isDirectInput, isHistoryLocked, isStaging, isZoneStaged, normalizeZero } from "../transientStore.ts";
 import type { BrushKind, BrushStrokeState, CameraState, DrawDraftPoint, HoverState, PointerKind } from "../transientStore.ts";
 import { getPaintTarget } from "../uiStore.ts";
 import type { BreaklineMode, UiStoreState } from "../uiStore.ts";
@@ -64,6 +64,14 @@ import {
   zoneClick,
   zonePointerMove,
 } from "./zoneStaging.ts";
+import {
+  clearZoneCursor,
+  confirmZoneDrawing,
+  escapeZoneDrawing,
+  undoZoneCorner,
+  zoneDrawClick,
+  zoneDrawMove,
+} from "./zoneDrawing.ts";
 import { TURN_HANDLE_PICK_RADIUS_PX, TurnAdjustTool } from "./turnAdjust.ts";
 import type { TurnPointerOptions } from "./turnAdjust.ts";
 import {
@@ -424,14 +432,16 @@ export class EditorToolController {
   }
 
   /**
-   * A system cancel: a finger or pen in draw drops only the corner it was placing, and in Link mode only the
-   * press; anything else cancels the tool.
+   * A system cancel: a finger or pen in draw, and any pointer drawing a zone, drops only the corner it was placing, and
+   * in Link mode only the press; anything else cancels the tool.
    */
   onPointerCancel(modifiers: PointerModifiers = {}): void {
     const ui = this.ctx.ui.getState();
     const isDirect = !isStaging(this.ctx.transient.getState()) && isDirectInput(modifiers.pointerType);
     this.linkPressed = false;
-    if (isDirect && ui.activeTool === "draw") {
+    if (ui.activeTool === "zone" || isZoneStaged(this.ctx.transient.getState())) {
+      clearZoneCursor(this.ctx);
+    } else if (isDirect && ui.activeTool === "draw") {
       this.clearDrawPreview();
     } else if (isDirect && getPaintTarget(ui) === "link") {
       this.clearToolHover();
@@ -481,6 +491,9 @@ export class EditorToolController {
         },
       };
     }
+    if (isZoneStaged(this.ctx.transient.getState())) {
+      return this.zoneDrawHandler();
+    }
     if (this.imageTransform.activeImage() !== null) {
       return {
         down: (_screenPt, worldPt, modifiers) =>
@@ -514,6 +527,8 @@ export class EditorToolController {
             }
           },
         };
+      case "zone":
+        return this.zoneDrawHandler();
       case "sketch": {
         if (this.ctx.ui.getState().sketchMode === "erase") {
           const reach = (modifiers: PointerModifiers): number =>
@@ -575,6 +590,27 @@ export class EditorToolController {
     }
   }
 
+  /** Corners are placed on press with a mouse and on release with a finger or pen, as in draw. */
+  private zoneDrawHandler(): ToolPointerHandler {
+    const snap = (modifiers: PointerModifiers): SnapUiSettings => snapSettingsFor(this.ctx.ui.getState(), modifiers);
+    return {
+      down: (_screenPt, worldPt, modifiers) =>
+        isDirectInput(modifiers.pointerType)
+          ? zoneDrawMove(this.ctx, worldPt, snap(modifiers))
+          : zoneDrawClick(this.ctx, worldPt, snap(modifiers)),
+      move: (_screenPt, worldPt, modifiers) => {
+        this.clearToolHover();
+        zoneDrawMove(this.ctx, worldPt, snap(modifiers));
+      },
+      up: (_screenPt, worldPt, modifiers) => {
+        if (isDirectInput(modifiers.pointerType)) {
+          zoneDrawClick(this.ctx, worldPt, snap(modifiers));
+          clearZoneCursor(this.ctx);
+        }
+      },
+    };
+  }
+
   private clearToolHover(): void {
     this.ctx.transient.getState().clearHover();
   }
@@ -590,13 +626,15 @@ export class EditorToolController {
   }
 
   /**
-   * Step the document history. While a face is being drawn or zones are edited, undo takes back the last corner or edit
-   * and redo does nothing.
+   * Step the document history. While a face or zone is being drawn or zones are edited, undo takes back the last corner or
+   * edit and redo does nothing.
    */
   onHistoryTap(direction: "undo" | "redo"): void {
     const transient = this.ctx.transient.getState();
     if (transient.zoneDraft !== null && direction === "undo") {
       undoZoneEdit(this.ctx);
+    } else if (direction === "undo") {
+      undoZoneCorner(this.ctx);
     }
     if (isHistoryLocked(transient)) {
       return;
@@ -654,6 +692,21 @@ export class EditorToolController {
           break;
         case "f":
           flipStamp(this.ctx);
+          break;
+      }
+      return;
+    }
+
+    if (ui.activeTool === "zone" || isZoneStaged(transient)) {
+      switch (key) {
+        case "Escape":
+          escapeZoneDrawing(this.ctx);
+          break;
+        case "Enter":
+          confirmZoneDrawing(this.ctx);
+          break;
+        case "Backspace":
+          undoZoneCorner(this.ctx);
           break;
       }
       return;
@@ -747,7 +800,7 @@ export class EditorToolController {
     this.groupDrag = null;
     const transient = this.ctx.transient.getState();
     this.zonePress = null;
-    const { coonsDraft, stampDraft, zoneDraft } = transient;
+    const { coonsDraft, stampDraft, zoneDraft, zoneOutline } = transient;
     transient.resetTransientInteractions();
     // Only Escape, Cancel or Apply end staging.
     if (coonsDraft !== null) {
@@ -759,6 +812,9 @@ export class EditorToolController {
     if (zoneDraft !== null) {
       transient.setZoneDraft(zoneDraft);
       clearZoneHover(this.ctx);
+    }
+    if (zoneOutline !== null && zoneOutline.rings.length > 0) {
+      transient.setZoneOutline({ ...zoneOutline, corners: [], cursor: null, isClosing: false });
     }
     this.ctx.ui.getState().clearWarning();
   }

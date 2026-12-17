@@ -29,6 +29,7 @@ bun start    # serve in production mode
 | --- | --- | --- |
 | Select | `V` | Drag vertices, or drag a box to select several and move them together; with symmetry on, move the symmetry gizmo |
 | Draw | `D` | Add faces, as quads or free polygons, snapped to existing vertices |
+| Zone | `Z` | Outline an area, with holes, and fill it with a knot whose rows follow the outline; previewed while you change its settings |
 | Sketch | `S` | Draw a planar graph with freehand or straight strokes, or erase them; each straight stroke is one crossing |
 | Breakline | `B` | Paint edge states (toggle, wall, cross, straight) and flip which strand of a crossing goes over |
 | Strand | `T` | Paint the width of a strand, cut it at a boundary edge, or link two boundary edges |

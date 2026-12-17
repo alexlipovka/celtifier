@@ -56,7 +56,7 @@ Things worth knowing:
 
 After you use a pen on the canvas, the pen edits and fingers only navigate, so a resting palm is ignored. Turn on **Finger drawing** beside the tool rail to edit with fingers again.
 
-## Three ways to start
+## Four ways to start
 
 ### 1. Generate a mesh
 
@@ -156,12 +156,39 @@ On a sketched edge, **Wall** means the strands ignore that stroke and **Straight
 
 The **Draw** tool (`D`) adds faces one at a time, as **Quad** or free **Polygon**. Points snap to existing vertices, so new faces share edges with old ones. `Enter` finishes a polygon, `Backspace` takes back the last corner and `Esc` cancels. Faces must be convex.
 
+### 4. Outline a zone
+
+The **Zone** tool (`Z`) fills any outline with a knot whose rows follow it, the way the [Zones](#zones) style does with areas of a picture. To trace a picture, add it as an image layer and make the knot layer active.
+
+![A heart outlined on one side of a mirror axis, with a hole](./images/zone-tool.webp)
+
+1. Click the corners. Click the first one again, or press `Enter`, to close the ring. Corners snap to the grid, vertices, other rings and mirror axes.
+2. The knot appears as a preview. Draw more rings if you like: one inside the zone cuts a hole, one inside a hole is an island, and rings that overlap join up.
+3. Change the settings in the **Zone** section of the inspector. The preview follows.
+4. Press `Enter` or **Apply** to add the knot to the layer, as one undo step.
+
+`Backspace` or `Ctrl+Z` takes back the last corner, and reopens the last ring when there is none. `Esc` drops the open ring, then the whole zone.
+
+| Control | Effect |
+| --- | --- |
+| Fill | A design to repeat over the zone, as for [picture zones](#zones) |
+| Cell Size | Size of the cells, in ribbon widths. Narrow zones get smaller ones |
+| Zone Spacing | Space kept to other zones and knots, in ribbon widths. The outline gets half of it |
+| Flow | How far cell sizes may stray so that rows bend smoothly |
+| Tidy Ends | How far a row may be extended or cut back so that it does not end inside the zone |
+
+- A zone never overlaps the knot that is on the layer already: it is woven around it, as a piece of its own.
+- With symmetry on, the rings are copied. The outline is symmetric then, but the weave inside need not be.
+- Once applied, a zone is an ordinary mesh. To change its settings afterwards, undo and draw it again.
+- The ribbon **Width** decides how fine the weave is. A zone can have about 4000 cells.
+
 ## Tools
 
 | Tool | Key | Modes | Use it to |
 | --- | --- | --- | --- |
 | Select | `V` | | Move, merge and delete vertices; pin a strand; move the symmetry gizmo |
 | Draw | `D` | Quad, Polygon | Add faces |
+| Zone | `Z` | | Outline an area and fill it with a knot |
 | Sketch | `S` | Freehand, Line, Erase | Draw a graph whose strokes become crossings |
 | Breakline | `B` | Toggle, Wall, Cross, Straight, Flip | Set edge states, or flip which strand goes over |
 | Strand | `T` | Width, Cut, Link | Paint strand widths; cut a strand at the boundary; link two boundary edges |
@@ -365,7 +392,7 @@ Switch to **3D** in the action bar. Drag to orbit, right-drag or `Shift`-drag to
 
 | Key | Action |
 | --- | --- |
-| `V` `D` `S` `B` `T` `C` `X` `E` `H` | Select, Draw, Sketch, Breakline, Strand, Shape, Delete Face, Extrude, Pan |
+| `V` `D` `Z` `S` `B` `T` `C` `X` `E` `H` | Select, Draw, Zone, Sketch, Breakline, Strand, Shape, Delete Face, Extrude, Pan |
 | `Space` (hold) | Pan |
 | `F` | Fit to view (flip, while placing a stamp) |
 | `M` / `G` | Mesh overlay / Grid |

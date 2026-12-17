@@ -1,4 +1,4 @@
-import { canUndoZoneEdit } from "../editor/index.ts";
+import { canCloseZoneRing, canUndoZoneEdit, isZoneStaged } from "../editor/index.ts";
 import type { EditorToolController, TransientStoreState, UiStoreState } from "../editor/index.ts";
 
 export type ActionStripActionId =
@@ -15,6 +15,10 @@ export type ActionStripActionId =
   | "undoZoneEdit"
   | "applyZones"
   | "cancelZones"
+  | "undoCorner"
+  | "closeRing"
+  | "applyZone"
+  | "cancelZone"
   | "unpin"
   | "deleteSelection"
   | "deselect";
@@ -37,6 +41,10 @@ export interface ActionStripState {
   readonly isMergingZones: boolean;
   readonly canUndoZoneEdit: boolean;
   readonly drawPointCount: number;
+  readonly zoneCornerCount: number;
+  readonly canCloseRing: boolean;
+  readonly hasZoneRing: boolean;
+  readonly canApplyZone: boolean;
   readonly hasSelection: boolean;
 }
 
@@ -44,7 +52,7 @@ const MIN_POLYGON_POINTS = 3;
 
 export function readActionStripState(
   ui: Pick<UiStoreState, "viewMode" | "activeTool" | "drawMode" | "pinnedStrandId">,
-  transient: Pick<TransientStoreState, "coonsDraft" | "stampDraft" | "zoneDraft" | "drawDraft" | "selectedVertexIds">,
+  transient: Pick<TransientStoreState, "coonsDraft" | "stampDraft" | "zoneDraft" | "zoneOutline" | "drawDraft" | "selectedVertexIds">,
 ): ActionStripState {
   return {
     viewMode: ui.viewMode,
@@ -57,6 +65,10 @@ export function readActionStripState(
     isMergingZones: transient.zoneDraft?.isMerging ?? false,
     canUndoZoneEdit: transient.zoneDraft !== null && canUndoZoneEdit(transient.zoneDraft),
     drawPointCount: transient.drawDraft.points.length,
+    zoneCornerCount: transient.zoneOutline?.corners.length ?? 0,
+    canCloseRing: canCloseZoneRing(transient.zoneOutline),
+    hasZoneRing: isZoneStaged(transient),
+    canApplyZone: transient.zoneOutline !== null && transient.zoneOutline.preview !== null && !transient.zoneOutline.isWeaving,
     hasSelection: transient.selectedVertexIds.length > 0,
   };
 }
@@ -86,6 +98,20 @@ export function resolveActionStrip(state: ActionStripState): readonly ActionStri
       { id: "undoZoneEdit", label: "Undo", enabled: state.canUndoZoneEdit },
       { id: "applyZones", label: "Done", enabled: true },
       { id: "cancelZones", label: "Cancel", enabled: true },
+    ];
+  }
+  if (state.zoneCornerCount > 0) {
+    return [
+      { id: "undoCorner", label: "Undo point", enabled: true },
+      { id: "closeRing", label: "Close", enabled: state.canCloseRing },
+      { id: "cancelZone", label: "Cancel", enabled: true },
+    ];
+  }
+  if (state.hasZoneRing) {
+    return [
+      { id: "undoCorner", label: "Reopen", enabled: true },
+      { id: "applyZone", label: "Apply", enabled: state.canApplyZone },
+      { id: "cancelZone", label: "Cancel", enabled: true },
     ];
   }
   if (state.activeTool === "draw" && state.drawMode === "polygon" && state.drawPointCount > 0) {
@@ -121,6 +147,10 @@ const ACTION_KEYS: Readonly<Record<ActionStripActionId, string>> = {
   undoZoneEdit: "Backspace",
   applyZones: "Enter",
   cancelZones: "Escape",
+  undoCorner: "Backspace",
+  closeRing: "Enter",
+  applyZone: "Enter",
+  cancelZone: "Escape",
   unpin: "Escape",
   deleteSelection: "Delete",
   deselect: "Escape",

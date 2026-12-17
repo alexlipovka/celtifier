@@ -1,3 +1,12 @@
+export {
+  DEFAULT_DRAWN_ZONE_OPTIONS,
+  MAX_DRAWN_CELL_SIZE,
+  MIN_DRAWN_CELL_SIZE,
+  addDrawnZone,
+  findDrawnAreas,
+  planDrawnZone,
+} from "./drawnZone.ts";
+export type { DrawnZoneOptions, DrawnZoneResult, ZoneArea } from "./drawnZone.ts";
 export { ZONE_FILLS, applyFills } from "./fills.ts";
 export type { FilledPiece, ZoneFill } from "./fills.ts";
 export {

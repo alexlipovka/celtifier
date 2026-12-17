@@ -70,8 +70,8 @@ function cellForCoverage(share: number): number {
   return 4 / (2.83 - Math.sqrt(2.83 ** 2 - 8 * Math.min(0.95, share)));
 }
 
-const SMALLEST_CELL = ZONE_RIBBON_WIDTH * cellForCoverage(0.76);
-const BIGGEST_CELL = 1.9;
+export const SMALLEST_CELL = ZONE_RIBBON_WIDTH * cellForCoverage(0.76);
+export const BIGGEST_CELL = 1.9;
 
 export function assertZoneDetail(detail: number): number {
   if (assertPositiveInt(detail, "detail", MIN_ZONE_DETAIL) > MAX_ZONE_DETAIL) {
@@ -187,11 +187,9 @@ export interface WorldSize {
   readonly height: number;
 }
 
-/** Put woven zones into one mesh, with the middle of the picture at the world origin. */
-function joinZones(zones: PictureZones, woven: readonly ZoneCells[], world: WorldSize): HalfEdgeMesh {
-  const mesh = new HalfEdgeMesh();
-  const scaleX = (world.width * PIXELS_PER_CELL) / zones.width;
-  const scaleY = (world.height * PIXELS_PER_CELL) / zones.height;
+/** Add woven cells to `mesh` with their points moved by `place`, and return the ids of the new faces. */
+export function addZoneCells(mesh: HalfEdgeMesh, woven: readonly ZoneCells[], place: (p: Vec2) => Vec2): string[] {
+  const faceIds: string[] = [];
   for (const { points, cells } of woven) {
     const ids = new Map<number, string>();
     for (const cell of cells) {
@@ -202,19 +200,27 @@ function joinZones(zones: PictureZones, woven: readonly ZoneCells[], world: Worl
       const loop = cell.map((v, i) => {
         let id = ids.get(v);
         if (id === undefined) {
-          const { x, y } = corners[i]!;
-          id = mesh.addVertex({ x: x * scaleX - world.width / 2, y: y * scaleY - world.height / 2 }).id;
+          id = mesh.addVertex(place(corners[i]!)).id;
           ids.set(v, id);
         }
         return id;
       });
       try {
-        mesh.addFace(loop);
+        faceIds.push(mesh.addFace(loop).id);
       } catch {
         // A cell that overlaps another leaves a small gap, which is better than no knot at all.
       }
     }
   }
+  return faceIds;
+}
+
+/** Put woven zones into one mesh, with the middle of the picture at the world origin. */
+function joinZones(zones: PictureZones, woven: readonly ZoneCells[], world: WorldSize): HalfEdgeMesh {
+  const mesh = new HalfEdgeMesh();
+  const scaleX = (world.width * PIXELS_PER_CELL) / zones.width;
+  const scaleY = (world.height * PIXELS_PER_CELL) / zones.height;
+  addZoneCells(mesh, woven, ({ x, y }) => ({ x: x * scaleX - world.width / 2, y: y * scaleY - world.height / 2 }));
   if (mesh.getFaces().length === 0) {
     throw new Error(
       zones.tone.ink.some((ink) => ink > 0)

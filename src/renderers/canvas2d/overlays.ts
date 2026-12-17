@@ -109,7 +109,7 @@ export interface TurnHandleMarker {
 export function getTurnHandleMarkers(
   derived: DerivedKnotState,
   ui: Pick<UiStoreState, "activeTool" | "shapeMode">,
-  transient: Pick<TransientStoreState, "hoveredTurnHalfEdgeId" | "turnDrag" | "coonsDraft" | "stampDraft" | "zoneDraft">,
+  transient: Pick<TransientStoreState, "hoveredTurnHalfEdgeId" | "turnDrag" | "coonsDraft" | "stampDraft" | "zoneDraft" | "zoneOutline">,
 ): TurnHandleMarker[] {
   if (ui.activeTool !== "shape" || ui.shapeMode !== "adjust" || isStaging(transient)) {
     return [];

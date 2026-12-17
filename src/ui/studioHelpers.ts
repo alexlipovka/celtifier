@@ -55,6 +55,14 @@ const STAMP_STAGING_HINT: Wording = {
   mouse: "Drag to place the stamp · R rotates · F flips · Enter applies · Esc cancels",
   touch: "Drag to place the stamp · Apply or Cancel to finish",
 };
+const ZONE_OUTLINE_HINT: Wording = {
+  mouse: "Click corners to outline a zone · Enter or click start to close · Esc cancels",
+  touch: "Press and drag to place corners · Tap start or Close to finish",
+};
+const ZONE_OUTLINED_HINT: Wording = {
+  mouse: "Enter adds the knot · Draw inside for a hole · Backspace reopens the ring · Esc cancels",
+  touch: "Draw inside for a hole · Apply adds the knot",
+};
 const ZONE_STAGING_HINT: Wording = {
   mouse: "Click a zone to hide or show it · M merges · Ctrl+Z undoes · Enter applies · Esc cancels",
   touch: "Tap a zone to hide or show it · Done or Cancel to finish",
@@ -166,6 +174,8 @@ function toolHintWording(ctx: ToolHintContext): Wording {
             mouse: "Click 3+ corners · Enter or click start to close · Backspace undoes",
             touch: "Press and drag to place 3+ corners · Tap start or Close to finish",
           };
+    case "zone":
+      return ZONE_OUTLINE_HINT;
     case "sketch":
       return ctx.sketchMode === "erase"
         ? { mouse: "Click or brush strokes to erase them", touch: "Tap or brush strokes to erase them" }
@@ -277,7 +287,7 @@ export function resolveStatusReadout(
     | "extrudeDraft"
     | "symmetryGizmoDrag"
   > &
-    Partial<Pick<TransientStoreState, "linkStart" | "turnDrag">>,
+    Partial<Pick<TransientStoreState, "linkStart" | "turnDrag" | "zoneOutline">>,
   touchToolDrag = false,
   project: ProjectData | null = null,
 ): StatusReadout {
@@ -307,6 +317,16 @@ export function resolveStatusReadout(
     const { isMerging, pickedZone } = transient.zoneDraft;
     const hint = !isMerging ? ZONE_STAGING_HINT : pickedZone === null ? ZONE_PICK_HINT : ZONE_MERGE_HINT;
     return { strandText: null, hintText: hint[input], isHintError: false };
+  }
+
+  const { zoneOutline = null } = transient;
+  if (zoneOutline !== null && zoneOutline.rings.length > 0) {
+    const { corners, isWeaving, problem } = zoneOutline;
+    if (corners.length > 0) {
+      return { strandText: null, hintText: ZONE_OUTLINE_HINT[input], isHintError: false };
+    }
+    const hintText = isWeaving ? "Weaving…" : (problem ?? ZONE_OUTLINED_HINT[input]);
+    return { strandText: null, hintText, isHintError: problem !== null };
   }
 
   const fingerHint = touchToolDrag ? getModifierFingerHint(ui, transient) : null;

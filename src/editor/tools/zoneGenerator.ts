@@ -54,7 +54,7 @@ function pickPlacement({ x, y, width, height, rotation }: ImageLayer) {
   return { x, y, width, height, rotation };
 }
 
-export function createZoneGenerator(ctx: EditorContext, weaver: ZoneWeaver = createZoneWeaver()): ZoneGenerator {
+export function createZoneGenerator(ctx: EditorContext, weaver: ZoneWeaver = getZoneWeaver(ctx)): ZoneGenerator {
   let running: AbortController | null = null;
 
   /** Resolves once no drag is open, as committing would throw its changes away. */
@@ -138,6 +138,18 @@ export function createZoneGenerator(ctx: EditorContext, weaver: ZoneWeaver = cre
     prepare: (image, options) => weaver.prepare(image.raster, getZoneMeshOptions(options).detail),
     cancel: () => running?.abort(),
   };
+}
+
+const weavers = new WeakMap<EditorContext, ZoneWeaver>();
+
+/** The zone weaver of `ctx`, shared so that pictures and drawn zones use the same workers. */
+export function getZoneWeaver(ctx: EditorContext): ZoneWeaver {
+  let weaver = weavers.get(ctx);
+  if (!weaver) {
+    weaver = createZoneWeaver();
+    weavers.set(ctx, weaver);
+  }
+  return weaver;
 }
 
 const generators = new WeakMap<EditorContext, ZoneGenerator>();

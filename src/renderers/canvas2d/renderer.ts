@@ -1,10 +1,12 @@
 import {
+  buildKnotGeometry,
   getActiveLayer,
   getEditedKnotLayer,
   maxWidthScale,
   needsDrawnJoin,
   plainLineJoin,
   resolveRibbonStrokeStyle,
+  solveKnot,
 } from "../../core/index.ts";
 import type {
   ImageLayer,
@@ -34,7 +36,7 @@ import { getImageCorners, getImageRotateGrip } from "../../editor/tools/imageTra
 import { getSymmetryGizmoHandles } from "../../editor/tools/symmetryGizmo.ts";
 import type { SymmetryConfig } from "../../editor/tools/symmetry.ts";
 import { getStampError, getStampFrame, getStampGhost, getStampSeams } from "../../editor/tools/stampStaging.ts";
-import { getVisibleWidthPinch, isStaging } from "../../editor/transientStore.ts";
+import { getVisibleWidthPinch, isStaging, isZoneStaged } from "../../editor/transientStore.ts";
 import type {
   CameraState,
   CoonsDraftState,
@@ -43,6 +45,7 @@ import type {
   PointerKind,
   StampDraftState,
   TransientStoreState,
+  ZoneOutlineState,
 } from "../../editor/transientStore.ts";
 import { getPaintTarget, isLayerMeshShown } from "../../editor/uiStore.ts";
 import type { UiStoreState } from "../../editor/uiStore.ts";
@@ -69,6 +72,7 @@ import type { RibbonStrokeOp } from "./ribbonPlan.ts";
 
 /** How strongly the design is veiled while something replaces it on the canvas. */
 const STAGING_DIM_ALPHA = 0.72;
+const STALE_PREVIEW_ALPHA = 0.4;
 const INVALID_COLOR = "#ef4444";
 const PINCH_COLOR = "#ef4444";
 const INVALID_FILL = "rgba(239, 68, 68, 0.16)";
@@ -650,15 +654,83 @@ function drawZones(ctx2d: CanvasRenderingContext2D, draft: ZoneDraftState, layer
   ctx2d.setLineDash([]);
 }
 
+interface StagedPreview {
+  readonly paths: Omit<CachedKnotPaths, "geometryVersion">;
+  readonly interlaced: InterlacedKnotPaths | null;
+  readonly geometry: KnotGeometry;
+  readonly pathCache: Canvas2DPathCache;
+}
+
+function drawStagedPreview(
+  ctx2d: CanvasRenderingContext2D,
+  { paths, interlaced, geometry, pathCache }: StagedPreview,
+  project: ProjectData,
+  colors: ResolvedCanvasColors,
+): void {
+  drawStyledKnot(ctx2d, paths, null, interlaced, { geometry, geometryVersion: 0 }, pathCache, project, colors, null);
+}
+
+/** A zone being outlined: its area, its knot once woven, its rings and the one still open. */
+function drawZoneOutline(
+  ctx2d: CanvasRenderingContext2D,
+  { rings, corners, cursor, isClosing, areas, isWeaving }: ZoneOutlineState,
+  preview: StagedPreview | null,
+  project: ProjectData,
+  colors: ResolvedCanvasColors,
+  zoom: number,
+): void {
+  ctx2d.beginPath();
+  for (const { outer, holes } of areas) {
+    tracePolygon(ctx2d, outer);
+    for (const hole of holes) {
+      tracePolygon(ctx2d, hole);
+    }
+  }
+  ctx2d.fillStyle = VALID_DRAW_FILL;
+  ctx2d.fill("evenodd");
+  if (preview !== null) {
+    ctx2d.globalAlpha = isWeaving ? STALE_PREVIEW_ALPHA : 1;
+    drawStagedPreview(ctx2d, preview, project, colors);
+    ctx2d.globalAlpha = 1;
+  }
+
+  ctx2d.setLineDash([]);
+  ctx2d.lineCap = "round";
+  ctx2d.lineJoin = "round";
+  ctx2d.lineWidth = 1.5 / zoom;
+  ctx2d.strokeStyle = VALID_DRAW_COLOR;
+  ctx2d.beginPath();
+  for (const ring of rings) {
+    tracePolygon(ctx2d, ring);
+  }
+  ctx2d.stroke();
+
+  ctx2d.lineWidth = 2 / zoom;
+  if (corners.length >= 2) {
+    drawPolyline(ctx2d, corners);
+  }
+  if (corners.length > 0 && cursor !== null) {
+    ctx2d.setLineDash([5 / zoom, 4 / zoom]);
+    strokeSegment(ctx2d, corners.at(-1)!, cursor);
+    ctx2d.setLineDash([]);
+  }
+  ctx2d.fillStyle = VALID_DRAW_COLOR;
+  for (const corner of corners) {
+    ctx2d.beginPath();
+    ctx2d.arc(corner.x, corner.y, 4.5 / zoom, 0, Math.PI * 2);
+    ctx2d.fill();
+  }
+  if (cursor !== null) {
+    ctx2d.beginPath();
+    ctx2d.arc(cursor.x, cursor.y, (isClosing ? 10 : 3) / zoom, 0, Math.PI * 2);
+    ctx2d.stroke();
+  }
+}
+
 function drawCoonsStaging(
   ctx2d: CanvasRenderingContext2D,
   draft: CoonsDraftState,
-  preview: {
-    paths: Omit<CachedKnotPaths, "geometryVersion">;
-    interlaced: InterlacedKnotPaths | null;
-    geometry: KnotGeometry;
-    pathCache: Canvas2DPathCache;
-  } | null,
+  preview: StagedPreview | null,
   derived: DerivedKnotState,
   bounds: BoundingBox,
   zoom: number,
@@ -668,17 +740,7 @@ function drawCoonsStaging(
   drawVeil(ctx2d, bounds, colors.backgroundColor, STAGING_DIM_ALPHA);
 
   if (preview !== null) {
-    drawStyledKnot(
-      ctx2d,
-      preview.paths,
-      null,
-      preview.interlaced,
-      { geometry: preview.geometry, geometryVersion: 0 },
-      preview.pathCache,
-      derived.project,
-      colors,
-      null,
-    );
+    drawStagedPreview(ctx2d, preview, derived.project, colors);
   }
 
   const model = getCoonsOverlayModel(getCoonsDraftPreview(draft), draft.controls);
@@ -1426,16 +1488,11 @@ export class Canvas2DRenderer {
   private dpr = 1;
   private rafId: number | null = null;
   private disposed = false;
-  private coonsPreview: {
-    readonly draft: CoonsDraftState;
+  private stagedPreview: {
+    readonly source: object;
     readonly ribbon: RibbonParams;
     readonly interlacedKey: string | null;
-    readonly value: {
-      paths: Omit<CachedKnotPaths, "geometryVersion">;
-      interlaced: InterlacedKnotPaths | null;
-      geometry: KnotGeometry;
-      pathCache: Canvas2DPathCache;
-    } | null;
+    readonly value: StagedPreview | null;
   } | null = null;
 
   constructor(canvas: HTMLCanvasElement, ctx: EditorContext) {
@@ -1590,9 +1647,9 @@ export class Canvas2DRenderer {
     }
     drawGridOnce();
     const viewBounds = getViewWorldBounds(camera, this.cssWidth, this.cssHeight);
-    const { coonsDraft, stampDraft, zoneDraft } = transient;
-    // Symmetry is suspended while something is staged.
-    const symmetryActive = ui.symmetry.mode !== "off" && !isStaging(transient);
+    const { coonsDraft, stampDraft, zoneDraft, zoneOutline } = transient;
+    // Symmetry is suspended while something is staged, except that it copies the rings of a drawn zone.
+    const symmetryActive = ui.symmetry.mode !== "off" && (!isStaging(transient) || isZoneStaged(transient));
     // A hidden layer hides its helper geometry with it; feedback of a gesture in progress stays.
     const editedLayer = getEditedKnotLayer(doc.document);
     const helpersShown = editedLayer.visible;
@@ -1658,7 +1715,7 @@ export class Canvas2DRenderer {
       drawSketchOverlay(ctx2d, getSketchOverlayModel(derived.project, ui, transient), camera.zoom, overlayPalette);
     }
 
-    if (symmetryActive && ui.activeTool === "select") {
+    if (symmetryActive && ui.activeTool === "select" && !isStaging(transient)) {
       drawSymmetryGizmo(
         ctx2d,
         ui.symmetry,
@@ -1669,11 +1726,11 @@ export class Canvas2DRenderer {
     }
 
     if (coonsDraft !== null) {
-      const stroke = resolveRibbonStrokeStyle(derived.project.ribbonStroke);
+      const { project } = derived;
       drawCoonsStaging(
         ctx2d,
         coonsDraft,
-        this.getCoonsPreview(coonsDraft, derived.project.ribbon, stroke),
+        this.getStagedPreview(coonsDraft, () => buildCoonsPreviewGeometry(coonsDraft, project.ribbon), project),
         derived,
         viewBounds,
         camera.zoom,
@@ -1689,6 +1746,14 @@ export class Canvas2DRenderer {
       drawVeil(ctx2d, viewBounds, colors.backgroundColor, 1);
       drawImageLayer(ctx2d, zoneLayer, assets[zoneLayer.assetId], camera.zoom, overlayPalette);
       drawZones(ctx2d, zoneDraft, zoneLayer, camera.zoom);
+    }
+
+    if (zoneOutline !== null) {
+      const { project } = derived;
+      const { preview: mesh } = zoneOutline;
+      const build = (from: HalfEdgeMesh) => () => buildKnotGeometry(from, solveKnot(from), project.ribbon);
+      const preview = mesh === null ? null : this.getStagedPreview(mesh, build(mesh), project);
+      drawZoneOutline(ctx2d, zoneOutline, preview, project, colors, camera.zoom);
     }
 
     const activeLayer = getActiveLayer(doc.document);
@@ -1738,32 +1803,35 @@ export class Canvas2DRenderer {
     main.restore();
   }
 
-  private getCoonsPreview(draft: CoonsDraftState, ribbon: RibbonParams, stroke: RibbonStrokeStyle) {
+  /** Ribbons of what is staged, kept until `source` or the ribbon changes. */
+  private getStagedPreview(
+    source: object,
+    buildGeometry: () => KnotGeometry | null,
+    { ribbon, ribbonStroke }: Pick<ProjectData, "ribbon" | "ribbonStroke">,
+  ): StagedPreview | null {
+    const stroke = resolveRibbonStrokeStyle(ribbonStroke);
     const interlacedKey =
       stroke.ribbonStyle === "interlaced" ? `${stroke.doubleGapRatio}:${stroke.cornerJoin}:${stroke.miterLimit}` : null;
-    const cached = this.coonsPreview;
+    const cached = this.stagedPreview;
     if (
       cached !== null &&
-      cached.draft === draft &&
+      cached.source === source &&
       cached.ribbon === ribbon &&
       cached.interlacedKey === interlacedKey
     ) {
       return cached.value;
     }
-    const geometry = buildCoonsPreviewGeometry(draft, ribbon);
+    const geometry = buildGeometry();
     const value =
       geometry === null
         ? null
         : {
             paths: buildKnotPaths(geometry),
-            interlaced:
-              stroke.ribbonStyle === "interlaced"
-                ? buildInterlacedKnotPaths(geometry, stroke)
-                : null,
+            interlaced: interlacedKey === null ? null : buildInterlacedKnotPaths(geometry, stroke),
             geometry,
             pathCache: new Canvas2DPathCache(),
           };
-    this.coonsPreview = { draft, ribbon, interlacedKey, value };
+    this.stagedPreview = { source, ribbon, interlacedKey, value };
     return value;
   }
 
@@ -1781,7 +1849,7 @@ export class Canvas2DRenderer {
     this.unsubscribers.length = 0;
     this.pathCaches.clear();
     this.layerCanvas = null;
-    this.coonsPreview = null;
+    this.stagedPreview = null;
   }
 
   private cancelScheduledFrame(): void {
