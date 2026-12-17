@@ -6,7 +6,7 @@ import type { MergedFrom } from "./cells.ts";
 import { Buckets, evenOutDirections, fitSizes, packLinks, settleLattice } from "./lattice.ts";
 import type { Samples } from "./lattice.ts";
 import { Ring, createInsideTest, insetLoops, spreadAlong } from "./outline.ts";
-import { pullSidesInside, relaxCells } from "./relax.ts";
+import { dropOverhangs, pullSidesInside, relaxCells } from "./relax.ts";
 import type { Pull, RimPlace } from "./relax.ts";
 import { moveRowEnds } from "./rowEnds.ts";
 import type { RowMesh } from "./rowEnds.ts";
@@ -41,6 +41,8 @@ const EVEN: Pull = { shape: 0.5, area: 3 };
 const EVEN_ROUNDS = 12;
 const TIDY_PASSES = 8;
 const MERGE_PASSES = 4;
+/** How far outside its zone a cell may reach, in cells. */
+const MOST_OVERHANG = 0.3;
 
 /** Fill a zone with cells in rows that follow its outline. Returns none when it is too narrow for a strand. */
 export function weaveZone(job: ZoneJob): ZoneCells {
@@ -456,5 +458,5 @@ function buildCells(zone: Zone, lattice: readonly Vec2[], grade: (p: Vec2) => nu
   };
   relaxCells(points, cells, { rimOf: keepRim, sizeAt, rounds: EVEN_ROUNDS, pull: EVEN });
   pullSidesInside(points, cells, (v) => ringOf[v] !== undefined, rings, isInside);
-  return { points, cells: trimOutline(points, cells) };
+  return { points, cells: trimOutline(points, dropOverhangs(points, cells, rings, isInside, MOST_OVERHANG * size)) };
 }

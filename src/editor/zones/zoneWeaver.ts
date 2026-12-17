@@ -1,4 +1,4 @@
-import { DEFAULT_ZONE_DETAIL, assembleZones, assertZoneDetail } from "../../core/index.ts";
+import { DEFAULT_ZONE_DETAIL, assembleZones, assertZoneCells, assertZoneDetail } from "../../core/index.ts";
 import type {
   ImageRaster,
   PictureZones,
@@ -70,6 +70,7 @@ export function createZoneWeaver(pool: ZoneTaskPool = createZoneTaskPool()): Zon
 
   const weave: ZoneWeaver["weave"] = async (image, options, signal) => {
     const { zones, jobs } = await plan(image, options, signal);
+    assertZoneCells(jobs, options.detail ?? DEFAULT_ZONE_DETAIL);
     const keys = jobs.map((job) => JSON.stringify(job));
     const cells = new Array<ZoneCells>(jobs.length);
     // Big zones go first, as the last one to finish decides how long it takes.

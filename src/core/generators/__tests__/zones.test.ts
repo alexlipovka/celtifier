@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { meshToProjectData, projectDataToMesh } from "../../export/index.ts";
 import { solveKnot } from "../../knot/index.ts";
-import { isConvexPolygon } from "../../math/index.ts";
+import { dist, isConvexPolygon, pointInPolygon, signedArea } from "../../math/index.ts";
 import { HalfEdgeMesh } from "../../mesh/index.ts";
 import {
   ZONE_FILLS,
   applyFills,
+  estimateZoneCells,
   findZones,
   generateMatrixMesh,
   generateZoneMesh,
@@ -170,6 +171,39 @@ describe("generateZoneMesh", () => {
     }
   });
 
+  /** Interlocking zones with wavy rims, narrow necks and deep hollows. */
+  const wavy = (seed: number): ImageRaster =>
+    picture((x, y) => {
+      const wave = Math.sin(x * (11 + seed * 3) + seed) * 0.16 + Math.sin(x * (31 + seed * 7) + 1) * 0.06;
+      return grey(y < 0.36 + wave ? 20 : y < 0.62 + wave * 0.8 ? 120 : y < 0.8 - wave * 0.6 ? 60 : 255);
+    });
+
+  test.each([
+    [2, 28],
+    [12, 20],
+    [13, 20],
+    [28, 28],
+  ])("leaves room in every cell and keeps zones off each other (picture %p at detail %p)", (seed, detail) => {
+    const jobs = planZones(split(wavy(seed), { steps: 4 }, {}, detail));
+    const zones = jobs.map(weaveZone).map(({ points, cells }) => cells.map((cell) => cell.map((v) => points[v]!)));
+    expect(zones.length).toBeGreaterThan(2);
+    for (const corners of zones.flat()) {
+      const shortest = Math.min(...corners.map((p, i) => dist(p, corners[(i + 1) % corners.length]!)));
+      expect(shortest / Math.sqrt(Math.abs(signedArea(corners)))).toBeGreaterThan(0.3);
+    }
+    // Straight sides may graze the curve of the next zone, but no cell has its middle there.
+    zones.forEach((own, k) => {
+      const others = zones.filter((_, other) => other !== k).flat();
+      for (const corners of own) {
+        const middle = {
+          x: corners.reduce((sum, p) => sum + p.x, 0) / corners.length,
+          y: corners.reduce((sum, p) => sum + p.y, 0) / corners.length,
+        };
+        expect(others.some((other) => pointInPolygon(middle, other))).toBe(false);
+      }
+    });
+  });
+
   test("makes cells smaller where the picture is darker", () => {
     const mesh = generateZoneMesh(twoAreas, areas);
     const centers = mesh.getFaces().map(({ id }) => mesh.getFaceCentroid(id).x);
@@ -204,6 +238,25 @@ describe("generateZoneMesh", () => {
   test("says what to change when nothing can be woven", () => {
     expect(() => generateZoneMesh(thinRing, { detail: 16 })).toThrow("too narrow to weave");
     expect(() => generateZoneMesh(picture(() => grey(255)))).toThrow("too light to build a knot from");
+  });
+
+  test("weaves a picture in one tone as tightly as that tone asks for", () => {
+    const cellsOf = (value: number): number => generateZoneMesh(picture(() => grey(value)), { detail: 16 }).getFaces().length;
+    expect(cellsOf(0)).toBeGreaterThan(400);
+    expect(cellsOf(0)).toBe(cellsOf(40));
+    expect(() => cellsOf(255)).toThrow("too light");
+  });
+
+  test("estimates the cells, and refuses more than can be edited before weaving them", () => {
+    for (const image of [sphere, twoAreas]) {
+      const zones = split(image, {}, {}, 32);
+      const jobs = planZones(zones);
+      const cells = jobs.map(weaveZone).reduce((sum, zone) => sum + zone.cells.length, 0);
+      expect(estimateZoneCells(jobs) / cells).toBeCloseTo(1, 0.7);
+    }
+    const started = performance.now();
+    expect(() => generateZoneMesh(picture(() => grey(0)), { detail: 72 })).toThrow(/cells are too many to edit .* lower Detail to \d+/);
+    expect(performance.now() - started).toBeLessThan(3000);
   });
 
   test("weaves a flat subject on a transparent background", () => {

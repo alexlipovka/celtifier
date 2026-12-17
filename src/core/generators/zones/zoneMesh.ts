@@ -159,6 +159,29 @@ function rangeOf(values: readonly number[]): [number, number] {
   return values.reduce<[number, number]>(([low, high], v) => [Math.min(low, v), Math.max(high, v)], [Infinity, -Infinity]);
 }
 
+/** Keeps zones near the size that the other image styles allow, where editing stays responsive. */
+export const MAX_ZONE_CELLS = 4000;
+
+/** About how many cells `jobs` will give, usually within a tenth. */
+export function estimateZoneCells(jobs: readonly ZoneJob[]): number {
+  return Math.round(
+    jobs.reduce((sum, { loops, size, grades: { values } }) => {
+      const area = Math.abs(loops.reduce((total, loop) => total + signedArea(loop), 0));
+      const perArea = values.reduce((total, grade) => total + grade ** -2, 0) / values.length / size ** 2;
+      return sum + area * perArea;
+    }, 0),
+  );
+}
+
+/** Throws when `jobs`, planned at `detail`, would give a mesh too big to edit. */
+export function assertZoneCells(jobs: readonly ZoneJob[], detail: number): void {
+  const cells = estimateZoneCells(jobs);
+  if (cells > MAX_ZONE_CELLS) {
+    const fitting = Math.max(MIN_ZONE_DETAIL, Math.floor(detail * Math.sqrt(MAX_ZONE_CELLS / cells)));
+    throw new Error(`About ${cells} cells are too many to edit (${MAX_ZONE_CELLS} at most); lower Detail to ${fitting}`);
+  }
+}
+
 export interface WorldSize {
   readonly width: number;
   readonly height: number;
@@ -172,20 +195,24 @@ function joinZones(zones: PictureZones, woven: readonly ZoneCells[], world: Worl
   for (const { points, cells } of woven) {
     const ids = new Map<number, string>();
     for (const cell of cells) {
-      if (!isConvexPolygon(cell.map((v) => points[v]!))) {
+      const corners = cell.map((v) => points[v]!);
+      if (!isConvexPolygon(corners)) {
         continue;
       }
-      mesh.addFace(
-        cell.map((v) => {
-          let id = ids.get(v);
-          if (id === undefined) {
-            const { x, y } = points[v]!;
-            id = mesh.addVertex({ x: x * scaleX - world.width / 2, y: y * scaleY - world.height / 2 }).id;
-            ids.set(v, id);
-          }
-          return id;
-        }),
-      );
+      const loop = cell.map((v, i) => {
+        let id = ids.get(v);
+        if (id === undefined) {
+          const { x, y } = corners[i]!;
+          id = mesh.addVertex({ x: x * scaleX - world.width / 2, y: y * scaleY - world.height / 2 }).id;
+          ids.set(v, id);
+        }
+        return id;
+      });
+      try {
+        mesh.addFace(loop);
+      } catch {
+        // A cell that overlaps another leaves a small gap, which is better than no knot at all.
+      }
     }
   }
   if (mesh.getFaces().length === 0) {
@@ -289,5 +316,7 @@ export function generateZoneMesh(image: ImageRaster, options: ZoneMeshOptions = 
     height: assertPositiveFinite(options.height ?? fallback.height, "height"),
   };
   const zones = findZones(image, prepareZonePicture(image, detail), options, options);
-  return assembleZones(zones, planZones(zones, options).map(weaveZone), world, options).mesh;
+  const jobs = planZones(zones, options);
+  assertZoneCells(jobs, detail);
+  return assembleZones(zones, jobs.map(weaveZone), world, options).mesh;
 }

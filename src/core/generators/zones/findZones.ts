@@ -109,15 +109,15 @@ export function findZones(
   });
   const inks = Array.from(sums, (sum, zone) => sum / areas[zone]!);
   const present = inks.filter((_, zone) => !transparent[zone]);
-  // Transparent parts show the paper, so even a picture in one flat tone stands out against them.
-  const range = {
-    lightest: transparent.includes(true) ? 0 : Math.min(...present),
-    darkest: Math.max(...present, 0),
-  };
+  const darkest = Math.max(...present, 0);
+  const lightestPresent = Math.min(...present, darkest);
+  const isSeeThrough = transparent.includes(true);
+  const isFlat = !isSeeThrough && darkest - lightestPresent < 1e-6;
+  // Tones are told apart from bare paper where it shows through, or when there is only one of them.
+  const range = { lightest: isSeeThrough || isFlat ? 0 : lightestPresent, darkest };
   const background = tone.background ?? DEFAULT_IMAGE_TONE.background;
-  const spread = range.darkest - range.lightest;
   const isDark = (value: number): boolean =>
-    value > background && (spread < 1e-6 ? value : (value - range.lightest) / spread) > PAPER_SHARE;
+    value > background && (value - range.lightest) / (isFlat ? 1 : Math.max(darkest - range.lightest, 1e-6)) > PAPER_SHARE;
   return {
     labels,
     width,

@@ -1,6 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
-import { MAX_ZONE_STEPS, MIN_ZONE_STEPS, ZONE_FILLS, ZONE_PIXELS_PER_CELL, ZONE_TONES, getZoneTones } from "../core/index.ts";
+import {
+  MAX_ZONE_CELLS,
+  MAX_ZONE_STEPS,
+  MIN_ZONE_STEPS,
+  ZONE_FILLS,
+  ZONE_PIXELS_PER_CELL,
+  ZONE_TONES,
+  estimateZoneCells,
+  getZoneTones,
+} from "../core/index.ts";
 import type { ZoneFill, ZoneSplit, ZoneTone } from "../core/index.ts";
 import {
   applyZoneStaging,
@@ -184,7 +193,7 @@ function ZonePicture({ plan, shape }: { readonly plan: ZonePlan | null; readonly
         ))}
       </svg>
       <figcaption className="studio-note">
-        {plan === null ? "Finding zones…" : shapes.length > 0 ? `${count} to weave; white stays empty` : describeNoZones(plan)}
+        {plan === null ? "Finding zones…" : shapes.length > 0 ? describeZones(plan, count) : describeNoZones(plan)}
       </figcaption>
     </figure>
   );
@@ -192,6 +201,13 @@ function ZonePicture({ plan, shape }: { readonly plan: ZonePlan | null; readonly
 
 function formatZoneCount(count: number): string {
   return `${count} ${count === 1 ? "zone" : "zones"}`;
+}
+
+function describeZones({ jobs }: ZonePlan, count: string): string {
+  const cells = estimateZoneCells(jobs);
+  return cells > MAX_ZONE_CELLS
+    ? `${count}, about ${cells} cells: too many to weave, lower Detail`
+    : `${count} to weave, about ${cells} cells; white stays empty`;
 }
 
 function describeNoZones({ zones }: ZonePlan): string {

@@ -1,5 +1,5 @@
 import type { Vec2 } from "../../math/index.ts";
-import { dist, isConvexPolygon } from "../../math/index.ts";
+import { dist, isConvexPolygon, signedArea } from "../../math/index.ts";
 import type { Cell } from "./cells.ts";
 import type { Ring } from "./outline.ts";
 
@@ -20,6 +20,9 @@ const SHARPEST = 60;
 const FLATTEST = 165;
 const COS_SHARPEST = Math.cos((SHARPEST * Math.PI) / 180);
 const COS_FLATTEST = Math.cos((FLATTEST * Math.PI) / 180);
+
+/** Sides shorter than this, over the side of a square as big as the cell, leave no room for a strand to cross them. */
+const SHORTEST_SIDE = 0.5;
 
 /** A point that moves by less than this share of a cell in a round has come to rest. */
 const STILL = 0.002;
@@ -132,7 +135,7 @@ export function relaxCells(points: Vec2[], cells: readonly Cell[], { rimOf, size
   };
 
   const along: (number | undefined)[] = [];
-  const rooms = cells.map((_, k) => cornerRoom(x, y, loop, start[k]!, start[k + 1]!));
+  const rooms = cells.map((_, k) => cellRoom(x, y, loop, start[k]!, start[k + 1]!));
   const changed: number[] = [];
   // Only cells with a corner that moved in the round before want anything new.
   const awake = new Uint8Array(cells.length).fill(1);
@@ -164,7 +167,7 @@ export function relaxCells(points: Vec2[], cells: readonly Cell[], { rimOf, size
     x[v] = to.x;
     y[v] = to.y;
     beside.forEach((k, i) => {
-      changed[i] = cornerRoom(x, y, loop, start[k]!, start[k + 1]!);
+      changed[i] = cellRoom(x, y, loop, start[k]!, start[k + 1]!);
       before = Math.min(before, rooms[k]!);
       after = Math.min(after, changed[i]!);
     });
@@ -211,8 +214,8 @@ export function relaxCells(points: Vec2[], cells: readonly Cell[], { rimOf, size
   }
 }
 
-/** 1 when every corner of a cell is between `SHARPEST` and `FLATTEST`, less the further one is outside. */
-function cornerRoom(x: Float64Array, y: Float64Array, loop: Int32Array, from: number, end: number): number {
+/** 1 when every corner is between `SHARPEST` and `FLATTEST` and no side is below `SHORTEST_SIDE`, less the further off. */
+function cellRoom(x: Float64Array, y: Float64Array, loop: Int32Array, from: number, end: number): number {
   let area = 0;
   for (let i = from; i < end; i++) {
     const p = loop[i]!;
@@ -220,6 +223,7 @@ function cornerRoom(x: Float64Array, y: Float64Array, loop: Int32Array, from: nu
     area += x[p]! * y[q]! - x[q]! * y[p]!;
   }
   const side = Math.sign(area);
+  const shortest = SHORTEST_SIDE * Math.sqrt(Math.abs(area) / 2);
   let least = 1;
   let p = loop[end - 1]!;
   let q = loop[from]!;
@@ -229,6 +233,7 @@ function cornerRoom(x: Float64Array, y: Float64Array, loop: Int32Array, from: nu
     const ay = y[q]! - y[p]!;
     const bx = x[r]! - x[q]!;
     const by = y[r]! - y[q]!;
+    least = Math.min(least, Math.sqrt(bx * bx + by * by) / shortest);
     const cross = (ax * by - ay * bx) * side;
     const dot = ax * bx + ay * by;
     const cos = -dot / Math.sqrt((ax * ax + ay * ay) * (bx * bx + by * by));
@@ -242,6 +247,48 @@ function cornerRoom(x: Float64Array, y: Float64Array, loop: Int32Array, from: nu
   return least;
 }
 
+/** Length of the shortest side over that of a square as big as the cell. */
+function findShortestSide(corners: readonly Vec2[]): number {
+  const sides = corners.map((p, i) => dist(p, corners[(i + 1) % corners.length]!));
+  return Math.min(...sides) / Math.sqrt(Math.abs(signedArea(corners)));
+}
+
+/** Sides may reach this far outside, in cells of the picture's grid, before they are worth moving. */
+const LEAST_OVERHANG = 0.02;
+
+/** The place of a side furthest outside the outline, and the move that brings it back. */
+function findOverhang(a: Vec2, b: Vec2, rings: readonly Ring[], isInside: (p: Vec2) => boolean): { readonly reach: number; readonly move: Vec2 } {
+  let reach = 0;
+  let move = { x: 0, y: 0 };
+  for (const k of [0.25, 0.5, 0.75]) {
+    const p = { x: a.x + k * (b.x - a.x), y: a.y + k * (b.y - a.y) };
+    if (isInside(p)) {
+      continue;
+    }
+    const places = rings.map((ring) => ({ ring, ...ring.project(p) }));
+    const { ring, t, d } = places.reduce((near, other) => (other.d < near.d ? other : near));
+    if (d > reach) {
+      const q = ring.at(t);
+      reach = d;
+      move = { x: q.x - p.x, y: q.y - p.y };
+    }
+  }
+  return { reach, move };
+}
+
+/** Leave out cells with a side more than `most` outside the outline, where they would lie on another zone. */
+export function dropOverhangs(
+  points: readonly Vec2[],
+  cells: readonly number[][],
+  rings: readonly Ring[],
+  isInside: (p: Vec2) => boolean,
+  most: number,
+): number[][] {
+  return cells.filter((cell) =>
+    cell.every((a, i) => findOverhang(points[a]!, points[cell[(i + 1) % cell.length]!]!, rings, isInside).reach <= most),
+  );
+}
+
 /** A long straight side can cut across a hollow in the outline, into the next zone. Move such sides back inside. */
 export function pullSidesInside(
   points: Vec2[],
@@ -253,41 +300,36 @@ export function pullSidesInside(
   const cellsOf: number[][] = points.map(() => []);
   cells.forEach((cell, k) => cell.forEach((v) => cellsOf[v]!.push(k)));
 
-  /** The move that brings the place of a side furthest outside back onto the outline. */
-  const findMove = (a: Vec2, b: Vec2): Vec2 | null => {
-    let worst = 0.02;
-    let move: Vec2 | null = null;
-    for (const k of [0.25, 0.5, 0.75]) {
-      const p = { x: a.x + k * (b.x - a.x), y: a.y + k * (b.y - a.y) };
-      if (isInside(p)) {
-        continue;
-      }
-      for (const ring of rings) {
-        const { t, d } = ring.project(p);
-        if (d > worst && d < 1) {
-          const q = ring.at(t);
-          worst = d;
-          move = { x: q.x - p.x, y: q.y - p.y };
-        }
-      }
+  const shortestAround = (v: number): number =>
+    Math.min(...cellsOf[v]!.map((k) => findShortestSide(cells[k]!.map((u) => points[u]!))));
+
+  const tryMove = (v: number, by: Vec2): boolean => {
+    const old = points[v]!;
+    const before = shortestAround(v);
+    points[v] = { x: old.x + by.x, y: old.y + by.y };
+    const isSound =
+      cellsOf[v]!.every((k) => isConvexPolygon(cells[k]!.map((u) => points[u]!), 1e-3)) &&
+      shortestAround(v) >= Math.min(before, SHORTEST_SIDE);
+    if (!isSound) {
+      points[v] = old;
     }
-    return move;
+    return isSound;
   };
 
   for (let round = 0; round < 4; round++) {
     for (const cell of cells) {
       cell.forEach((a, i) => {
         const b = cell[(i + 1) % cell.length]!;
-        const move = isRim(a) && isRim(b) ? findMove(points[a]!, points[b]!) : null;
-        if (move === null) {
+        if (!isRim(a) || !isRim(b)) {
+          return;
+        }
+        const { reach, move } = findOverhang(points[a]!, points[b]!, rings, isInside);
+        if (reach < LEAST_OVERHANG) {
           return;
         }
         for (const v of [a, b]) {
-          const old = points[v]!;
-          points[v] = { x: old.x + move.x, y: old.y + move.y };
-          if (!cellsOf[v]!.every((k) => isConvexPolygon(cells[k]!.map((u) => points[u]!), 1e-3))) {
-            points[v] = old;
-          }
+          // As far as the cells there allow.
+          [1, 0.5, 0.25].some((share) => tryMove(v, { x: share * move.x, y: share * move.y }));
         }
       });
     }
