@@ -1,5 +1,5 @@
 import { MAX_ZONE_DETAIL, findLayer, getEditedKnotLayer } from "../../core/index.ts";
-import type { DocumentData, ImageLayer, ProjectData, ZoneMeshOptions } from "../../core/index.ts";
+import type { DocumentData, ImageLayer, ProjectData, ZoneMeshOptions, ZoneTone } from "../../core/index.ts";
 import { fail } from "../actionResult.ts";
 import type { EditorContext } from "../index.ts";
 import type { ReferenceImage } from "../referenceImage.ts";
@@ -100,12 +100,23 @@ export function createZoneGenerator(ctx: EditorContext, weaver: ZoneWeaver = cre
 
       const layer = findImageLayer(ctx.doc.getState().document, image.id);
       const wasResized = layer !== null && startLayer !== null && layer.width !== startLayer.width;
-      return commitImageMesh(ctx, {
+      let unfilled: readonly ZoneTone[] = [];
+      const result = commitImageMesh(ctx, {
         image: layer === null ? image : { ...image, ...pickPlacement(layer) },
         options: wasResized ? { ...options, size: Math.max(layer.width, layer.height) } : options,
         layerId: knot.id,
-        build: woven.toMesh,
+        build: (world) => {
+          const assembly = woven.assemble(world);
+          unfilled = assembly.unfilled;
+          return assembly.mesh;
+        },
       });
+      if (result.ok && unfilled.length > 0) {
+        ctx.ui.getState().setWarningMessage(
+          `The fill does not fit into the ${unfilled.join(" and ")} zones; try fewer steps or more detail`,
+        );
+      }
+      return result;
     } catch (err) {
       return signal.aborted ? CANCELLED : fail(ctx, err);
     } finally {

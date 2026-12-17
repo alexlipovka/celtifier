@@ -1,3 +1,5 @@
+export { ZONE_FILLS, applyFills } from "./fills.ts";
+export type { FilledPiece, ZoneFill } from "./fills.ts";
 export {
   DEFAULT_ZONE_OPTIONS,
   MAX_ZONE_STEPS,
@@ -13,13 +15,15 @@ export { weaveZone } from "./weaveZone.ts";
 export type { ZoneCells, ZoneJob } from "./weaveZone.ts";
 export {
   DEFAULT_ZONE_DETAIL,
+  DEFAULT_ZONE_FILLS,
   DEFAULT_ZONE_WEAVE_OPTIONS,
   MAX_ZONE_DETAIL,
   ZONE_RIBBON_WIDTH,
+  ZONE_TONES,
+  assembleZones,
   assertZoneDetail,
   generateZoneMesh,
-  joinZones,
+  getZoneTones,
   planZones,
-  varyZoneWidths,
 } from "./zoneMesh.ts";
-export type { WorldSize, ZoneMeshOptions, ZoneWeaveOptions } from "./zoneMesh.ts";
+export type { WorldSize, ZoneAssembly, ZoneFills, ZoneMeshOptions, ZoneTone, ZoneWeaveOptions } from "./zoneMesh.ts";

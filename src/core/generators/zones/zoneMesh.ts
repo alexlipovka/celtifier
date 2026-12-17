@@ -4,7 +4,9 @@ import { HalfEdgeMesh } from "../../mesh/index.ts";
 import { imageWorldSize } from "../imageField.ts";
 import type { ImageRaster, ImageToneOptions, InkField } from "../imageField.ts";
 import { assertNonNegativeFinite, assertPositiveFinite, assertPositiveInt } from "../validation.ts";
-import { coverageFor, findZones } from "./findZones.ts";
+import { applyFills } from "./fills.ts";
+import type { ZoneFill } from "./fills.ts";
+import { coverageFor, findZones, zoneAt } from "./findZones.ts";
 import type { PictureZones, ZoneOptions } from "./findZones.ts";
 import { traceZone } from "./outline.ts";
 import { PIXELS_PER_CELL, prepareZonePicture } from "./picture.ts";
@@ -42,6 +44,15 @@ export const DEFAULT_ZONE_WEAVE_OPTIONS: Required<ZoneWeaveOptions> = {
   tidy: 15,
 };
 
+/** Which third of the tones being woven a zone is in. */
+export type ZoneTone = "dark" | "middle" | "light";
+
+export const ZONE_TONES: readonly ZoneTone[] = ["dark", "middle", "light"];
+
+export type ZoneFills = Readonly<Record<ZoneTone, ZoneFill>>;
+
+export const DEFAULT_ZONE_FILLS: ZoneFills = { dark: "plain", middle: "plain", light: "plain" };
+
 export interface ZoneMeshOptions extends ImageToneOptions, ZoneOptions, ZoneWeaveOptions {
   /** Grid cells along the image's longer side. */
   readonly detail?: number;
@@ -50,6 +61,8 @@ export interface ZoneMeshOptions extends ImageToneOptions, ZoneOptions, ZoneWeav
   readonly height?: number;
   /** 0 gives all ribbons one width, 1 makes them thin in light tones and thick in dark ones. */
   readonly widthVariability?: number;
+  /** Designs to repeat over the zones of each tone. */
+  readonly fills?: ZoneFills;
 }
 
 /** Cell size, in ribbon widths, whose plain weave covers `share` of the paper. */
@@ -152,7 +165,7 @@ export interface WorldSize {
 }
 
 /** Put woven zones into one mesh, with the middle of the picture at the world origin. */
-export function joinZones(zones: PictureZones, woven: readonly ZoneCells[], world: WorldSize): HalfEdgeMesh {
+function joinZones(zones: PictureZones, woven: readonly ZoneCells[], world: WorldSize): HalfEdgeMesh {
   const mesh = new HalfEdgeMesh();
   const scaleX = (world.width * PIXELS_PER_CELL) / zones.width;
   const scaleY = (world.height * PIXELS_PER_CELL) / zones.height;
@@ -192,7 +205,7 @@ const THICK = 1.35;
 const WIDEST_SHARE = 0.46;
 
 /** Set ribbon widths by tone on top of cell size, as far as the cells leave room. */
-export function varyZoneWidths(mesh: HalfEdgeMesh, zones: PictureZones, variability: number, world: WorldSize): void {
+function varyZoneWidths(mesh: HalfEdgeMesh, zones: PictureZones, variability: number, world: WorldSize): void {
   if (assertShare(variability, "widthVariability") === 0) {
     return;
   }
@@ -213,6 +226,57 @@ export function varyZoneWidths(mesh: HalfEdgeMesh, zones: PictureZones, variabil
   }
 }
 
+/** By zone: its tone, or null for zones left as paper. */
+export function getZoneTones({ coverage, woven }: Pick<PictureZones, "coverage" | "woven">): (ZoneTone | null)[] {
+  const [lightest, darkest] = rangeOf(coverage.filter((_, zone) => woven[zone]));
+  return coverage.map((value, zone) => {
+    if (!woven[zone]) {
+      return null;
+    }
+    const lightness = darkest > lightest ? (darkest - value) / (darkest - lightest) : 0;
+    return lightness < 1 / 3 ? "dark" : lightness < 2 / 3 ? "middle" : "light";
+  });
+}
+
+/** Fill the zones of `mesh` and return the tones that have zones, but none with room for its fill. */
+function fillZones(mesh: HalfEdgeMesh, zones: PictureZones, fills: ZoneFills, world: WorldSize): ZoneTone[] {
+  if (ZONE_TONES.every((tone) => fills[tone] === "plain")) {
+    return [];
+  }
+  const tones = getZoneTones(zones);
+  const toneOf = (faceId: string): ZoneTone | null => {
+    const { x, y } = mesh.getFaceCentroid(faceId);
+    return tones[zoneAt(zones, { x: x / world.width + 0.5, y: y / world.height + 0.5 })] ?? null;
+  };
+  const pieces = applyFills(mesh, (faceId) => {
+    const tone = toneOf(faceId);
+    return tone === null ? "plain" : fills[tone];
+  }).map(({ faceId, filled }) => ({ tone: toneOf(faceId), filled }));
+  return ZONE_TONES.filter((tone) => {
+    const own = pieces.filter((piece) => piece.tone === tone);
+    return fills[tone] !== "plain" && own.length > 0 && own.every(({ filled }) => filled === 0);
+  });
+}
+
+export interface ZoneAssembly {
+  readonly mesh: HalfEdgeMesh;
+  /** Tones whose fill did not fit into any of their zones. */
+  readonly unfilled: readonly ZoneTone[];
+}
+
+/** Put woven zones into one mesh of size `world`, and give it its fills and widths. Throws when nothing was woven. */
+export function assembleZones(
+  zones: PictureZones,
+  woven: readonly ZoneCells[],
+  world: WorldSize,
+  { fills = DEFAULT_ZONE_FILLS, widthVariability = 0 }: Pick<ZoneMeshOptions, "fills" | "widthVariability"> = {},
+): ZoneAssembly {
+  const mesh = joinZones(zones, woven, world);
+  const unfilled = fillZones(mesh, zones, fills, world);
+  varyZoneWidths(mesh, zones, widthVariability, world);
+  return { mesh, unfilled };
+}
+
 /**
  * Split `image` into zones of similar tone or colour and weave each as a knot of its own, in rows that follow its outline,
  * with smaller cells where the image is darker. The middle of the image lands on the world origin.
@@ -225,7 +289,5 @@ export function generateZoneMesh(image: ImageRaster, options: ZoneMeshOptions = 
     height: assertPositiveFinite(options.height ?? fallback.height, "height"),
   };
   const zones = findZones(image, prepareZonePicture(image, detail), options, options);
-  const mesh = joinZones(zones, planZones(zones, options).map(weaveZone), world);
-  varyZoneWidths(mesh, zones, options.widthVariability ?? 0, world);
-  return mesh;
+  return assembleZones(zones, planZones(zones, options).map(weaveZone), world, options).mesh;
 }

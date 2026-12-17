@@ -888,6 +888,8 @@ describe("generators", () => {
     const read = (options: Record<string, unknown>) =>
       getAppliedImageOptions({ ...project, generator: { kind: "image", options } }, flatImage(1));
     expect(read(older)).toEqual(DEFAULT_IMAGE_GENERATOR_OPTIONS);
+    const fills = { dark: "hearts", middle: "plain", light: "braids" } as const;
+    expect(read({ ...older, zones: { fills } })?.zones).toEqual({ ...DEFAULT_IMAGE_GENERATOR_OPTIONS.zones, fills });
     expect(read({ ...older, zones: { steps: 6 } })?.zones).toEqual({ ...DEFAULT_IMAGE_GENERATOR_OPTIONS.zones, steps: 6 });
   });
 

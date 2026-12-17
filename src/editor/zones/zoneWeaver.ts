@@ -1,9 +1,9 @@
-import { DEFAULT_ZONE_DETAIL, assertZoneDetail, joinZones, varyZoneWidths } from "../../core/index.ts";
+import { DEFAULT_ZONE_DETAIL, assembleZones, assertZoneDetail } from "../../core/index.ts";
 import type {
-  HalfEdgeMesh,
   ImageRaster,
   PictureZones,
   WorldSize,
+  ZoneAssembly,
   ZoneCells,
   ZoneJob,
   ZoneMeshOptions,
@@ -17,7 +17,7 @@ import type { ZonePlan } from "./zoneTasks.ts";
 export interface WovenZones {
   readonly zones: PictureZones;
   /** Throws when no zone has room for a strand. */
-  toMesh(world: WorldSize): HalfEdgeMesh;
+  assemble(world: WorldSize): ZoneAssembly;
 }
 
 export interface ZoneWeaver {
@@ -81,11 +81,7 @@ export function createZoneWeaver(pool: ZoneTaskPool = createZoneTaskPool()): Zon
     );
     return {
       zones,
-      toMesh: (world) => {
-        const mesh = joinZones(zones, cells, world);
-        varyZoneWidths(mesh, zones, options.widthVariability ?? 0, world);
-        return mesh;
-      },
+      assemble: (world) => assembleZones(zones, cells, world, options),
     };
   };
 

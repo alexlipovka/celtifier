@@ -1,18 +1,23 @@
 import { describe, expect, test } from "bun:test";
 import { meshToProjectData, projectDataToMesh } from "../../export/index.ts";
+import { solveKnot } from "../../knot/index.ts";
 import { isConvexPolygon } from "../../math/index.ts";
-import type { HalfEdgeMesh } from "../../mesh/index.ts";
+import { HalfEdgeMesh } from "../../mesh/index.ts";
 import {
+  ZONE_FILLS,
+  applyFills,
   findZones,
+  generateMatrixMesh,
   generateZoneMesh,
-  joinZones,
+  getZoneTones,
+  assembleZones,
   planZones,
   prepareZonePicture,
   rgbaToImageRaster,
   weaveZone,
   zoneAt,
 } from "../index.ts";
-import type { ImageRaster, ImageToneOptions, ZoneOptions } from "../index.ts";
+import type { ImageRaster, ImageToneOptions, ZoneFill, ZoneOptions } from "../index.ts";
 
 type Pixel = readonly [r: number, g: number, b: number, a?: number];
 
@@ -161,7 +166,7 @@ describe("generateZoneMesh", () => {
       const zones = split(image);
       const woven = planZones(zones).map(weaveZone);
       const cells = woven.reduce((sum, zone) => sum + zone.cells.length, 0);
-      expect(joinZones(zones, woven, { width: 400, height: 300 }).getFaces()).toHaveLength(cells);
+      expect(assembleZones(zones, woven, { width: 400, height: 300 }).mesh.getFaces()).toHaveLength(cells);
     }
   });
 
@@ -210,5 +215,85 @@ describe("generateZoneMesh", () => {
     expect(() => generateZoneMesh(sphere, { detail: 73 })).toThrow("detail must be at most 72");
     expect(() => generateZoneMesh(sphere, { shading: 2 })).toThrow("shading must be at most 1");
     expect(() => generateZoneMesh(sphere, { gap: -1 })).toThrow("gap must be a non-negative");
+  });
+});
+
+describe("zone fills", () => {
+  const grid = (cols: number, rows: number): HalfEdgeMesh => generateMatrixMesh({ cols, rows, width: 40 * cols, height: 40 * rows });
+  const countStates = (mesh: HalfEdgeMesh): number[] =>
+    ["wall", "straight"].map((state) => mesh.getEdges().filter((e) => !mesh.isBoundaryEdge(e.id) && e.state === state).length);
+
+  // Per tile over 36, 16 or 9 of them, less the breaks that fall on the border of the grid.
+  test.each<[ZoneFill, walls: number, straights: number]>([
+    ["plain", 0, 0],
+    ["braids", 6 * 12 - 12, 0],
+    ["loops", 4 * 36 - 24, 0],
+    ["rings", 3 * 16 - 4, 2 * 16 - 8],
+    ["chains", 4 * 16, 16 - 4],
+    ["hearts", 4 * 16 - 16, 16 - 4],
+    ["medallions", 6 * 9, 4 * 9],
+  ])("%s breaks a plain grid in a regular pattern", (fill, walls, straights) => {
+    const mesh = grid(12, 12);
+    expect(applyFills(mesh, () => fill)).toMatchObject([{ filled: fill === "plain" ? 0 : 144, cells: 144 }]);
+    expect(countStates(mesh)).toEqual([walls, straights]);
+  });
+
+  test("the breaks repeat at the size of the tile", () => {
+    const mesh = grid(12, 12);
+    applyFills(mesh, () => "hearts");
+    const at = (x: number, y: number) =>
+      mesh.getEdges().find((e) => {
+        const p = mesh.getEdgeMidpoint(e.id);
+        return Math.abs(p.x - x) < 1 && Math.abs(p.y - y) < 1;
+      })!.state;
+    const states = [0, 1, 2].flatMap((row) => [1, 2, 3].map((col) => at(120 + col * 40, 120 + row * 40 + 20)));
+    expect(states.some((state) => state !== "cross")).toBe(true);
+    expect([0, 1, 2].flatMap((row) => [1, 2, 3].map((col) => at(240 + col * 40, 240 + row * 40 + 20)))).toEqual(states);
+  });
+
+  test("fills both parts of a piece that irregular cells cut apart", () => {
+    // Two grids of 4 x 4 joined by a triangle, which no tile can cross.
+    const mesh = new HalfEdgeMesh();
+    const corner = (dx: number): string[] =>
+      Array.from({ length: 25 }, (_, i) => mesh.addVertex({ x: dx + (i % 5) * 10, y: Math.floor(i / 5) * 10 }).id);
+    const [left, right] = [corner(0), corner(50)];
+    for (const ids of [left, right]) {
+      for (let i = 0; i < 16; i++) {
+        const v = Math.floor(i / 4) * 5 + (i % 4);
+        mesh.addFace([ids[v]!, ids[v + 1]!, ids[v + 6]!, ids[v + 5]!]);
+      }
+    }
+    mesh.addFace([left[4]!, right[0]!, left[9]!]);
+    mesh.addFace([right[0]!, right[5]!, left[9]!]);
+    expect(applyFills(mesh, () => "loops")).toMatchObject([{ filled: 32, cells: 34 }]);
+  });
+
+  test.each([...ZONE_FILLS])("%s leaves no loop without a crossing over bent rows", (fill) => {
+    const mesh = generateZoneMesh(sphere, { fills: { dark: fill, middle: fill, light: fill } });
+    const loops = solveKnot(mesh).strands.filter(({ steps }) => steps.every((step) => step.transition !== "cross"));
+    expect(loops).toHaveLength(0);
+    expect(countStates(mesh)[0]! > 0).toBe(fill !== "plain");
+  });
+
+  test("fills only the zones of the chosen tone, and reports where nothing fits", () => {
+    const options = { steps: 2, detail: 24, edits: [{ kind: "show", at: RIGHT }] } as const;
+    const zones = split(twoAreas, options);
+    expect(getZoneTones(zones)[zoneAt(zones, LEFT)]).toBe("dark");
+    expect(getZoneTones(zones)[zoneAt(zones, RIGHT)]).toBe("light");
+
+    const mesh = generateZoneMesh(twoAreas, { ...options, fills: { dark: "braids", middle: "rings", light: "plain" } });
+    const walls = mesh.getEdges().filter((e) => e.state === "wall" && !mesh.isBoundaryEdge(e.id));
+    expect(walls.length).toBeGreaterThan(20);
+    expect(walls.every((e) => mesh.getEdgeMidpoint(e.id).x < 0)).toBe(true);
+
+    const fills = { dark: "plain", middle: "plain", light: "medallions" } as const;
+    const narrow = planZones(zones).map((job) => weaveZone({ ...job, size: 4, smallest: 4 }));
+    expect(assembleZones(zones, narrow, { width: 400, height: 300 }, { fills }).unfilled).toEqual(["light"]);
+    expect(assembleZones(zones, planZones(zones).map(weaveZone), { width: 400, height: 300 }, { fills }).unfilled).toEqual([]);
+  });
+
+  test("rejects an unknown fill", () => {
+    const fills = { dark: "stripes", middle: "plain", light: "plain" } as never;
+    expect(() => generateZoneMesh(twoAreas, { detail: 16, fills })).toThrow('Invalid zone fill "stripes"');
   });
 });

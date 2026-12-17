@@ -23,7 +23,7 @@ import type { EditorContext, ImageGeneratorOptions, ImageStyle, ReferenceImage, 
 import { createImageLiveUpdater } from "./imageLiveUpdate.ts";
 import type { ImageLiveUpdater } from "./imageLiveUpdate.ts";
 import { CommittedNumberField, Segmented, SliderRow } from "./inspectorControls.tsx";
-import { ZoneAdvancedControls, ZoneSplitControls } from "./ZoneControls.tsx";
+import { ZoneAdvancedControls, ZoneFillControls, ZoneSplitControls, useZonePlan } from "./ZoneControls.tsx";
 
 const STYLE_OPTIONS: readonly { readonly id: ImageStyle; readonly label: string }[] = [
   { id: "rings", label: "Rings" },
@@ -152,6 +152,7 @@ export function ImageGeneratorControls({ ctx, options, setOptions, onApplied }: 
 
   const raster = image?.raster ?? SQUARE;
   const isZones = options.style === "zones";
+  const plan = useZonePlan(ctx, image, options);
   const maxDetail = getMaxImageDetail(raster, options.style);
   const detail = Math.min(options.detail, maxDetail);
   const grid = imageGridSize(raster, detail);
@@ -242,7 +243,7 @@ export function ImageGeneratorControls({ ctx, options, setOptions, onApplied }: 
         onChange={(style) => update(switchImageStyle(options, style))}
       />
       {isZones && (
-        <ZoneSplitControls ctx={ctx} image={image} options={options} tx={sliderTx} onChange={updateZones} />
+        <ZoneSplitControls plan={plan} image={image} zones={options.zones} tx={sliderTx} onChange={updateZones} />
       )}
       <div className="studio-grid-2" title="Proportions follow the image">
         {(["width", "height"] as const).map((side) => (
@@ -283,7 +284,12 @@ export function ImageGeneratorControls({ ctx, options, setOptions, onApplied }: 
         <span>Invert</span>
         <input type="checkbox" checked={options.invert} onChange={(e) => update({ invert: e.target.checked })} />
       </label>
-      {isZones && <ZoneAdvancedControls zones={options.zones} tx={sliderTx} onChange={updateZones} />}
+      {isZones && (
+        <>
+          <ZoneFillControls plan={plan} zones={options.zones} onChange={updateZones} />
+          <ZoneAdvancedControls zones={options.zones} tx={sliderTx} onChange={updateZones} />
+        </>
+      )}
       <button
         type="button"
         className="studio-btn studio-btn-primary studio-btn-block"

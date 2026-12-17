@@ -92,6 +92,12 @@ The small picture in the panel shows the zones, as dark as they will be woven. I
 | Brightness, Contrast | Move the limits between the zones |
 | Background Cutoff | Leaves out zones lighter than this |
 
+**Fill** repeats a small design over the zones, chosen separately for the dark, middle and light ones. *Plain Weave* leaves them as they are. A menu says *None here* when the picture has no zones of that tone, as is usual for the middle ones at 3 steps.
+
+![The six fills](./images/zone-fills.webp)
+
+A fill is made of Wall and Straight edges, so you can change it by hand with the Breakline tool afterwards; the next change in the panel replaces such edits. Cells where the rows do not line up stay plain weave. Fills need room: they show best in big zones, with few steps and a Detail of about 24 to 36, and Medallions need the most.
+
 Under **Advanced**:
 
 | Control | Effect |

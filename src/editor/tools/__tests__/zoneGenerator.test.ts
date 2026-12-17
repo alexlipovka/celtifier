@@ -8,7 +8,7 @@ import {
   withActiveLayer,
   withImageTransform,
 } from "../../../core/index.ts";
-import type { DocumentData, ImageLayer } from "../../../core/index.ts";
+import type { DocumentData, ImageLayer, ZoneTone } from "../../../core/index.ts";
 import {
   DEFAULT_IMAGE_GENERATOR_OPTIONS,
   addKnotLayer,
@@ -32,7 +32,7 @@ const raster = { width: 4, height: 3, darkness: new Float32Array(12), alpha: new
 /** A weaver that finishes when told to, with a grid of `cols` x 1 over the whole picture. */
 function setup() {
   const ctx = createEditorContext();
-  const weaves: { readonly signal: AbortSignal; finish(cols: number): Promise<void>; fail(message: string): Promise<void> }[] = [];
+  const weaves: { readonly signal: AbortSignal; finish(cols: number, unfilled?: readonly ZoneTone[]): Promise<void>; fail(message: string): Promise<void> }[] = [];
   const weaver: ZoneWeaver = {
     plan: () => Promise.reject(new Error("not used")),
     weave: (_image, _options, signal) =>
@@ -40,10 +40,12 @@ function setup() {
         signal!.addEventListener("abort", () => reject(signal!.reason));
         weaves.push({
           signal: signal!,
-          finish: (cols) => {
-            const toMesh: WovenZones["toMesh"] = ({ width, height }) =>
-              generateMatrixMesh({ rows: 1, cols, width, height, origin: { x: -width / 2, y: -height / 2 } });
-            resolve({ toMesh } as WovenZones);
+          finish: (cols, unfilled = []) => {
+            const assemble: WovenZones["assemble"] = ({ width, height }) => ({
+              mesh: generateMatrixMesh({ rows: 1, cols, width, height, origin: { x: -width / 2, y: -height / 2 } }),
+              unfilled,
+            });
+            resolve({ assemble } as WovenZones);
             return Bun.sleep(0);
           },
           fail: (message) => {
@@ -203,6 +205,16 @@ describe("zone generator", () => {
     doc().commitTransaction();
     expect(await done).toEqual({ ok: true });
     expect([faces(), imageLayer().x, steps()]).toEqual([5, 90, 3]);
+  });
+
+  test("says which zones had no room for their fill, and keeps the knot", async () => {
+    const { ctx, generator, image, addImage, weaves, faces } = setup();
+    addImage();
+    const done = generator.apply(image, OPTIONS);
+    await weaves[0]!.finish(5, ["dark", "light"]);
+    expect(await done).toEqual({ ok: true });
+    expect(faces()).toBe(5);
+    expect(ctx.ui.getState().warningMessage).toContain("does not fit into the dark and light zones");
   });
 
   test("a failed weave shows a warning and changes nothing", async () => {

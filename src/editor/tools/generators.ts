@@ -1,6 +1,7 @@
 import {
   DEFAULT_IMAGE_TONE,
   DEFAULT_ZONE_DETAIL,
+  DEFAULT_ZONE_FILLS,
   DEFAULT_ZONE_OPTIONS,
   DEFAULT_ZONE_WEAVE_OPTIONS,
   MAX_ZONE_DETAIL,
@@ -40,6 +41,7 @@ import type {
   RibbonStrokeStyle,
   TriangularMeshOptions,
   Vec2,
+  ZoneFills,
   ZoneOptions,
   ZoneWeaveOptions,
 } from "../../core/index.ts";
@@ -260,12 +262,14 @@ export type ImageStyle = ImageMeshStyle | "zones";
 /** What only the `zones` style uses. */
 export interface ZoneSettings extends Required<ZoneOptions>, Required<ZoneWeaveOptions> {
   readonly widthVariability: number;
+  readonly fills: ZoneFills;
 }
 
 export const DEFAULT_ZONE_SETTINGS: ZoneSettings = {
   ...DEFAULT_ZONE_OPTIONS,
   ...DEFAULT_ZONE_WEAVE_OPTIONS,
   widthVariability: 0,
+  fills: DEFAULT_ZONE_FILLS,
 };
 
 export interface ImageGeneratorOptions

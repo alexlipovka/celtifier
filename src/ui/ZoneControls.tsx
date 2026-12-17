@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { MAX_ZONE_STEPS, MIN_ZONE_STEPS, ZONE_PIXELS_PER_CELL } from "../core/index.ts";
-import type { ZoneSplit } from "../core/index.ts";
+import { MAX_ZONE_STEPS, MIN_ZONE_STEPS, ZONE_FILLS, ZONE_PIXELS_PER_CELL, ZONE_TONES, getZoneTones } from "../core/index.ts";
+import type { ZoneFill, ZoneSplit, ZoneTone } from "../core/index.ts";
 import { getZoneGenerator } from "../editor/index.ts";
 import type { EditorContext, ImageGeneratorOptions, ReferenceImage, ZonePlan, ZoneSettings } from "../editor/index.ts";
 import { Segmented, SliderRow } from "./inspectorControls.tsx";
@@ -11,8 +11,20 @@ const SPLIT_OPTIONS: readonly { readonly id: ZoneSplit; readonly label: string }
   { id: "colour", label: "Colour" },
 ];
 
+const FILL_LABELS: Record<ZoneFill, string> = {
+  plain: "Plain Weave",
+  braids: "Braids",
+  loops: "Loops",
+  rings: "Rings",
+  chains: "Chains",
+  hearts: "Hearts",
+  medallions: "Medallions",
+};
+
+const TONE_LABELS: Record<ZoneTone, string> = { dark: "Dark Zones", middle: "Middle Zones", light: "Light Zones" };
+
 interface ZoneSlider {
-  readonly key: Exclude<keyof ZoneSettings, "splitBy" | "steps" | "edits">;
+  readonly key: Exclude<keyof ZoneSettings, "splitBy" | "steps" | "edits" | "fills">;
   readonly label: string;
   readonly title: string;
   readonly min: number;
@@ -87,14 +99,14 @@ const ADVANCED_SLIDERS: readonly ZoneSlider[] = [
   },
 ];
 
-/** The zones of `image`, following `options` as closely as they can be worked out. */
-function useZonePlan(ctx: EditorContext, image: ReferenceImage | null, options: ImageGeneratorOptions): ZonePlan | null {
+/** The zones of `image`, following `options` as closely as they can be worked out; null for other styles. */
+export function useZonePlan(ctx: EditorContext, image: ReferenceImage | null, options: ImageGeneratorOptions): ZonePlan | null {
   const [plan, setPlan] = useState<ZonePlan | null>(null);
   const wantedRef = useRef<{ readonly image: ReferenceImage; readonly options: ImageGeneratorOptions } | null>(null);
   const isBusyRef = useRef(false);
   const imageRef = useRef(image);
   imageRef.current = image;
-  const raster = image?.raster ?? null;
+  const raster = options.style === "zones" ? (image?.raster ?? null) : null;
 
   useEffect(() => {
     if (raster === null) {
@@ -166,17 +178,15 @@ function describeNoZones({ zones }: ZonePlan): string {
 }
 
 interface ZoneControlsProps {
-  readonly ctx: EditorContext;
+  readonly plan: ZonePlan | null;
   readonly image: ReferenceImage | null;
-  readonly options: ImageGeneratorOptions;
+  readonly zones: ZoneSettings;
   readonly tx: Pick<SliderTransaction, "start" | "finish">;
   readonly onChange: (zones: ZoneSettings) => void;
 }
 
 /** How the picture is split, with a small view of the result. */
-export function ZoneSplitControls({ ctx, image, options, tx, onChange }: ZoneControlsProps) {
-  const plan = useZonePlan(ctx, image, options);
-  const { zones } = options;
+export function ZoneSplitControls({ plan, image, zones, tx, onChange }: ZoneControlsProps) {
   return (
     <>
       {image !== null && <ZonePicture plan={plan} shape={image.raster} />}
@@ -201,7 +211,38 @@ export function ZoneSplitControls({ ctx, image, options, tx, onChange }: ZoneCon
   );
 }
 
-export function ZoneAdvancedControls({ zones, tx, onChange }: Pick<ZoneControlsProps, "tx" | "onChange"> & { readonly zones: ZoneSettings }) {
+/** A design to repeat over the zones of each tone. */
+export function ZoneFillControls({ plan, zones, onChange }: Pick<ZoneControlsProps, "plan" | "zones" | "onChange">) {
+  const present = useMemo(() => (plan === null ? null : new Set(getZoneTones(plan.zones))), [plan]);
+  return (
+    <div className="studio-field-stack" role="group" aria-label="Fill">
+      <span className="studio-field-label">Fill</span>
+      {ZONE_TONES.map((tone) => {
+        const isMissing = present !== null && !present.has(tone);
+        return (
+          <label key={tone} className="studio-field-row">
+            <span className="studio-field-label">{TONE_LABELS[tone]}</span>
+            <select
+              className="studio-select"
+              value={isMissing ? "" : zones.fills[tone]}
+              disabled={isMissing}
+              onChange={(e) => onChange({ ...zones, fills: { ...zones.fills, [tone]: e.target.value as ZoneFill } })}
+            >
+              {isMissing && <option value="">None here</option>}
+              {ZONE_FILLS.map((fill) => (
+                <option key={fill} value={fill}>
+                  {FILL_LABELS[fill]}
+                </option>
+              ))}
+            </select>
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+
+export function ZoneAdvancedControls({ zones, tx, onChange }: Pick<ZoneControlsProps, "zones" | "tx" | "onChange">) {
   return (
     <details className="studio-advanced">
       <summary>Advanced</summary>

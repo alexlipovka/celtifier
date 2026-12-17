@@ -122,7 +122,7 @@ describe("zone weaver", () => {
     const { weaver } = setupWeaver();
     const options = { ...OPTIONS, widthVariability: 0.5 };
     const woven = await weaver.weave(image, options);
-    expect(meshToProjectData(woven.toMesh(WORLD))).toEqual(
+    expect(meshToProjectData(woven.assemble(WORLD).mesh)).toEqual(
       meshToProjectData(generateZoneMesh(image, { ...options, ...WORLD })),
     );
   });
@@ -139,6 +139,8 @@ describe("zone weaver", () => {
     expect(kinds()).toEqual(["plan", "prepare", "weave", "weave"]);
     await weaver.weave(image, { ...OPTIONS, widthVariability: 1 });
     expect(kinds()).toEqual(["plan"]);
+    await weaver.weave(image, { ...OPTIONS, fills: { dark: "loops", middle: "plain", light: "plain" } });
+    expect(kinds()).toEqual(["plan"]);
     await weaver.weave(image, { ...OPTIONS, edits: [{ kind: "hide", at: { x: 0.1, y: 0.5 } }] });
     expect(kinds()).toEqual(["plan"]);
     await weaver.weave(twoAreas(40), OPTIONS);
@@ -148,6 +150,6 @@ describe("zone weaver", () => {
   test("the bundled worker runs and answers like the main thread", async () => {
     const options = { ...OPTIONS, ...WORLD };
     const woven = await createZoneWeaver(createZoneTaskPool({ size: 2 })).weave(image, options);
-    expect(meshToProjectData(woven.toMesh(WORLD))).toEqual(meshToProjectData(generateZoneMesh(image, options)));
+    expect(meshToProjectData(woven.assemble(WORLD).mesh)).toEqual(meshToProjectData(generateZoneMesh(image, options)));
   });
 });
