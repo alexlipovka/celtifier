@@ -36,7 +36,13 @@ export const INPUTS: readonly Input[] = [
   { name: "cat", file: "cat.jpg", tone: { contrast: 2.5, brightness: 0.5, background: 0.05 }, lines: "edges" },
 ];
 
-export const load = (i: Input) => loadRaster(`${DIR}/${i.file}`);
+const rasters = new Map<string, ReturnType<typeof loadRaster>>();
+
+export function load({ file }: Input): ReturnType<typeof loadRaster> {
+  let raster = rasters.get(file);
+  if (!raster) rasters.set(file, (raster = loadRaster(`${DIR}/${file}`)));
+  return raster;
+}
 
 export const FINDERS: Record<string, ZoneOptions> = {
   "tone3": { method: "tone", levels: 3 },

@@ -69,8 +69,6 @@ bun runZones.ts find|weave [image,image]
 | Mosaic joined | No walls, so strands run through zones. Far fewer loops, softer borders |
 | Mosaic shaded | Walls from zones, width from the picture. Closest to the photo, least graphic |
 
-Finding zones takes about 2 s here, mostly the bilateral filter, which is unoptimised.
-
 ## How the mesh follows the traces
 
 ![Close-up](./mesh-closeup.webp)
@@ -170,7 +168,21 @@ bun playground.ts   # http://localhost:4321
 
    Click a zone to hide it, show it, or merge it into one it touches, with undo. Edits are kept as points deep inside the zones, so they carry over when other settings change, as long as a zone still covers that point.
 
-Changing a zone setting while looking at the knot shows the new zones first, then the knot. Zones redraw in about 0.5 s once a picture has been read; a weave takes 2 to 6 s, and newer settings interrupt it between zones.
+Changing a zone setting while looking at the knot shows the new zones first, then the knot. Newer settings interrupt a weave at once.
+
+### Speed
+
+Building the mesh, in seconds, on a machine with 4 threads:
+
+| | Face | Cat | Wave | Sphere |
+| --- | --- | --- | --- | --- |
+| At first | 21.2 | 9.9 | 6.7 | 23.1 |
+| Now | 3.7 | 0.7 | 0.6 | 2.4 |
+
+- Most came from plain loops over flat arrays, and from looking cell sizes up on a grid rather than among the points nearby.
+- Zones do not touch, so they are built side by side in workers (`flowPool.ts`). A picture that is mostly one zone, like the face, gains little from that.
+- A zone is rebuilt only if something that decides it changed: after hiding a zone, the rest takes 0.07 s.
+- Finding zones again takes 0.1 to 0.2 s, as the evened-out picture and its colour groups are kept.
 
 ### Tight spots
 

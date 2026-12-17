@@ -67,7 +67,7 @@ export async function findZones(path: string, image: ImageRaster, detail: number
   const middle = L.reduce((s, v) => s + v, 0) / L.length;
   const adjusted = brightness === 0 && contrast === 1 ? L : L.map((v) => (v - middle) * contrast + middle + shift);
   if (method === "colour") {
-    labels = cluster(lab, levels, adjusted);
+    labels = nearestCentre(adjusted, lab[1]!, lab[2]!, findCentres(lab, levels));
   } else {
     const steps = method === "local" ? [] : otsu(L, method === "tone" ? levels : levels - 1);
     const near = method === "tone" ? L : blur(L, w, h, PX * 4);
@@ -133,18 +133,38 @@ async function loadLab(path: string, w: number, h: number): Promise<Float64Array
 
 /** Bilateral filter, a few times: evens out texture but leaves edges where they are. */
 function flatten(lab: Float64Array[], w: number, h: number, rounds = 4, radius = 4, range = 9): void {
-  for (let k = 0; k < rounds; k++) {
-    const from = lab.map((c) => Float64Array.from(c));
+  const side = 2 * radius + 1;
+  const nearness = Float64Array.from({ length: side * side }, (_, i) => Math.exp(-(((i % side) - radius) ** 2 + (Math.floor(i / side) - radius) ** 2) / (radius * radius)));
+  // Looking likeness up by squared colour distance is far quicker than working it out; past the end it is next to nothing.
+  const PER_UNIT = 64;
+  const likeness = Float64Array.from({ length: 40 * range * range * PER_UNIT }, (_, i) => Math.exp(-(i + 0.5) / PER_UNIT / (2 * range * range)));
+  const [outL, outA, outB] = lab as [Float64Array, Float64Array, Float64Array];
+  for (let round = 0; round < rounds; round++) {
+    const L = outL.slice();
+    const A = outA.slice();
+    const B = outB.slice();
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const i = y * w + x;
-      let [t, L, a, b] = [0, 0, 0, 0];
+      let t = 0;
+      let l = 0;
+      let a = 0;
+      let b = 0;
       for (let v = Math.max(0, y - radius); v <= Math.min(h - 1, y + radius); v++) for (let u = Math.max(0, x - radius); u <= Math.min(w - 1, x + radius); u++) {
         const j = v * w + u;
-        const d = (from[0]![j]! - from[0]![i]!) ** 2 + (from[1]![j]! - from[1]![i]!) ** 2 + (from[2]![j]! - from[2]![i]!) ** 2;
-        const m = Math.exp(-d / (2 * range * range) - ((u - x) ** 2 + (v - y) ** 2) / (radius * radius));
-        t += m; L += m * from[0]![j]!; a += m * from[1]![j]!; b += m * from[2]![j]!;
+        const dl = L[j]! - L[i]!;
+        const da = A[j]! - A[i]!;
+        const db = B[j]! - B[i]!;
+        const k = ((dl * dl + da * da + db * db) * PER_UNIT) | 0;
+        if (k >= likeness.length) continue;
+        const m = likeness[k]! * nearness[(v - y + radius) * side + u - x + radius]!;
+        t += m;
+        l += m * L[j]!;
+        a += m * A[j]!;
+        b += m * B[j]!;
       }
-      lab[0]![i] = L / t; lab[1]![i] = a / t; lab[2]![i] = b / t;
+      outL[i] = l / t;
+      outA[i] = a / t;
+      outB[i] = b / t;
     }
   }
 }
@@ -173,52 +193,78 @@ function otsu(L: Float64Array, levels: number): number[] {
   return out;
 }
 
-/** k-means in Lab, started from colours far apart. */
-function cluster(lab: readonly Float64Array[], k: number, lightness: Float64Array): Int32Array {
-  const n = lab[0]!.length;
-  const at = (i: number): number[] => lab.map((c) => c[i]!);
-  const d = (i: number, c: readonly number[]): number => (lab[0]![i]! - c[0]!) ** 2 + (lab[1]![i]! - c[1]!) ** 2 + (lab[2]![i]! - c[2]!) ** 2;
+const centresOf = new WeakMap<readonly Float64Array[], Map<number, number[][]>>();
+
+/** Colours of `k` groups in `lab`, by k-means from colours far apart. Kept, as lightness changes do not affect them. */
+function findCentres(lab: readonly Float64Array[], k: number): number[][] {
+  const known = centresOf.get(lab) ?? new Map<number, number[][]>();
+  centresOf.set(lab, known);
+  const found = known.get(k);
+  if (found) return found;
+  const [L, A, B] = lab as [Float64Array, Float64Array, Float64Array];
+  const n = L.length;
   const centres = [lab.map((c) => c.reduce((s, v) => s + v, 0) / n)];
   while (centres.length < k) {
-    let [far, farD] = [0, -1];
-    for (let i = 0; i < n; i += 7) { const m = Math.min(...centres.map((c) => d(i, c))); if (m > farD) (far = i, (farD = m)); }
-    centres.push(at(far));
+    let far = 0;
+    let farD = -1;
+    for (let i = 0; i < n; i += 7) {
+      const d = Math.min(...centres.map((c) => (L[i]! - c[0]!) ** 2 + (A[i]! - c[1]!) ** 2 + (B[i]! - c[2]!) ** 2));
+      if (d > farD) (far = i, (farD = d));
+    }
+    centres.push(lab.map((c) => c[far]!));
   }
-  const out = new Int32Array(n);
   for (let round = 0; round < 25; round++) {
-    const sums = centres.map(() => [0, 0, 0, 0]);
+    const own = nearestCentre(L, A, B, centres);
+    const sums = centres.map(() => new Float64Array(4));
     for (let i = 0; i < n; i++) {
-      let [best, bestD] = [0, Infinity];
-      centres.forEach((c, z) => { const v = d(i, c); if (v < bestD) (best = z, (bestD = v)); });
-      out[i] = best;
-      const s = sums[best]!;
-      s[0]! += lab[0]![i]!; s[1]! += lab[1]![i]!; s[2]! += lab[2]![i]!; s[3]!++;
+      const s = sums[own[i]!]!;
+      s[0]! += L[i]!;
+      s[1]! += A[i]!;
+      s[2]! += B[i]!;
+      s[3]!++;
     }
     sums.forEach((s, z) => { if (s[3]! > 0) centres[z] = [s[0]! / s[3]!, s[1]! / s[3]!, s[2]! / s[3]!]; });
   }
-  if (lightness === lab[0]) return out;
-  const changed = [lightness, lab[1]!, lab[2]!];
-  return out.map((_, i) => {
-    let [best, bestD] = [0, Infinity];
-    centres.forEach((c, z) => { const v = (changed[0]![i]! - c[0]!) ** 2 + (changed[1]![i]! - c[1]!) ** 2 + (changed[2]![i]! - c[2]!) ** 2; if (v < bestD) (best = z, (bestD = v)); });
-    return best;
-  });
+  known.set(k, centres);
+  return centres;
+}
+
+function nearestCentre(L: Float64Array, A: Float64Array, B: Float64Array, centres: readonly (readonly number[])[]): Int32Array {
+  const flat = Float64Array.from(centres.flat());
+  const out = new Int32Array(L.length);
+  for (let i = 0; i < out.length; i++) {
+    let best = 0;
+    let bestD = Infinity;
+    for (let z = 0; z < centres.length; z++) {
+      const d = (L[i]! - flat[3 * z]!) ** 2 + (A[i]! - flat[3 * z + 1]!) ** 2 + (B[i]! - flat[3 * z + 2]!) ** 2;
+      if (d < bestD) (best = z, (bestD = d));
+    }
+    out[i] = best;
+  }
+  return out;
 }
 
 /** Most common label around each pixel, which rounds off ragged outlines. */
 function majority(labels: Int32Array, w: number, h: number, r: number): Int32Array {
-  const votes = new Map<number, number>();
-  return labels.map((own, i) => {
-    const [x, y] = [i % w, Math.floor(i / w)];
-    votes.clear();
-    for (let v = Math.max(0, y - r); v <= Math.min(h - 1, y + r); v++) for (let u = Math.max(0, x - r); u <= Math.min(w - 1, x + r); u++) {
-      const z = labels[v * w + u]!;
-      votes.set(z, (votes.get(z) ?? 0) + 1);
+  const votes = new Int32Array(labels.reduce((m, z) => Math.max(m, z), 0) + 1);
+  const out = new Int32Array(labels.length);
+  for (let y = 0; y < h; y++) {
+    const top = Math.max(0, y - r);
+    const bottom = Math.min(h - 1, y + r);
+    votes.fill(0);
+    const count = (x: number, by: number): void => {
+      if (x >= 0 && x < w) for (let v = top; v <= bottom; v++) votes[labels[v * w + x]!]! += by;
+    };
+    for (let x = 0; x < r; x++) count(x, 1);
+    for (let x = 0; x < w; x++) {
+      count(x + r, 1);
+      count(x - r - 1, -1);
+      let best = labels[y * w + x]!;
+      for (let z = 0; z < votes.length; z++) if (votes[z]! > votes[best]!) best = z;
+      out[y * w + x] = best;
     }
-    let best = own;
-    for (const [z, n] of votes) if (n > votes.get(best)!) best = z;
-    return best;
-  });
+  }
+  return out;
 }
 
 /** Split labels into connected pieces, then absorb the small ones, smallest first. */

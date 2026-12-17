@@ -5,10 +5,11 @@
 import Delaunator from "delaunator";
 import { HalfEdgeMesh, isConvexPolygon, signedArea } from "../../src/core/index.ts";
 import type { Vec2 } from "../../src/core/index.ts";
+import { fillZones } from "./flowPool.ts";
 import { pairIntoQuads } from "./lineMeshes.ts";
 import { moveRowEnds } from "./rowEnds.ts";
 import type { RowMesh } from "./rowEnds.ts";
-import { Ring, inset, isInside, spread, zoneLoops } from "./rows.ts";
+import { Ring, inset, spread, zoneLoops } from "./rows.ts";
 import type { RowsOptions } from "./rows.ts";
 import type { Zones } from "./zones.ts";
 
@@ -22,9 +23,54 @@ class Buckets {
   add(p: Vec2, i: number): void { const k = this.key(p.x, p.y); const b = this.map.get(k); if (b) b.push(i); else this.map.set(k, [i]); }
   near(p: Vec2): number[] {
     const out: number[] = [];
-    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) { const b = this.map.get(this.key(p.x + dx * this.side, p.y + dy * this.side)); if (b) out.push(...b); }
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+      const bucket = this.map.get(this.key(p.x + dx * this.side, p.y + dy * this.side));
+      if (bucket) for (const i of bucket) out.push(i);
+    }
     return out;
   }
+}
+
+/** Weighted neighbours of every node: those of `i` are entries `start[i]` up to `start[i + 1]`. */
+interface Links {
+  readonly start: Int32Array;
+  readonly to: Int32Array;
+  readonly weight: Float64Array;
+}
+
+function packLinks(of: readonly ReadonlyMap<number, number>[]): Links {
+  const count = of.reduce((sum, m) => sum + m.size, 0);
+  const out = { start: new Int32Array(of.length + 1), to: new Int32Array(count), weight: new Float64Array(count) };
+  let k = 0;
+  of.forEach((m, i) => {
+    for (const [j, w] of m) (out.to[k] = j, out.weight[k++] = w);
+    out.start[i + 1] = k;
+  });
+  return out;
+}
+
+/** Whether points are inside loops, holes left out. Sides are kept by the strips of height `strip` they pass through. */
+function insideTest(loops: readonly Vec2[][], strip: number): (p: Vec2) => boolean {
+  const strips = new Map<number, number[]>();
+  for (const l of loops) l.forEach((a, i) => {
+    const b = l[(i + 1) % l.length]!;
+    for (let k = Math.floor(Math.min(a.y, b.y) / strip); k <= Math.floor(Math.max(a.y, b.y) / strip); k++) {
+      const sides = strips.get(k);
+      if (sides) sides.push(a.x, a.y, b.x, b.y);
+      else strips.set(k, [a.x, a.y, b.x, b.y]);
+    }
+  });
+  return ({ x, y }) => {
+    const sides = strips.get(Math.floor(y / strip));
+    if (!sides) return false;
+    let inside = false;
+    for (let k = 0; k < sides.length; k += 4) {
+      const ay = sides[k + 1]!;
+      const by = sides[k + 3]!;
+      if (ay > y !== by > y && sides[k]! + ((y - ay) * (sides[k + 2]! - sides[k]!)) / (by - ay) > x) inside = !inside;
+    }
+    return inside;
+  };
 }
 
 interface Level {
@@ -36,7 +82,7 @@ interface Level {
   readonly size: Float64Array;
   /** On the outline, where a lattice line must run along it: 1 when that is the first axis, 2 when the second. */
   readonly edge: Uint8Array;
-  readonly links: readonly (readonly { j: number; w: number }[])[];
+  readonly links: Links;
   readonly px: Float64Array;
   readonly py: Float64Array;
   /** Where each node goes on the next, coarser level. */
@@ -45,12 +91,13 @@ interface Level {
 
 function coarser(l: Level): Level {
   const n = l.x.length;
+  const { start, to, weight } = l.links;
   const up = new Int32Array(n).fill(-1);
   let m = 0;
   for (let i = 0; i < n; i++) {
     if (up[i] !== -1) continue;
     let [best, w] = [-1, 0];
-    for (const k of l.links[i]!) if (up[k.j] === -1 && k.j !== i && k.w > w) (best = k.j, (w = k.w));
+    for (let k = start[i]!; k < start[i + 1]!; k++) if (up[to[k]!] === -1 && to[k] !== i && weight[k]! > w) (best = to[k]!, (w = weight[k]!));
     up[i] = m;
     if (best >= 0) up[best] = m;
     m++;
@@ -68,10 +115,30 @@ function coarser(l: Level): Level {
   }
   for (let u = 0; u < m; u++) (out.x[u]! /= n2[u]!, out.y[u]! /= n2[u]!, out.size[u]! /= n2[u]!);
   const maps: Map<number, number>[] = Array.from({ length: m }, () => new Map());
-  l.links.forEach((ls, i) => ls.forEach(({ j, w }) => { const [a, b] = [up[i]!, up[j]!]; if (a !== b) maps[a]!.set(b, (maps[a]!.get(b) ?? 0) + w); }));
+  for (let i = 0; i < n; i++) for (let k = start[i]!; k < start[i + 1]!; k++) {
+    const [a, b] = [up[i]!, up[to[k]!]!];
+    if (a !== b) maps[a]!.set(b, (maps[a]!.get(b) ?? 0) + weight[k]!);
+  }
   out.px.set(out.x);
   out.py.set(out.y);
-  return { ...out, links: maps.map((q) => [...q].map(([j, w]) => ({ j, w }))) };
+  return { ...out, links: packLinks(maps) };
+}
+
+/** Average directions with the ones around, away from the outline. */
+function evenOutDirections({ c, s, edge, links: { start, to } }: Level, rounds: number): void {
+  for (let round = 0; round < rounds; round++) for (let i = 0; i < edge.length; i++) {
+    const from = start[i]!;
+    const end = start[i + 1]!;
+    if (edge[i] !== 0 || from === end) continue;
+    let sumC = 0;
+    let sumS = 0;
+    for (let k = from; k < end; k++) {
+      sumC += c[to[k]!]!;
+      sumS += s[to[k]!]!;
+    }
+    c[i] = sumC / (end - from);
+    s[i] = sumS / (end - from);
+  }
 }
 
 /** Move every lattice to agree with its neighbours', as each sees the other's nearest lattice point. */
@@ -80,26 +147,38 @@ function settlePositions(l: Level, sweeps: number): void {
   const cos = new Float64Array(n);
   const sin = new Float64Array(n);
   for (let i = 0; i < n; i++) { const a = Math.atan2(l.s[i]!, l.c[i]!) / 4; cos[i] = Math.cos(a); sin[i] = Math.sin(a); }
-  for (let k = 0; k < sweeps; k++) for (let i = 0; i < n; i++) {
-    let [x, y, t] = [l.px[i]!, l.py[i]!, 0];
-    for (const { j, w } of l.links[i]!) {
-      const [c, s, size] = [cos[j]!, sin[j]!, l.size[j]!];
-      const [dx, dy] = [x - l.px[j]!, y - l.py[j]!];
+  const { px, py, size: sizes } = l;
+  const { start, to, weight } = l.links;
+  for (let sweep = 0; sweep < sweeps; sweep++) for (let i = 0; i < n; i++) {
+    let x = px[i]!;
+    let y = py[i]!;
+    let t = 0;
+    for (let k = start[i]!; k < start[i + 1]!; k++) {
+      const j = to[k]!;
+      const w = weight[k]!;
+      const c = cos[j]!;
+      const s = sin[j]!;
+      const size = sizes[j]!;
+      const dx = x - px[j]!;
+      const dy = y - py[j]!;
       const u = Math.round((dx * c + dy * s) / size) * size;
       const v = Math.round((-dx * s + dy * c) / size) * size;
-      x = (x * t + (l.px[j]! + u * c - v * s) * w) / (t + w);
-      y = (y * t + (l.py[j]! + u * s + v * c) * w) / (t + w);
+      x = (x * t + (px[j]! + u * c - v * s) * w) / (t + w);
+      y = (y * t + (py[j]! + u * s + v * c) * w) / (t + w);
       t += w;
     }
-    const [c, s, size] = [cos[i]!, sin[i]!, l.size[i]!];
-    let [a, b] = [(x - l.x[i]!) * c + (y - l.y[i]!) * s, -(x - l.x[i]!) * s + (y - l.y[i]!) * c];
+    const c = cos[i]!;
+    const s = sin[i]!;
+    const size = sizes[i]!;
+    let a = (x - l.x[i]!) * c + (y - l.y[i]!) * s;
+    let b = -(x - l.x[i]!) * s + (y - l.y[i]!) * c;
     a -= Math.round(a / size) * size;
     b -= Math.round(b / size) * size;
     // One of the two axes runs along the outline, so the other offset must be zero there.
     if (l.edge[i] === 1) b = 0;
     else if (l.edge[i] === 2) a = 0;
-    l.px[i] = l.x[i]! + a * c - b * s;
-    l.py[i] = l.y[i]! + a * s + b * c;
+    px[i] = l.x[i]! + a * c - b * s;
+    py[i] = l.y[i]! + a * s + b * c;
   }
 }
 
@@ -108,13 +187,14 @@ function settlePositions(l: Level, sweeps: number): void {
  * sizes rise across the turn as fast as the direction changes along it, as in a conformal map. `drift` is over how many
  * cells sizes come back to the ones wished for.
  */
-function fitSizes(at: readonly Vec2[], links: Level["links"], { c, s }: Level, wished: Float64Array, drift: number, size: number): Float64Array {
+function fitSizes(at: readonly Vec2[], { start, to }: Links, { c, s }: Level, wished: Float64Array, drift: number, size: number): Float64Array {
   if (drift === 0) return wished;
   const n = at.length;
   const turn = (i: number, j: number): number => Math.atan2(s[j]! * c[i]! - c[j]! * s[i]!, c[j]! * c[i]! + s[j]! * s[i]!) / 4;
   const slope = at.map((p, i) => {
     let [xx, xy, yy, xt, yt] = [1e-9, 0, 1e-9, 0, 0];
-    for (const { j } of links[i]!) {
+    for (let k = start[i]!; k < start[i + 1]!; k++) {
+      const j = to[k]!;
       const [dx, dy, t] = [at[j]!.x - p.x, at[j]!.y - p.y, turn(i, j)];
       xx += dx * dx; xy += dx * dy; yy += dy * dy; xt += dx * t; yt += dy * t;
     }
@@ -123,29 +203,69 @@ function fitSizes(at: readonly Vec2[], links: Level["links"], { c, s }: Level, w
   });
   const goal = wished.map((w) => Math.log(w));
   const now = Float64Array.from(goal);
-  const reach = links.reduce((sum, l, i) => sum + l.reduce((q, { j }) => q + dist(at[i]!, at[j]!), 0), 0) / links.reduce((sum, l) => sum + l.length, 0);
+  let reach = 0;
+  /** By link: how much larger, as a logarithm, the size should be at this end than at the other. */
+  const rise = new Float64Array(to.length);
+  for (let i = 0; i < n; i++) for (let k = start[i]!; k < start[i + 1]!; k++) {
+    const j = to[k]!;
+    const [dx, dy] = [at[i]!.x - at[j]!.x, at[i]!.y - at[j]!.y];
+    reach += Math.hypot(dx, dy) / to.length;
+    rise[k] = ((slope[i]!.y + slope[j]!.y) * dx - (slope[i]!.x + slope[j]!.x) * dy) / 2;
+  }
   const hold = 6 * (reach / (drift * size)) ** 2;
   for (let round = 0; round < 400; round++) for (let i = 0; i < n; i++) {
-    let [sum, weight] = [hold * goal[i]!, hold];
-    for (const { j } of links[i]!) {
-      const [dx, dy] = [at[i]!.x - at[j]!.x, at[i]!.y - at[j]!.y];
-      const rise = ((slope[i]!.y + slope[j]!.y) * dx - (slope[i]!.x + slope[j]!.x) * dy) / 2;
-      sum += now[j]! + rise;
-      weight++;
-    }
-    now[i] = now[i]! + 1.7 * (sum / weight - now[i]!);
+    let sum = hold * goal[i]!;
+    for (let k = start[i]!; k < start[i + 1]!; k++) sum += now[to[k]!]! + rise[k]!;
+    now[i] = now[i]! + 1.7 * (sum / (hold + start[i + 1]! - start[i]!) - now[i]!);
   }
   return now.map((v, i) => wished[i]! * Math.exp(Math.min(MOST_DRIFT, Math.max(-MOST_DRIFT, v - goal[i]!))));
 }
 /** Furthest that sizes may drift from the ones wished for, as a logarithm. */
 const MOST_DRIFT = Math.log(1.6);
 
-interface ZoneMesh { readonly points: Vec2[]; readonly faces: number[][] }
+/** `read` looked up once per crossing of a grid, as needed, and blended in between. */
+function onGrid(read: (p: Vec2) => number, low: Vec2, high: Vec2, step: number): (p: Vec2) => number {
+  const cols = Math.ceil((high.x - low.x) / step) + 2;
+  const rows = Math.ceil((high.y - low.y) / step) + 2;
+  const known = new Float64Array(cols * rows).fill(NaN);
+  const at = (col: number, row: number): number => {
+    const k = row * cols + col;
+    if (Number.isNaN(known[k]!)) known[k] = read({ x: low.x + col * step, y: low.y + row * step });
+    return known[k]!;
+  };
+  return (p) => {
+    const x = Math.min(cols - 1.001, Math.max(0, (p.x - low.x) / step));
+    const y = Math.min(rows - 1.001, Math.max(0, (p.y - low.y) / step));
+    const [col, row] = [Math.floor(x), Math.floor(y)];
+    const [u, v] = [x - col, y - row];
+    return (at(col, row) * (1 - u) + at(col + 1, row) * u) * (1 - v) + (at(col, row + 1) * (1 - u) + at(col + 1, row + 1) * u) * v;
+  };
+}
 
-function fillZone(loops: readonly Vec2[][], wanted: number, smallest: number, gap: number, wish: (p: Vec2) => number, drift: number, tidy: number): ZoneMesh {
+export interface ZoneMesh { readonly points: Vec2[]; readonly faces: number[][] }
+
+/** Everything that decides the mesh of one zone, as plain data that can go to a worker. Lengths are in cells. */
+export interface ZoneJob {
+  readonly loops: readonly Vec2[][];
+  readonly size: number;
+  readonly smallest: number;
+  readonly gap: number;
+  readonly drift: number;
+  readonly tidy: number;
+  /** Wished cell size over the zone's, by cell of the picture's grid from `left`, `top`; 1 everywhere when missing. */
+  readonly wish?: { readonly left: number; readonly top: number; readonly cols: number; readonly values: readonly number[] };
+}
+
+export function fillZone({ loops, size: wanted, smallest, gap, drift, tidy, wish: wishes }: ZoneJob): ZoneMesh {
+  const wish = (p: Vec2): number => {
+    if (!wishes) return 1;
+    const { left, top, cols, values } = wishes;
+    const row = Math.min(values.length / cols - 1, Math.max(0, Math.floor(p.y) - top));
+    return values[row * cols + Math.min(cols - 1, Math.max(0, Math.floor(p.x) - left))]!;
+  };
   const none = { points: [], faces: [] };
   /** Evenly spaced points: plenty for the shape, and far quicker to inset. */
-  const plain = (ls: readonly Vec2[][]): Vec2[][] => ls.map((l) => { const r = new Ring(l); const n = Math.max(8, Math.round(r.length / 0.2)); return Array.from({ length: n }, (_, i) => r.at((i * r.length) / n)); });
+  const plain = (ls: readonly Vec2[][], step = 0.2): Vec2[][] => ls.map((l) => { const r = new Ring(l); const n = Math.max(8, Math.round(r.length / step)); return Array.from({ length: n }, (_, i) => r.at((i * r.length) / n)); });
   let first = inset(plain(loops), gap / 2);
   // Opening rounds off tips and drops slivers too thin for a strand to turn in.
   const round = 0.42 * smallest;
@@ -156,11 +276,13 @@ function fillZone(loops: readonly Vec2[][], wanted: number, smallest: number, ga
   const ys = first.flatMap((l) => l.map((p) => p.y));
   const [x0, x1, y0, y1] = [xs.reduce((a, b) => Math.min(a, b)), xs.reduce((a, b) => Math.max(a, b)), ys.reduce((a, b) => Math.min(a, b)), ys.reduce((a, b) => Math.max(a, b))];
   let [lo, hi] = [0, Math.min(x1 - x0, y1 - y0) / 2];
-  while (hi - lo > 0.03) { const m = (lo + hi) / 2; if (inset(first, m).length > 0) lo = m; else hi = m; }
+  const rough = plain(first, 0.5);
+  while (hi - lo > 0.03) { const m = (lo + hi) / 2; if (inset(rough, m).length > 0) lo = m; else hi = m; }
   const base = Math.min(wanted, Math.max(smallest, 0.7 * lo));
   const across = Math.max(1, Math.round((2 * lo) / base));
   const size = across <= 4 ? Math.min(1.25 * base, (2 * lo) / across) : base;
   const rings = first.map((l) => new Ring(l));
+  const isInside = insideTest(first, size);
 
   const h = size / 3;
   const at: Vec2[] = [];
@@ -192,11 +314,16 @@ function fillZone(loops: readonly Vec2[][], wanted: number, smallest: number, ga
   const n = at.length;
   const near = new Buckets(1.7 * h);
   at.forEach((p, i) => near.add(p, i));
-  const links = at.map((p, i) => near.near(p).flatMap((j) => {
-    const d = dist(p, at[j]!);
-    if (i === j || d > 1.7 * h) return [];
-    if ((i < onEdge || j < onEdge) && !(i < onEdge && j < onEdge) && !isInside({ x: p.x + 0.5 * (at[j]!.x - p.x), y: p.y + 0.5 * (at[j]!.y - p.y) }, first)) return [];
-    return [{ j, w: 1 }];
+  const links = packLinks(at.map((p, i) => {
+    const out = new Map<number, number>();
+    for (const j of near.near(p)) {
+      const q = at[j]!;
+      if (i === j || dist(p, q) > 1.7 * h) continue;
+      // Across a notch in the outline, points are near without belonging together.
+      if (i < onEdge !== j < onEdge && !isInside({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 })) continue;
+      out.set(j, 1);
+    }
+    return out;
   }));
 
   // Directions: start from a blend of the outline's, then let them even out.
@@ -204,33 +331,36 @@ function fillZone(loops: readonly Vec2[][], wanted: number, smallest: number, ga
     x: Float64Array.from(at, (p) => p.x), y: Float64Array.from(at, (p) => p.y), c: new Float64Array(n), s: new Float64Array(n),
     size: new Float64Array(n).fill(size), edge: new Uint8Array(n), links, px: Float64Array.from(at, (p) => p.x), py: Float64Array.from(at, (p) => p.y),
   };
+  const guides = edgeAngle.flatMap((a, j) => (j % 3 === 0 && !Number.isNaN(a) ? [{ ...at[j]!, c: Math.cos(4 * a), s: Math.sin(4 * a) }] : []));
+  const blend = (part: "c" | "s") => onGrid((p) => {
+    let sum = 0;
+    let weight = 0;
+    for (const guide of guides) {
+      const d = (p.x - guide.x) ** 2 + (p.y - guide.y) ** 2 + 0.01;
+      const w = 1 / (d * Math.sqrt(d));
+      sum += w * guide[part];
+      weight += w;
+    }
+    return sum / weight;
+  }, { x: x0 - size, y: y0 - size }, { x: x1 + size, y: y1 + size }, 2 * h);
+  const [blendC, blendS] = [blend("c"), blend("s")];
   for (let i = 0; i < n; i++) {
     if (i < onEdge && !Number.isNaN(edgeAngle[i]!)) { level.c[i] = Math.cos(4 * edgeAngle[i]!); level.s[i] = Math.sin(4 * edgeAngle[i]!); level.edge[i] = Math.abs(Math.cos(Math.atan2(level.s[i]!, level.c[i]!) / 4 - edgeAngle[i]!)) > 0.7 ? 1 : 2; continue; }
-    for (let j = 0; j < onEdge; j += 3) {
-      if (Number.isNaN(edgeAngle[j]!)) continue;
-      const d = (at[i]!.x - at[j]!.x) ** 2 + (at[i]!.y - at[j]!.y) ** 2 + 0.01;
-      const w = 1 / (d * Math.sqrt(d));
-      level.c[i]! += w * Math.cos(4 * edgeAngle[j]!);
-      level.s[i]! += w * Math.sin(4 * edgeAngle[j]!);
-    }
+    level.c[i] = blendC(at[i]!);
+    level.s[i] = blendS(at[i]!);
     const m = Math.hypot(level.c[i]!, level.s[i]!) || 1;
     level.c[i]! /= m; level.s[i]! /= m;
   }
-  for (let k = 0; k < 250; k++) for (let i = 0; i < n; i++) {
-    if (level.edge[i] || links[i]!.length === 0) continue;
-    let [c, s] = [0, 0];
-    for (const { j } of links[i]!) (c += level.c[j]!, s += level.s[j]!);
-    level.c[i] = c / links[i]!.length;
-    level.s[i] = s / links[i]!.length;
-  }
+  evenOutDirections(level, 250);
   const grades = fitSizes(at, links, level, Float64Array.from(at, wish), drift, size);
   grades.forEach((g, i) => (level.size[i] = size * g));
   /** Cell size at a point over the zone's, from the samples round it. */
-  const grade = (p: Vec2): number => {
+  const gradeAt = (p: Vec2): number => {
     let [sum, weight] = [0, 0];
     for (const i of near.near(p)) { const w = 1 / ((at[i]!.x - p.x) ** 2 + (at[i]!.y - p.y) ** 2 + 0.01 * h * h); sum += w * grades[i]!; weight += w; }
     return weight === 0 ? wish(p) : sum / weight;
   };
+  const grade = onGrid(gradeAt, { x: x0 - size, y: y0 - size }, { x: x1 + size, y: y1 + size }, h);
   const levels = [level];
   while (levels.at(-1)!.x.length > 24 && levels.length < 14) {
     const next = coarser(levels.at(-1)!);
@@ -271,7 +401,7 @@ function fillZone(loops: readonly Vec2[][], wanted: number, smallest: number, ga
       const { k, t } = hits[0]!;
       const L = rings[k]!.length;
       if (corners[k]!.every((c) => { const d = Math.abs(c - t); return Math.min(d, L - d) > 0.55 * size; })) marks[k]!.push(t);
-    } else if (isInside(q, first)) free.push(q);
+    } else if (isInside(q)) free.push(q);
   }
   rings.forEach((r, k) => {
     // Space the points in local cell sizes, so big cells inside meet big sides on the outline.
@@ -290,8 +420,8 @@ function fillZone(loops: readonly Vec2[][], wanted: number, smallest: number, ga
   for (const q of free) if (points.slice(0, rim).every((o) => dist(o, q) > 0.5 * size * grade(q))) points.push(q);
   if (points.length < 3) return none;
 
-  const covered = (f: readonly Vec2[]): boolean => isInside({ x: (f[0]!.x + f[1]!.x + f[2]!.x) / 3, y: (f[0]!.y + f[1]!.y + f[2]!.y) / 3 }, first)
-    && f.every((a, i) => { const b = f[(i + 1) % 3]!; const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; return isInside(m, first) || Math.min(...rings.map((r) => r.project(m).d)) < 0.2 * size; });
+  const covered = (f: readonly Vec2[]): boolean => isInside({ x: (f[0]!.x + f[1]!.x + f[2]!.x) / 3, y: (f[0]!.y + f[1]!.y + f[2]!.y) / 3 })
+    && f.every((a, i) => { const b = f[(i + 1) % 3]!; const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; return isInside(m) || Math.min(...rings.map((r) => r.project(m).d)) < 0.2 * size; });
   const t = Delaunator.from(points, (q) => q.x, (q) => q.y).triangles;
   const tris: number[][] = [];
   for (let i = 0; i < t.length; i += 3) {
@@ -317,21 +447,22 @@ function fillZone(loops: readonly Vec2[][], wanted: number, smallest: number, ga
   if (tidy > 0) {
     const mesh: RowMesh = { points, faces: faces.map((f) => (signedArea(f.map((v) => points[v]!)) > 0 ? f : [...f].reverse())), ringOf, pinned };
     for (let pass = 0; pass < TIDY_PASSES; pass++) {
+      const had = points.length;
       const moved = moveRowEnds(mesh, { spot: (q) => grade(q) ** 0.5, size: sizeAt, perCell: 1 / tidy, longest: 40 });
       if (moved === 0) break;
-      for (let v = 0; v < points.length; v++) { const at = rimOf(v); if (at && !at.pinned) points[v] = at.ring.at(at.ring.project(points[v]!).t); }
+      for (let v = had; v < points.length; v++) { const at = rimOf(v); if (at && !at.pinned) points[v] = at.ring.at(at.ring.project(points[v]!).t); }
       relaxShapes(points, mesh.faces, rimOf, sizeAt, 40, SMOOTH);
     }
     faces = mesh.faces;
   }
   // Outline points stay put: moving them makes slivers in narrow necks, which are then trimmed and break the strand.
   relaxShapes(points, faces, (v) => { const at = rimOf(v); return at && { ...at, pinned: true }; }, sizeAt, EVEN_ROUNDS, EVEN);
-  pullInside(points, faces, (v) => ringOf[v] !== undefined, rings, first);
+  pullInside(points, faces, (v) => ringOf[v] !== undefined, rings, isInside);
   return { points, faces: dropLoners(trimSlivers(points, faces)) };
 }
 
 /** A long straight side can cut across a hollow in the outline, into the next zone. Move such sides back inside. */
-function pullInside(points: Vec2[], faces: readonly number[][], isRim: (v: number) => boolean, rings: readonly Ring[], loops: readonly Vec2[][]): void {
+function pullInside(points: Vec2[], faces: readonly number[][], isRim: (v: number) => boolean, rings: readonly Ring[], isInside: (p: Vec2) => boolean): void {
   const of = new Map<number, number[]>();
   faces.forEach((f, k) => f.forEach((v) => of.set(v, [...(of.get(v) ?? []), k])));
   for (let round = 0; round < 4; round++) for (const f of faces) f.forEach((a, i) => {
@@ -340,7 +471,7 @@ function pullInside(points: Vec2[], faces: readonly number[][], isRim: (v: numbe
     let [worst, dx, dy] = [0.02, 0, 0];
     for (const k of [0.25, 0.5, 0.75]) {
       const m = { x: points[a]!.x + k * (points[b]!.x - points[a]!.x), y: points[a]!.y + k * (points[b]!.y - points[a]!.y) };
-      if (isInside(m, loops)) continue;
+      if (isInside(m)) continue;
       for (const r of rings) { const { t, d } = r.project(m); if (d > worst && d < 1) { const q = r.at(t); (worst = d, dx = q.x - m.x, dy = q.y - m.y); } }
     }
     if (dx === 0 && dy === 0) return;
@@ -428,82 +559,147 @@ function regularShape(sides: number): Vec2[] {
 
 /** Move points so that cells get more regular or more equal in area. Outline points slide along their outline. */
 export function relaxShapes(points: Vec2[], faces: readonly number[][], rimOf: (v: number) => { ring: Ring; pinned: boolean } | null, sizeAt: (p: Vec2) => number, rounds: number, pull: Pull): void {
+  const count = points.length;
+  const x = Float64Array.from(points, (p) => p.x);
+  const y = Float64Array.from(points, (p) => p.y);
+  const start = new Int32Array(faces.length + 1);
+  faces.forEach((f, k) => (start[k + 1] = start[k]! + f.length));
+  const loop = Int32Array.from(faces.flat());
   const of: number[][] = points.map(() => []);
   faces.forEach((f, k) => f.forEach((v) => of[v]!.push(k)));
-  const turnOf = (f: readonly number[]): number => (f.reduce((s, v, i) => { const [p, q] = [points[v]!, points[f[(i + 1) % f.length]!]!]; return s + p.x * q.y - q.x * p.y; }, 0) > 0 ? 1 : -1);
-  const turns = faces.map(turnOf);
-  const shapes = faces.map((f, k) => {
-    const shape = regularShape(f.length);
-    // Mirrored, the shape runs the other way round, as the cell does.
-    return turns[k] === 1 ? shape : shape.map((p) => ({ x: p.x, y: -p.y }));
+  const rims = points.map((_, v) => rimOf(v));
+
+  /** The regular shape each cell is pulled towards, run the same way round as the cell. */
+  const shapeX = new Float64Array(loop.length);
+  const shapeY = new Float64Array(loop.length);
+  const turns = faces.map((f, k) => {
+    let area = 0;
+    f.forEach((v, i) => { const w = f[(i + 1) % f.length]!; area += x[v]! * y[w]! - x[w]! * y[v]!; });
+    const turn = area > 0 ? 1 : -1;
+    regularShape(f.length).forEach((p, i) => (shapeX[start[k]! + i] = p.x, shapeY[start[k]! + i] = turn * p.y));
+    return turn;
   });
+
+  const sumX = new Float64Array(count);
+  const sumY = new Float64Array(count);
+  const weight = new Float64Array(count);
+  const pushX = new Float64Array(16);
+  const pushY = new Float64Array(16);
+  const pullCell = (k: number): void => {
+    const from = start[k]!;
+    const n = start[k + 1]! - from;
+    let cx = 0;
+    let cy = 0;
+    for (let i = 0; i < n; i++) (cx += x[loop[from + i]!]!, cy += y[loop[from + i]!]!);
+    cx /= n;
+    cy /= n;
+    const wanted = sizeAt({ x: cx, y: cy });
+
+    // The turn and scale that bring the shape closest to the cell, and the shortest move that gives it its area: each
+    // corner goes square to the line between its neighbours.
+    let a = 0;
+    let b = 0;
+    let norm = 0;
+    let area = 0;
+    let steep = 0;
+    for (let i = 0; i < n; i++) {
+      const v = loop[from + i]!;
+      const before = loop[from + (i === 0 ? n - 1 : i - 1)]!;
+      const after = loop[from + (i === n - 1 ? 0 : i + 1)]!;
+      const dx = x[v]! - cx;
+      const dy = y[v]! - cy;
+      const tx = shapeX[from + i]!;
+      const ty = shapeY[from + i]!;
+      a += tx * dx + ty * dy;
+      b += tx * dy - ty * dx;
+      norm += tx * tx + ty * ty;
+      area += (x[v]! * y[after]! - x[after]! * y[v]!) / 2;
+      pushX[i] = (y[after]! - y[before]!) / 2;
+      pushY[i] = (x[before]! - x[after]!) / 2;
+      steep += pushX[i]! ** 2 + pushY[i]! ** 2;
+    }
+    const scale = Math.hypot(a, b) / norm || 1e-9;
+    const to = (scale + 0.5 * (wanted - scale)) / scale / norm;
+    const off = (((turns[k]! * wanted ** 2 - area) / steep) * n) / 2;
+    for (let i = 0; i < n; i++) {
+      const v = loop[from + i]!;
+      const tx = shapeX[from + i]!;
+      const ty = shapeY[from + i]!;
+      sumX[v]! += pull.shape * (cx + to * (a * tx - b * ty)) + pull.area * (x[v]! + off * pushX[i]!);
+      sumY[v]! += pull.shape * (cy + to * (b * tx + a * ty)) + pull.area * (y[v]! + off * pushY[i]!);
+      weight[v]! += pull.shape + pull.area;
+    }
+  };
+
   const along: (number | undefined)[] = [];
+  const rooms = faces.map((_, k) => cornerRoom(x, y, loop, start[k]!, start[k + 1]!));
+  const changed: number[] = [];
   for (let round = 0; round < rounds; round++) {
-    const sum = points.map(() => ({ x: 0, y: 0, n: 0 }));
-    faces.forEach((f, k) => {
-      const shape = shapes[k]!;
-      const c = { x: f.reduce((s, v) => s + points[v]!.x, 0) / f.length, y: f.reduce((s, v) => s + points[v]!.y, 0) / f.length };
-      // The turn and scale that bring the shape closest to the cell.
-      let [a, b, norm] = [0, 0, 0];
-      f.forEach((v, i) => {
-        const [dx, dy, t] = [points[v]!.x - c.x, points[v]!.y - c.y, shape[i]!];
-        a += t.x * dx + t.y * dy;
-        b += t.x * dy - t.y * dx;
-        norm += t.x * t.x + t.y * t.y;
-      });
-      const scale = Math.hypot(a, b) / norm || 1e-9;
-      const to = (scale + 0.5 * (sizeAt(c) - scale)) / scale / norm;
-      f.forEach((v, i) => {
-        const t = shape[i]!;
-        const s = sum[v]!;
-        s.x += pull.shape * (c.x + to * (a * t.x - b * t.y));
-        s.y += pull.shape * (c.y + to * (b * t.x + a * t.y));
-        s.n += pull.shape;
-      });
-      // The shortest move that gives the cell its area: each corner goes square to the line between its neighbours.
-      let [area, steep] = [0, 0];
-      const push = f.map((v, i) => {
-        const [p, q, r] = [points[f[(i + f.length - 1) % f.length]!]!, points[v]!, points[f[(i + 1) % f.length]!]!];
-        area += (q.x * r.y - r.x * q.y) / 2;
-        const g = { x: (r.y - p.y) / 2, y: (p.x - r.x) / 2 };
-        steep += g.x * g.x + g.y * g.y;
-        return g;
-      });
-      const off = (turns[k]! * sizeAt(c) ** 2 - area) / steep;
-      f.forEach((v, i) => {
-        const s = sum[v]!;
-        s.x += pull.area * (points[v]!.x + off * push[i]!.x * f.length / 2);
-        s.y += pull.area * (points[v]!.y + off * push[i]!.y * f.length / 2);
-        s.n += pull.area;
-      });
-    });
-    points.forEach((old, v) => {
-      const s = sum[v]!;
-      const rim = rimOf(v);
-      if (s.n === 0 || rim?.pinned) return;
-      let to = { x: old.x + 0.6 * (s.x / s.n - old.x), y: old.y + 0.6 * (s.y / s.n - old.y) };
+    sumX.fill(0);
+    sumY.fill(0);
+    weight.fill(0);
+    for (let k = 0; k < faces.length; k++) pullCell(k);
+    for (let v = 0; v < count; v++) {
+      const rim = rims[v];
+      if (weight[v] === 0 || rim?.pinned) continue;
+      const oldX = x[v]!;
+      const oldY = y[v]!;
+      const old = { x: oldX, y: oldY };
+      let to = { x: oldX + 0.6 * (sumX[v]! / weight[v]! - oldX), y: oldY + 0.6 * (sumY[v]! / weight[v]! - oldY) };
+      const size = sizeAt(old);
       if (rim) {
-        along[v] = rim.ring.project(to, (along[v] ??= rim.ring.project(old).t), sizeAt(old)).t;
+        along[v] = rim.ring.project(to, (along[v] ??= rim.ring.project(old).t), size).t;
         to = rim.ring.at(along[v]!);
       }
-      const before = Math.min(...of[v]!.map((k) => cornerRoom(faces[k]!.map((u) => points[u]!))));
-      points[v] = to;
-      const after = Math.min(...of[v]!.map((k) => cornerRoom(faces[k]!.map((u) => points[u]!))));
-      if (dist(to, old) > 0.4 * sizeAt(old) || (after < 1 && after < before)) (points[v] = old, along[v] = undefined);
-    });
+      const beside = of[v]!;
+      let before = 1;
+      let after = 1;
+      x[v] = to.x;
+      y[v] = to.y;
+      for (let i = 0; i < beside.length; i++) {
+        const k = beside[i]!;
+        changed[i] = cornerRoom(x, y, loop, start[k]!, start[k + 1]!);
+        before = Math.min(before, rooms[k]!);
+        after = Math.min(after, changed[i]!);
+      }
+      if (dist(to, old) > 0.4 * size || after < before) {
+        x[v] = oldX;
+        y[v] = oldY;
+        along[v] = undefined;
+      } else for (let i = 0; i < beside.length; i++) rooms[beside[i]!] = changed[i]!;
+    }
   }
+  for (let v = 0; v < count; v++) points[v] = { x: x[v]!, y: y[v]! };
 }
 
-/** At least 1 when every corner is between `SHARPEST` and `FLATTEST`, less the further one is outside. */
-function cornerRoom(f: readonly Vec2[]): number {
-  const n = f.length;
-  const area = f.reduce((s, p, i) => { const q = f[(i + 1) % n]!; return s + p.x * q.y - q.x * p.y; }, 0);
-  return Math.min(...f.map((q, i) => {
-    const [p, r] = [f[(i + n - 1) % n]!, f[(i + 1) % n]!];
-    const turn = Math.atan2(((q.x - p.x) * (r.y - q.y) - (q.y - p.y) * (r.x - q.x)) * Math.sign(area), (q.x - p.x) * (r.x - q.x) + (q.y - p.y) * (r.y - q.y));
-    const angle = 180 - (turn * 180) / Math.PI;
-    return Math.min(angle / SHARPEST, (180 - angle) / (180 - FLATTEST));
-  }));
+const COS_SHARPEST = Math.cos((SHARPEST * Math.PI) / 180);
+const COS_FLATTEST = Math.cos((FLATTEST * Math.PI) / 180);
+
+/** 1 when every corner of a cell is between `SHARPEST` and `FLATTEST`, less the further one is outside. */
+function cornerRoom(x: Float64Array, y: Float64Array, loop: Int32Array, from: number, end: number): number {
+  let area = 0;
+  for (let i = from; i < end; i++) { const p = loop[i]!; const q = loop[i + 1 === end ? from : i + 1]!; area += x[p]! * y[q]! - x[q]! * y[p]!; }
+  const side = Math.sign(area);
+  let least = 1;
+  let p = loop[end - 1]!;
+  let q = loop[from]!;
+  for (let i = from; i < end; i++) {
+    const r = loop[i + 1 === end ? from : i + 1]!;
+    const ax = x[q]! - x[p]!;
+    const ay = y[q]! - y[p]!;
+    const bx = x[r]! - x[q]!;
+    const by = y[r]! - y[q]!;
+    const cross = (ax * by - ay * bx) * side;
+    const dot = ax * bx + ay * by;
+    const cos = -dot / Math.sqrt((ax * ax + ay * ay) * (bx * bx + by * by));
+    if (!(cross > 0 && cos <= COS_SHARPEST && cos >= COS_FLATTEST)) {
+      const angle = 180 - (Math.atan2(cross, dot) * 180) / Math.PI;
+      least = Math.min(least, angle / SHARPEST, (180 - angle) / (180 - FLATTEST));
+    }
+    p = q;
+    q = r;
+  }
+  return least;
 }
 
 /** Sine of the flattest or sharpest corner, below 0 when the face is not convex. */
@@ -546,16 +742,22 @@ export interface FlowOptions extends RowsOptions {
   readonly tidy?: number;
 }
 
-/** Lets other work in between zones, and stops with an `AbortError` once `signal` is aborted. */
+/** Zones are built side by side and unchanged ones reused. Stops with an `AbortError` once `signal` is aborted. */
 export async function flowMesh(zones: Zones, place: (p: Vec2) => Vec2, { gap, smallest, sizeOf, grade, drift = 0, tidy = 0 }: FlowOptions, signal?: AbortSignal): Promise<{ mesh: HalfEdgeMesh; lost: number }> {
+  const jobs = zones.ink.flatMap((_, zone): ZoneJob[] => {
+    const size = sizeOf(zone);
+    if (size === 0) return [];
+    const loops = zoneLoops(zones, zone);
+    if (!grade) return [{ loops, size, smallest, gap, drift, tidy }];
+    let [left, right, top, bottom] = [Infinity, 0, Infinity, 0];
+    for (const l of loops) for (const p of l) (left = Math.min(left, Math.floor(p.x)), right = Math.max(right, Math.floor(p.x)), top = Math.min(top, Math.floor(p.y)), bottom = Math.max(bottom, Math.floor(p.y)));
+    const cols = right - left + 1;
+    const values = Array.from({ length: cols * (bottom - top + 1) }, (_, i) => grade(zone, { x: left + (i % cols) + 0.5, y: top + Math.floor(i / cols) + 0.5 }));
+    return [{ loops, size, smallest, gap, drift, tidy, wish: { left, top, cols, values } }];
+  });
   const mesh = new HalfEdgeMesh();
   let lost = 0;
-  for (let zone = 0; zone < zones.ink.length; zone++) {
-    const size = sizeOf(zone);
-    if (size === 0) continue;
-    await Bun.sleep(0);
-    signal?.throwIfAborted();
-    const { points, faces } = fillZone(zoneLoops(zones, zone), size, smallest, gap, (p) => grade?.(zone, p) ?? 1, drift, tidy);
+  for (const { points, faces } of await fillZones(jobs, signal)) {
     const ids = new Map<number, string>();
     for (const f of faces) {
       try {
