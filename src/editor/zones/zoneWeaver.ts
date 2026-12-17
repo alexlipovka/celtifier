@@ -1,0 +1,81 @@
+import { DEFAULT_ZONE_DETAIL, assertZoneDetail, joinZones, varyZoneWidths } from "../../core/index.ts";
+import type {
+  HalfEdgeMesh,
+  ImageRaster,
+  PictureZones,
+  WorldSize,
+  ZoneCells,
+  ZoneJob,
+  ZoneMeshOptions,
+  ZonePicture,
+} from "../../core/index.ts";
+import { createZoneTaskPool } from "./zoneTaskPool.ts";
+import type { ZoneTaskPool } from "./zoneTaskPool.ts";
+import type { ZonePlan } from "./zoneTasks.ts";
+
+/** A woven picture, not yet given a size. */
+export interface WovenZones {
+  readonly zones: PictureZones;
+  /** Throws when no zone has room for a strand. */
+  toMesh(world: WorldSize): HalfEdgeMesh;
+}
+
+export interface ZoneWeaver {
+  /** Split `image` into zones without weaving them, which is quick enough to follow a slider. */
+  plan(image: ImageRaster, options: ZoneMeshOptions, signal?: AbortSignal): Promise<ZonePlan>;
+  weave(image: ImageRaster, options: ZoneMeshOptions, signal?: AbortSignal): Promise<WovenZones>;
+}
+
+const REMEMBERED_ZONES = 200;
+
+/** A longer outline in cells means more work. */
+function estimateWork({ loops, size }: ZoneJob): number {
+  return loops.reduce((sum, loop) => sum + loop.length, 0) / size;
+}
+
+/** Create a weaver that builds zones side by side and reuses the ones that did not change. */
+export function createZoneWeaver(pool: ZoneTaskPool = createZoneTaskPool()): ZoneWeaver {
+  let prepared: { readonly image: ImageRaster; readonly detail: number; readonly picture: ZonePicture } | null = null;
+  const woven = new Map<string, ZoneCells>();
+
+  const remember = (key: string, cells: ZoneCells): void => {
+    woven.delete(key);
+    woven.set(key, cells);
+    if (woven.size > REMEMBERED_ZONES) {
+      woven.delete(woven.keys().next().value!);
+    }
+  };
+
+  const plan: ZoneWeaver["plan"] = async (image, options, signal) => {
+    const detail = assertZoneDetail(options.detail ?? DEFAULT_ZONE_DETAIL);
+    if (prepared?.image !== image || prepared.detail !== detail) {
+      prepared = { image, detail, picture: await pool.run({ kind: "prepare", image, detail }, signal) };
+    }
+    return pool.run({ kind: "plan", image, picture: prepared.picture, options }, signal);
+  };
+
+  const weave: ZoneWeaver["weave"] = async (image, options, signal) => {
+    const { zones, jobs } = await plan(image, options, signal);
+    const keys = jobs.map((job) => JSON.stringify(job));
+    const cells = new Array<ZoneCells>(jobs.length);
+    // Big zones go first, as the last one to finish decides how long it takes.
+    const order = jobs.map((job, i) => ({ job, i, work: estimateWork(job) })).sort((a, b) => b.work - a.work);
+    await Promise.all(
+      order.map(async ({ job, i }) => {
+        const key = keys[i]!;
+        cells[i] = woven.get(key) ?? (await pool.run({ kind: "weave", job }, signal));
+        remember(key, cells[i]);
+      }),
+    );
+    return {
+      zones,
+      toMesh: (world) => {
+        const mesh = joinZones(zones, cells, world);
+        varyZoneWidths(mesh, zones, options.widthVariability ?? 0, world);
+        return mesh;
+      },
+    };
+  };
+
+  return { plan, weave };
+}

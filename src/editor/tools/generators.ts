@@ -1,5 +1,7 @@
 import {
   DEFAULT_IMAGE_TONE,
+  ZONE_RIBBON_WIDTH,
+  findLayer,
   generateBraidFriezeMesh,
   generateHexagonalMesh,
   generateImageMesh,
@@ -164,6 +166,8 @@ function scaleStroke(stroke: RibbonStrokeStyle, scale: number): RibbonStrokeStyl
 }
 
 interface CommitMeshOptions {
+  /** The knot layer that gets the mesh; the one being edited when left out. */
+  readonly layerId?: string;
   readonly live?: boolean;
   readonly ribbonScale?: number;
   /** Where each vertex of the generated mesh goes; it must keep the faces convex and wound the same way. */
@@ -181,7 +185,7 @@ function commitGeneratedMesh(
   ctx: EditorContext,
   build: () => HalfEdgeMesh,
   generator: ProjectGeneratorMetadata,
-  { live = false, ribbonScale = 1, place, prepare }: CommitMeshOptions = {},
+  { layerId, live = false, ribbonScale = 1, place, prepare }: CommitMeshOptions = {},
 ): ApplyGeneratorResult {
   try {
     const mesh = build();
@@ -194,15 +198,15 @@ function commitGeneratedMesh(
       doc.cancelTransaction();
     }
 
-    const generated = meshToProjectData(
-      mesh,
-      scaleRibbon(doc.project.ribbon, ribbonScale),
-      generator,
-      { ...doc.project, ribbonStroke: scaleStroke(doc.project.ribbonStroke, ribbonScale) },
-    );
+    const target = layerId === undefined ? null : findLayer(doc.document, layerId);
+    const project = target?.kind === "knot" ? target.project : doc.project;
+    const generated = meshToProjectData(mesh, scaleRibbon(project.ribbon, ribbonScale), generator, {
+      ...project,
+      ribbonStroke: scaleStroke(project.ribbonStroke, ribbonScale),
+    });
     const nextProject = place ? { ...generated, vertices: generated.vertices.map(place) } : generated;
     const document = prepare?.(doc.document) ?? doc.document;
-    const nextDocument = withLayerProject(document, getEditedKnotLayer(document).id, nextProject);
+    const nextDocument = withLayerProject(document, target?.id ?? getEditedKnotLayer(document).id, nextProject);
     if (joinsTransaction) {
       doc.updateDocumentLive(nextDocument);
     } else {
@@ -266,14 +270,26 @@ export function getAppliedImageOptions(project: ProjectData, image: ReferenceIma
 }
 
 /** Cell size in ribbon widths: narrower cells clog the dark areas, wider ones look wiry. */
-const CELL_SIZE_IN_RIBBON_WIDTHS: Record<ImageMeshStyle, number> = { rings: 5, dots: 6.5, stipple: 6.5 };
+const CELL_SIZE_IN_RIBBON_WIDTHS: Record<ImageMeshStyle | "zones", number> = {
+  rings: 5,
+  dots: 6.5,
+  stipple: 6.5,
+  zones: 1 / ZONE_RIBBON_WIDTH,
+};
 
-function fittingRibbonWidth({ size, detail, style }: Pick<ImageGeneratorOptions, "size" | "detail" | "style">): number {
+/** What the ribbon width of a mesh generated from an image depends on. */
+interface ImageMeshScale {
+  readonly size: number;
+  readonly detail: number;
+  readonly style: ImageMeshStyle | "zones";
+}
+
+function fittingRibbonWidth({ size, detail, style }: ImageMeshScale): number {
   return size / detail / CELL_SIZE_IN_RIBBON_WIDTHS[style];
 }
 
 /** Scale that fits the ribbon to the new cells, keeping any adjustment made since the last image mesh. */
-function imageRibbonScale(project: ProjectData, options: ImageGeneratorOptions): number {
+function imageRibbonScale(project: ProjectData, options: ImageMeshScale): number {
   const placement = getImagePlacement(project);
   const { detail, style } = (project.generator?.options ?? {}) as unknown as ImageGeneratorOptions;
   const previous =
@@ -292,20 +308,27 @@ export interface ApplyImageOptions {
   readonly prepare?: (document: DocumentData) => DocumentData;
 }
 
+export interface ImageMeshCommit extends Pick<ApplyImageOptions, "live" | "prepare"> {
+  readonly image: ReferenceImage;
+  /** Saved with the mesh in full, not only the part named here. */
+  readonly options: ImageMeshScale;
+  /** The knot layer that gets the mesh; the one being edited when left out. */
+  readonly layerId?: string;
+  /** Build the mesh at this size, with its middle at the origin. */
+  build(world: { readonly width: number; readonly height: number }): HalfEdgeMesh;
+}
+
 /**
- * Build a mesh over `image`, with the ribbon scaled to suit its cells, and commit it to the knot layer being
- * edited. The image's layer is resized so that its longer side is `size`, and the mesh follows the layer's
- * position and rotation.
+ * Commit a mesh over `image`, with the ribbon scaled to suit its cells. The image's layer is resized so that its longer
+ * side is `size`, and the mesh follows the layer's position and rotation.
  */
-export function applyImageGenerator(
+export function commitImageMesh(
   ctx: EditorContext,
-  image: ReferenceImage,
-  requested: ImageGeneratorOptions,
-  { live = false, draft = false, prepare }: ApplyImageOptions = {},
+  { image, options, layerId, build, live, prepare }: ImageMeshCommit,
 ): ApplyGeneratorResult {
-  const { project } = ctx.doc.getState();
-  // A detail set for one image can be too high for another of different proportions.
-  const options = { ...requested, detail: Math.min(requested.detail, maxImageDetail(image.raster)) };
+  const { document, project: edited } = ctx.doc.getState();
+  const target = layerId === undefined ? null : findLayer(document, layerId);
+  const project = target?.kind === "knot" ? target.project : edited;
   const world = imageWorldSize(image, options.size);
   const placement: ImagePlacement = { imageId: image.id, ...world };
   const { x: cx = 0, y: cy = 0, rotation = 0 } = image;
@@ -314,13 +337,32 @@ export function applyImageGenerator(
 
   return commitGeneratedMesh(
     ctx,
-    () => generateImageMesh(image.raster, { ...options, ...world, draft }),
+    () => build(world),
     { kind: "image", options: { ...options, ...placement } },
     {
+      layerId,
       live,
       ribbonScale: imageRibbonScale(project, options),
       place: ({ id, x, y }) => ({ id, x: cx + x * cos - y * sin, y: cy + x * sin + y * cos }),
-      prepare: (document) => withImageTransform(prepare?.(document) ?? document, image.id, world),
+      prepare: (before) => withImageTransform(prepare?.(before) ?? before, image.id, world),
     },
   );
+}
+
+/** Build a mesh over `image` and commit it to the knot layer being edited, as `commitImageMesh` does. */
+export function applyImageGenerator(
+  ctx: EditorContext,
+  image: ReferenceImage,
+  requested: ImageGeneratorOptions,
+  { live, draft = false, prepare }: ApplyImageOptions = {},
+): ApplyGeneratorResult {
+  // A detail set for one image can be too high for another of different proportions.
+  const options = { ...requested, detail: Math.min(requested.detail, maxImageDetail(image.raster)) };
+  return commitImageMesh(ctx, {
+    image,
+    options,
+    live,
+    prepare,
+    build: (world) => generateImageMesh(image.raster, { ...options, ...world, draft }),
+  });
 }

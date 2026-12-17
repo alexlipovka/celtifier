@@ -1,0 +1,189 @@
+import { describe, expect, test } from "bun:test";
+import {
+  DEFAULT_ZONE_OPTIONS,
+  DEFAULT_ZONE_WEAVE_OPTIONS,
+  DEFAULT_IMAGE_TONE,
+  addLayerBelow,
+  createDocument,
+  createImageLayer,
+  findLayer,
+  generateMatrixMesh,
+  withActiveLayer,
+  withImageTransform,
+} from "../../../core/index.ts";
+import type { DocumentData, ImageLayer } from "../../../core/index.ts";
+import { addKnotLayer, createEditorContext, createInitialProject, createZoneGenerator, getImagePlacement } from "../../index.ts";
+import type { ReferenceImage, WovenZones, ZoneGeneratorOptions, ZoneWeaver } from "../../index.ts";
+
+const OPTIONS: ZoneGeneratorOptions = {
+  ...DEFAULT_IMAGE_TONE,
+  ...DEFAULT_ZONE_OPTIONS,
+  ...DEFAULT_ZONE_WEAVE_OPTIONS,
+  style: "zones",
+  detail: 32,
+  widthVariability: 0,
+  size: 400,
+};
+
+const raster = { width: 4, height: 3, darkness: new Float32Array(12), alpha: new Float32Array(12) };
+
+/** A weaver that finishes when told to, with a grid of `cols` x 1 over the whole picture. */
+function setup() {
+  const ctx = createEditorContext();
+  const weaves: { readonly signal: AbortSignal; finish(cols: number): Promise<void>; fail(message: string): Promise<void> }[] = [];
+  const weaver: ZoneWeaver = {
+    plan: () => Promise.reject(new Error("not used")),
+    weave: (_image, _options, signal) =>
+      new Promise((resolve, reject) => {
+        signal!.addEventListener("abort", () => reject(signal!.reason));
+        weaves.push({
+          signal: signal!,
+          finish: (cols) => {
+            const toMesh: WovenZones["toMesh"] = ({ width, height }) =>
+              generateMatrixMesh({ rows: 1, cols, width, height, origin: { x: -width / 2, y: -height / 2 } });
+            resolve({ toMesh } as WovenZones);
+            return Bun.sleep(0);
+          },
+          fail: (message) => {
+            reject(new Error(message));
+            return Bun.sleep(0);
+          },
+        });
+      }),
+  };
+
+  const start = ctx.doc.getState().document;
+  const layer = createImageLayer({ assetId: "a", x: 0, y: 0, width: 400, height: 300 }, start, "pic");
+  const withLayer = (document: DocumentData): DocumentData =>
+    withActiveLayer(addLayerBelow(document, layer, start.activeLayerId), start.activeLayerId);
+  const image: ReferenceImage = { id: layer.id, name: "pic", width: 400, height: 300, raster, x: 0, y: 0, rotation: 0 };
+  const doc = () => ctx.doc.getState();
+  return {
+    ctx,
+    doc,
+    weaves,
+    image,
+    layer,
+    withLayer,
+    knotId: start.activeLayerId,
+    generator: createZoneGenerator(ctx, weaver),
+    addImage: () => doc().setDocument(withLayer(doc().document)),
+    imageLayer: () => findLayer(doc().document, layer.id) as ImageLayer,
+    faces: () => doc().project.faces.length,
+    steps: () => ctx.doc.temporal.getState().pastStates.length,
+    setImage: (transform: Parameters<typeof withImageTransform>[2]) =>
+      doc().setDocument(withImageTransform(doc().document, layer.id, transform)),
+  };
+}
+
+const CANCELLED = { ok: false, cancelled: true } as const;
+
+describe("zone generator", () => {
+  test("commits a finished weave as one undo step, with the layer it came with", async () => {
+    const { generator, image, withLayer, weaves, doc, faces, steps, imageLayer } = setup();
+    const before = doc().document;
+    const done = generator.apply(image, { ...OPTIONS, size: 800 }, withLayer);
+    expect(doc().document).toBe(before);
+    await weaves[0]!.finish(5);
+    expect(await done).toEqual({ ok: true });
+    expect([faces(), steps()]).toEqual([5, 1]);
+    expect(imageLayer()).toMatchObject({ width: 800, height: 600 });
+    expect(getImagePlacement(doc().project)).toEqual({ imageId: image.id, width: 800, height: 600 });
+    expect(doc().project.generator?.options).toMatchObject({ style: "zones", steps: 3 });
+    expect(doc().project.ribbon.ribbonWidth).toBeCloseTo((0.21 * 800) / 32, 6);
+
+    doc().undo();
+    expect(doc().document.layers).toEqual(before.layers);
+  });
+
+  test("a newer request replaces the running one", async () => {
+    const { generator, image, addImage, weaves, faces, steps } = setup();
+    addImage();
+    const first = generator.apply(image, OPTIONS);
+    const second = generator.apply(image, OPTIONS);
+    expect(await first).toEqual(CANCELLED);
+    await weaves[1]!.finish(7);
+    expect(await second).toEqual({ ok: true });
+    expect([faces(), steps()]).toEqual([7, 2]);
+  });
+
+  test("follows the image layer to where it is when the weave is done", async () => {
+    const { generator, image, addImage, setImage, weaves, doc, imageLayer } = setup();
+    addImage();
+    const done = generator.apply(image, OPTIONS);
+    setImage({ x: 1000, y: 50, width: 200, height: 150, rotation: Math.PI / 2 });
+    await weaves[0]!.finish(2);
+    expect(await done).toEqual({ ok: true });
+    const xs = doc().project.vertices.map((v) => v.x);
+    const ys = doc().project.vertices.map((v) => v.y);
+    expect([Math.min(...xs), Math.max(...xs)].map(Math.round)).toEqual([925, 1075]);
+    expect([Math.min(...ys), Math.max(...ys)].map(Math.round)).toEqual([-50, 150]);
+    expect(imageLayer()).toMatchObject({ x: 1000, width: 200, height: 150 });
+    expect(doc().project.generator?.options).toMatchObject({ size: 200, width: 200 });
+  });
+
+  type Setup = ReturnType<typeof setup>;
+  const interruptions: readonly [name: string, interrupt: (s: Setup) => void][] = [
+    ["editing the knot", ({ doc }) => void doc().setProject(createInitialProject())],
+    ["undoing a change of the knot", ({ doc }) => doc().undo()],
+    ["opening another project", ({ doc }) => doc().replaceDocumentAndClearHistory(createDocument(createInitialProject()))],
+    [
+      "deleting the image layer",
+      ({ doc, layer }) => doc().setDocument({ ...doc().document, layers: doc().document.layers.filter((l) => l.id !== layer.id) }),
+    ],
+    ["the cancel call", ({ generator }) => generator.cancel()],
+  ];
+  test.each(interruptions)("%s cancels the weave", async (_name, interrupt) => {
+    const context = setup();
+    const { generator, image, addImage, weaves, doc, ctx } = context;
+    addImage();
+    doc().setProject({ ...createInitialProject() });
+    const done = generator.apply(image, OPTIONS);
+    interrupt(context);
+    const after = doc().document;
+    expect(weaves[0]!.signal.aborted).toBe(true);
+    await weaves[0]!.finish(5);
+    expect(await done).toEqual(CANCELLED);
+    expect(doc().document).toBe(after);
+    expect(ctx.ui.getState().warningMessage).toBeNull();
+  });
+
+  test("goes to the knot it was started for, and restyling or picking another layer does not stop it", async () => {
+    const { ctx, generator, image, addImage, weaves, doc, knotId } = setup();
+    addImage();
+    const done = generator.apply(image, OPTIONS);
+    doc().setRibbonStroke({ ribbonStyle: "double" });
+    addKnotLayer(ctx);
+    const other = doc().project;
+    await weaves[0]!.finish(5);
+    expect(await done).toEqual({ ok: true });
+    const layer = findLayer(doc().document, knotId);
+    expect(layer?.kind === "knot" && [layer.project.faces.length, layer.project.ribbonStroke.ribbonStyle]).toEqual([5, "double"]);
+    expect(doc().project).toBe(other);
+  });
+
+  test("waits for an open drag to end instead of undoing it", async () => {
+    const { generator, image, addImage, weaves, doc, layer, faces, imageLayer, steps } = setup();
+    addImage();
+    const before = faces();
+    const done = generator.apply(image, OPTIONS);
+    doc().beginTransaction();
+    doc().updateDocumentLive(withImageTransform(doc().document, layer.id, { x: 70 }));
+    await weaves[0]!.finish(5);
+    expect(faces()).toBe(before);
+    doc().updateDocumentLive(withImageTransform(doc().document, layer.id, { x: 90 }));
+    doc().commitTransaction();
+    expect(await done).toEqual({ ok: true });
+    expect([faces(), imageLayer().x, steps()]).toEqual([5, 90, 3]);
+  });
+
+  test("a failed weave shows a warning and changes nothing", async () => {
+    const { ctx, generator, image, withLayer, weaves, doc } = setup();
+    const before = doc().document;
+    const done = generator.apply(image, OPTIONS, withLayer);
+    await weaves[0]!.fail("Every zone is too narrow to weave");
+    expect(await done).toEqual({ ok: false, error: "Every zone is too narrow to weave" });
+    expect(ctx.ui.getState().warningMessage).toBe("Every zone is too narrow to weave");
+    expect(doc().document).toBe(before);
+  });
+});

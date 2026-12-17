@@ -60,6 +60,13 @@ function cellForCoverage(share: number): number {
 const SMALLEST_CELL = ZONE_RIBBON_WIDTH * cellForCoverage(0.76);
 const BIGGEST_CELL = 1.9;
 
+export function assertZoneDetail(detail: number): number {
+  if (assertPositiveInt(detail, "detail", MIN_ZONE_DETAIL) > MAX_ZONE_DETAIL) {
+    throw new Error(`detail must be at most ${MAX_ZONE_DETAIL}, received ${detail}`);
+  }
+  return detail;
+}
+
 function assertShare(value: number, name: string): number {
   if (assertNonNegativeFinite(value, name) > 1) {
     throw new Error(`${name} must be at most 1, received ${value}`);
@@ -211,10 +218,7 @@ export function varyZoneWidths(mesh: HalfEdgeMesh, zones: PictureZones, variabil
  * with smaller cells where the image is darker. The middle of the image lands on the world origin.
  */
 export function generateZoneMesh(image: ImageRaster, options: ZoneMeshOptions = {}): HalfEdgeMesh {
-  const detail = assertPositiveInt(options.detail ?? DEFAULT_ZONE_DETAIL, "detail", MIN_ZONE_DETAIL);
-  if (detail > MAX_ZONE_DETAIL) {
-    throw new Error(`detail must be at most ${MAX_ZONE_DETAIL}, received ${detail}`);
-  }
+  const detail = assertZoneDetail(options.detail ?? DEFAULT_ZONE_DETAIL);
   const fallback = imageWorldSize(image, detail * DEFAULT_CELL_SIZE);
   const world = {
     width: assertPositiveFinite(options.width ?? fallback.width, "width"),

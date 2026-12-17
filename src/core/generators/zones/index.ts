@@ -16,6 +16,7 @@ export {
   DEFAULT_ZONE_WEAVE_OPTIONS,
   MAX_ZONE_DETAIL,
   ZONE_RIBBON_WIDTH,
+  assertZoneDetail,
   generateZoneMesh,
   joinZones,
   planZones,
